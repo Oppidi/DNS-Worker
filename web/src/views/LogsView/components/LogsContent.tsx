@@ -73,7 +73,11 @@ export const LogsContent: React.FC<LogsContentProps> = ({
         onScroll={checkScroll}
         className={clsx("flex-1 overflow-y-auto", isMobile ? "px-1" : "px-0")}
       >
-        {logs.length === 0 && !loading ? (
+        {logs.length === 0 && loading ? (
+          <div className="h-full min-h-60 flex items-center justify-center">
+            <Spinner />
+          </div>
+        ) : logs.length === 0 ? (
           <div className="py-20">
             <Callout
               title={
@@ -113,16 +117,18 @@ export const LogsContent: React.FC<LogsContentProps> = ({
           />
         )}
 
-        <div className="p-6 flex flex-col items-center">
-          {loadingMore ? (
-            <Spinner size={16} />
-          ) : realtimeRefresh ? (
-            logs.length > 0 && <span className="text-[10px] opacity-30 italic">{t("logs.realtimeLoadMoreTip")}</span>
-          ) : (
-            !hasMore &&
-            logs.length > 0 && <span className="text-[10px] opacity-30 italic">{t("logs.loadedAll", { count: logs.length })}</span>
-          )}
-        </div>
+        {!(logs.length === 0 && loading) && (
+          <div className="p-6 flex flex-col items-center">
+            {loadingMore ? (
+              <Spinner size={16} />
+            ) : realtimeRefresh ? (
+              logs.length > 0 && <span className="text-[10px] opacity-30 italic">{t("logs.realtimeLoadMoreTip")}</span>
+            ) : (
+              !hasMore &&
+              logs.length > 0 && <span className="text-[10px] opacity-30 italic">{t("logs.loadedAll", { count: logs.length })}</span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Semi-Transparent Scroll-to-Top Button */}

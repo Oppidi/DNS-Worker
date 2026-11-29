@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import { Spinner } from "@blueprintjs/core";
 
 import type { LogEntry, LogsViewProps } from "./types";
 import { useIsMobile } from "../../hooks/useIsMobile";
@@ -84,14 +83,6 @@ export const LogsView: React.FC<LogsViewProps> = ({ profileId, onQuickAction, to
   });
 
   const nowStr = new Date().toLocaleString("sv-SE").replace(" ", "T").slice(0, 16);
-
-  if (loading && logs.length === 0) {
-    return (
-      <div className="h-full flex items-center justify-center">
-        <Spinner />
-      </div>
-    );
-  }
 
   return (
     <div className={`h-full flex flex-col overflow-hidden bg-gray-50/30 dark:bg-gray-950/10 ${PAGE_CONTAINER_WIDE} mx-auto w-full pt-14`}>
