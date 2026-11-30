@@ -49,8 +49,8 @@ function App() {
   const { i18n } = useTranslation();
 
   const { theme, setTheme } = useTheme();
-  const pageMeta = usePageMeta();
   const { isLoggedIn, currentUser, checkAuth, handleLogout } = useAuth(toasterRef);
+  const pageMeta = usePageMeta({ isAuthPage: isLoggedIn === false });
   const { mode: deploymentMode, isDemoMode } = useDeploymentMode();
 
   const {
