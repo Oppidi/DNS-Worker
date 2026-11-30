@@ -47,6 +47,12 @@ Inspects active listeners, port availability, TLS certificate validity, and SQLi
 # Print active configuration and persistent paths
 dns-worker config show
 
+# Open the active .env file in the default editor ($VISUAL / $EDITOR / nano / vi / notepad)
+dns-worker config edit
+
+# Append missing configuration blocks from newer templates (supports --dry-run)
+dns-worker config sync [--dry-run]
+
 # Print absolute path of active .env file
 dns-worker config path
 

@@ -47,6 +47,12 @@ dns-worker status
 # 查看当前激活的配置路径与已加载文件
 dns-worker config show
 
+# 使用系统默认编辑器（$VISUAL / $EDITOR / nano / vi / notepad）打开当前生效的 .env
+dns-worker config edit
+
+# 升级版本后按配置块自动补全 .env 中缺失的环境变量（支持 --dry-run 预览）
+dns-worker config sync [--dry-run]
+
 # 输出当前正在生效的 .env 文件绝对路径
 dns-worker config path
 

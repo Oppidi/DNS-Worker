@@ -59,6 +59,7 @@ export async function parseCli(): Promise<ServerfullCliArgs> {
         user: { type: 'string', short: 'u' },
         status: { type: 'boolean', short: 's' },
         force: { type: 'boolean', short: 'f' },
+        'dry-run': { type: 'boolean' },
         yes: { type: 'boolean', short: 'y' },
         workers: { type: 'string', short: 'w' },
         'dns-cache-size': { type: 'string' },
