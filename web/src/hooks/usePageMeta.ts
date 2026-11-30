@@ -1,19 +1,47 @@
 import { useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 
+export interface UsePageMetaOptions {
+  /** True when rendering the unauthenticated landing / login screen (`AuthView`). */
+  isAuthPage?: boolean;
+}
+
+export interface PageMeta {
+  title: string;
+  description: string;
+}
+
+/**
+ * Resolves the active host/domain for the landing/login page title suffix.
+ */
+function resolveCurrentHost(): string {
+  if (typeof window === "undefined") {
+    return "";
+  }
+  return (window.location.host || window.location.hostname || "").trim();
+}
+
 /**
  * Custom hook to generate localized page title and SEO meta description based on the current location.
  */
-export function usePageMeta() {
+export function usePageMeta(options: UsePageMetaOptions = {}): PageMeta {
   const { t } = useTranslation();
   const location = useLocation();
 
-  const getPageMeta = (path: string) => {
+  const getPageMeta = (path: string): PageMeta => {
     let moduleName = "";
     let description = t(
       "meta.defaultDesc",
       "Secure, fast, and customizable DNS resolution for all your devices. Based on Cloudflare Workers. Open-source and privacy-focused."
     );
+
+    if (options.isAuthPage || path === "/") {
+      const currentHost = resolveCurrentHost();
+      return {
+        title: currentHost ? `DNS Worker | ${currentHost}` : "DNS Worker",
+        description,
+      };
+    }
 
     if (path === "/dash") {
       moduleName = t("nav.collections", t("common.selectProfile"));
