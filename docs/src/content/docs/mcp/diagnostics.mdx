@@ -16,13 +16,19 @@ sidebar:
 In day-to-day operations, AI agents can chain these read-only diagnostic and analytics tools together:
 
 1. **Trace Why a Domain Was Blocked or Allowed**: Run `dnsworker_diagnose_domain` to execute resolution simulation (`testResolution`) alongside local rule matching and enabled external list checks, identifying exact rule hits or `@@` exceptions.
+2. **Audit Recent Traffic & Logs**: Call `dnsworker_get_analytics_summary` to inspect recent 24-hour block rates and top blocked domains, then follow up with `dnsworker_query_local_logs` inside the browser's OPFS SQLite engine for client-level attribution and block reasons without extra remote DB reads.
 
 ---
 
 ## 2. Diagnostics & Network Probes (`diagnostics`)
 
 ### 2.1 `dnsworker_diagnose_domain`
-Traces how DNS Worker handles a hostname inside a Profile by running resolution simulation, checking active local custom rules, and testing up to `25` enabled external filter lists in parallel.
+Traces how DNS Worker handles a hostname inside a Profile by running resolution simulation, checking active local custom rules, and testing up to `25` enabled external filter lists in parallel:
+
+1. Calls `testResolution`, `getProfileRules`, and `getProfileLists` in parallel (with `{ redirectOn404: false }`).
+2. Filters enabled local rules (supporting exact and `*.` subdomain wildcard matches).
+3. Checks enabled external filter lists concurrently (up to `25` enabled lists), returning `blocked`, `whitelisted`, and `matchedEntry`.
+4. Returns results sanitized via `wrapUntrustedData("domain_diagnosis", ...)`.
 
 | Argument | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
@@ -40,7 +46,7 @@ Tests whether a hostname matches a specific external subscription's compiled Blo
 | `profileId` | `string` | No | Target Profile ID (defaults to active dashboard Profile). |
 
 ### 2.3 `dnsworker_get_network_probe`
-Fetches sanitized client network/GeoIP probe telemetry (`/api/clientinfo`) and substitute connectivity IP counts (`/api/substitute`) with zero arguments required.
+Fetches sanitized client network/GeoIP probe telemetry (`/api/clientinfo`) and substitute connectivity IP counts (`/api/substitute`) with zero arguments required, returning client `ip`, `asn`, `asOrganization`, `country`/`city`, deployment `mode` (`cloudflare` / `serverfull`), `dotDomain`, and substitute IPv4/IPv6 endpoint counts.
 
 ---
 
@@ -73,8 +79,10 @@ Aggregates block rates, top blocked/allowed domains (up to 15), top clients (up 
 | `hours` | `number` | No | Lookback duration in hours (`1–720`, defaults to `24`). |
 | `source` | `string` | No | Data source preference: `auto` (default), `local` (OPFS SQLite), or `remote` (server rollups). |
 
+> **`source: "auto"` Routing**: Checks whether local OPFS already holds synced logs for the Profile or whether E2EE is enabled; if so, aggregates locally in browser OPFS SQLite, otherwise falls back to `/api/profiles/:id/analytics`.
+
 ### 3.4 `dnsworker_get_log_detail`
-Retrieves detailed audit fields for a single log ID (`logId` required positive integer, optional `timestamp` and `profileId`), returning `isEncrypted` status and guarded by `requiresE2eeUnlocked: true`.
+Retrieves detailed audit fields for a single log ID (`logId` required positive integer, optional `timestamp` partition key and `profileId`), returning `answer`, `upstream`, `geoCountry`, `latencyMs`, and `isEncrypted` status, guarded by `requiresE2eeUnlocked: true`.
 
 ---
 

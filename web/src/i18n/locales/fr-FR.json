@@ -57,7 +57,11 @@
     "system": "Système",
     "created": "Créé le",
     "renameProfile": "Renommer le profil",
-    "modeDemo": "Mode Démo"
+    "modeDemo": "Mode Démo",
+    "menu": "Menu",
+    "enabled": "Activé",
+    "disabled": "Désactivé",
+    "error": "Erreur"
   },
   "nav": {
     "setup": "Installation",
@@ -461,7 +465,15 @@
     "disableSelected": "Désactiver ({{count}})",
     "enableBulkSuccess": "{{count}} règles activées",
     "disableBulkSuccess": "{{count}} règles désactivées",
-    "toggleBulkFailed": "Échec de la mise à jour du statut des règles"
+    "toggleBulkFailed": "Échec de la mise à jour du statut des règles",
+    "selectedCount": "{{count}} sélectionnée(s)",
+    "clearSelection": "Tout désélectionner",
+    "deleteSelected": "Supprimer ({{count}})",
+    "confirmDeleteBulk": "Voulez-vous vraiment supprimer les {{count}} règles sélectionnées ?",
+    "selectAll": "Tout sélectionner",
+    "selectRow": "Sélectionner la règle",
+    "deleteBulkSuccess": "{{count}} règles supprimées",
+    "deleteBulkFailed": "Échec de la suppression groupée des règles"
   },
   "analytics": {
     "customRange": "Période personnalisée",
@@ -576,7 +588,8 @@
     "exportSuccess": "Journaux exportés avec succès",
     "exportError": "Échec de l'exportation des journaux",
     "e2eeLockedExportWarning": "Certains journaux sont chiffrés et actuellement verrouillés ; le fichier exporté peut contenir des espaces réservés chiffrés.",
-    "scrollToTop": "Haut de page"
+    "scrollToTop": "Haut de page",
+    "decryptionFailed": "[Échec du déchiffrement]"
   },
   "filtering": {
     "title": "Listes externes",
@@ -896,7 +909,8 @@
       "resetKeypairRecoveryNotice": "La confirmation vous invitera à saisir votre clé de secours actuelle pour générer et chiffrer la nouvelle paire de clés.",
       "resetAndInitPasskeySuccess": "Paire de clés réinitialisée avec succès et rechiffrée avec votre clé d'accès !",
       "resetSuccessEnterRecovery": "Anciennes clés purgées. Veuillez initialiser une nouvelle paire de clés avec votre clé de secours.",
-      "resetFailed": "Échec de la réinitialisation de la paire de clés"
+      "resetFailed": "Échec de la réinitialisation de la paire de clés",
+      "allPasskeysEnrolled": "Toutes les clés d'accès sont déjà associées au chiffrement de bout en bout."
     },
     "jwtSecretWarningTitle": "Avis de sécurité : Secret JWT faible",
     "jwtSecretWarningDesc": "Le JWT_SECRET actuel comporte moins de 32 caractères, ce qui présente des risques potentiels pour la sécurité. Veuillez configurer la variable d'environnement KEK_v1 avant de renouveler JWT_SECRET afin de garantir que les clés TOTP et de récupération chiffrées par enveloppe restent déchiffrables.",
@@ -975,7 +989,8 @@
       "verificationCode": "Code de vérification à 6 chiffres",
       "verifyBtn": "Vérifier maintenant",
       "enterPassword": "Entrez votre mot de passe pour confirmer :",
-      "passwordPlaceholder": "Mot de passe du compte"
+      "passwordPlaceholder": "Mot de passe du compte",
+      "verifyToEnableTitle": "Vérifier l'identité pour activer le TOTP"
     },
     "activity": {
       "title": "Historique d'activité du compte",
@@ -1065,7 +1080,11 @@
       "testThis": "Tester cette clé d'accès",
       "testSuccess": "Clé d'accès vérifiée avec succès : {{name}}",
       "testCancelled": "Vérification de la clé d'accès annulée",
-      "testFailed": "Échec de la vérification de la clé d'accès"
+      "testFailed": "Échec de la vérification de la clé d'accès",
+      "kindSynced": "Clé d'accès synchronisée",
+      "kindPlatform": "Biométrie de l'appareil",
+      "kindHardware": "Clé matérielle",
+      "verifyToAddTitle": "Vérifier l'identité pour ajouter une clé d'accès"
     },
     "mfaNone": "Aucun",
     "resetUserPassword": "Réinitialiser le mot de passe",
@@ -1230,7 +1249,16 @@
     "addPassword": "Ajouter un mot de passe",
     "addPasswordBtn": "Ajouter le mot de passe",
     "addPasswordWithPasskey": "Vérifier avec Passkey et ajouter",
-    "passwordAddedSuccess": "Mot de passe ajouté avec succès !"
+    "passwordAddedSuccess": "Mot de passe ajouté avec succès !",
+    "webmcp": {
+      "title": "Interface IA navigateur WebMCP",
+      "browserUnsupported": "navigator.modelContext non pris en charge par ce navigateur",
+      "enabledBadge": "Activé ({{count}} outils actifs)",
+      "disabledBadge": "Désactivé localement",
+      "description": "Permet aux agents IA compatibles WebMCP d'appeler les outils de diagnostic et de gestion des règles DNS Worker sous protection de session déverrouillée et confirmation humaine (HITL).",
+      "unsupportedHint": "navigator.modelContext non détecté (API expérimentale du navigateur, ex. activer #enable-webmcp-testing dans Chrome). Votre choix est enregistré localement sans affecter le reste de la console.",
+      "activeToolsLabel": "Outils actifs dans la session en cours :"
+    }
   },
   "intro": {
     "item1Title": "DNS Worker de protection",
@@ -1398,7 +1426,11 @@
       "channelLatestVersion": "Dernière version du canal",
       "otherChannelBadge": "Autre canal",
       "channelSwitchHint": "Exécution actuelle sur le canal {{current}}. Exécutez la commande ci-dessous sur l’hôte pour basculer vers {{target}}.",
-      "sudoToggle": "Utiliser sudo"
+      "sudoToggle": "Utiliser sudo",
+      "configSectionTitle": "Commandes d'édition et d'inspection de configuration",
+      "configEditGuide": "Exécutez les commandes ci-dessous dans le terminal hôte pour modifier le fichier .env actif (ex. /etc/dns-worker/.env) avec votre éditeur par défaut ; cliquez ensuite sur Redémarrer en haut à droite.",
+      "configEditLabel": "Éditer :",
+      "configShowLabel": "Chemin :"
     }
   },
   "migrationAlert": {

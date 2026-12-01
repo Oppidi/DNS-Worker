@@ -316,7 +316,7 @@ export function formatApiErrorMessage(err: any, t: TranslationFunction): string 
   if (bodyText === "invalid_credentials" || bodyText === "user_not_found") {
     return t("auth.authFailed", "Authentication failed, please check your username or password.");
   }
-  if (bodyText === "invalid_totp") {
+  if (bodyText === "invalid_totp" || bodyText === "Invalid TOTP code") {
     return t("auth.invalidTotp", "Invalid TOTP verification code.");
   }
   if (bodyText === "invalid_turnstile" || bodyText === "turnstile_failed") {
@@ -394,6 +394,9 @@ export function formatApiErrorMessage(err: any, t: TranslationFunction): string 
         }
       }
       if (parsed.message && typeof parsed.message === "string") {
+        if (parsed.message === "Invalid TOTP code") {
+          return t("auth.invalidTotp", "Invalid TOTP verification code.");
+        }
         return parsed.message;
       }
     } catch {

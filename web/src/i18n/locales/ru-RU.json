@@ -57,7 +57,11 @@
     "system": "Система",
     "created": "Создано",
     "renameProfile": "Переименовать профиль",
-    "modeDemo": "Демо-режим"
+    "modeDemo": "Демо-режим",
+    "menu": "Меню",
+    "enabled": "Включено",
+    "disabled": "Отключено",
+    "error": "Ошибка"
   },
   "nav": {
     "setup": "Установка",
@@ -461,7 +465,15 @@
     "disableSelected": "Отключить ({{count}})",
     "enableBulkSuccess": "Включено правил: {{count}}",
     "disableBulkSuccess": "Отключено правил: {{count}}",
-    "toggleBulkFailed": "Не удалось обновить статус правил"
+    "toggleBulkFailed": "Не удалось обновить статус правил",
+    "selectedCount": "Выбрано: {{count}}",
+    "clearSelection": "Снять выделение",
+    "deleteSelected": "Удалить ({{count}})",
+    "confirmDeleteBulk": "Вы уверены, что хотите удалить выбранные правила ({{count}})?",
+    "selectAll": "Выбрать все",
+    "selectRow": "Выбрать правило",
+    "deleteBulkSuccess": "Удалено правил: {{count}}",
+    "deleteBulkFailed": "Не удалось массово удалить правила"
   },
   "analytics": {
     "customRange": "Произвольный период",
@@ -576,7 +588,8 @@
     "exportSuccess": "Журналы успешно экспортированы",
     "exportError": "Не удалось экспортировать журналы",
     "e2eeLockedExportWarning": "Некоторые журналы зашифрованы и заблокированы; экспортированный файл может содержать зашифрованные заполнители.",
-    "scrollToTop": "Наверх"
+    "scrollToTop": "Наверх",
+    "decryptionFailed": "[Ошибка расшифровки]"
   },
   "filtering": {
     "title": "Внешние списки",
@@ -896,7 +909,8 @@
       "resetKeypairRecoveryNotice": "После подтверждения вам будет предложено ввести текущий ключ восстановления для создания и шифрования новой пары ключей.",
       "resetAndInitPasskeySuccess": "Пара ключей успешно сброшена и повторно зашифрована с помощью Passkey!",
       "resetSuccessEnterRecovery": "Старые ключи удалены. Пожалуйста, инициализируйте новую пару ключей с помощью ключа восстановления.",
-      "resetFailed": "Не удалось сбросить пару ключей"
+      "resetFailed": "Не удалось сбросить пару ключей",
+      "allPasskeysEnrolled": "Все Passkey уже привязаны к сквозному шифрованию."
     },
     "jwtSecretWarningTitle": "Уведомление о безопасности: Слабый JWT-секрет",
     "jwtSecretWarningDesc": "Текущий JWT_SECRET содержит менее 32 символов, что создает потенциальную угрозу безопасности. Пожалуйста, настройте переменную окружения KEK_v1 перед ротацией JWT_SECRET, чтобы обеспечить возможность расшифровки существующих данных TOTP и ключей восстановления.",
@@ -975,7 +989,8 @@
       "verificationCode": "6-значный код подтверждения",
       "verifyBtn": "Проверить сейчас",
       "enterPassword": "Введите пароль вашей учетной записи для подтверждения:",
-      "passwordPlaceholder": "Пароль учетной записи"
+      "passwordPlaceholder": "Пароль учетной записи",
+      "verifyToEnableTitle": "Подтвердите личность для включения TOTP"
     },
     "activity": {
       "title": "История активности",
@@ -1065,7 +1080,11 @@
       "testThis": "Проверить этот ключ доступа",
       "testSuccess": "Ключ доступа успешно проверен: {{name}}",
       "testCancelled": "Проверка ключа доступа отменена",
-      "testFailed": "Ошибка проверки ключа доступа"
+      "testFailed": "Ошибка проверки ключа доступа",
+      "kindSynced": "Синхронизируемый Passkey",
+      "kindPlatform": "Биометрия устройства",
+      "kindHardware": "Аппаратный ключ",
+      "verifyToAddTitle": "Подтвердите личность для добавления Passkey"
     },
     "mfaNone": "Нет",
     "resetUserPassword": "Сбросить пароль",
@@ -1230,7 +1249,16 @@
     "addPassword": "Добавить пароль",
     "addPasswordBtn": "Добавить пароль",
     "addPasswordWithPasskey": "Подтвердить Passkey и добавить пароль",
-    "passwordAddedSuccess": "Пароль успешно добавлен!"
+    "passwordAddedSuccess": "Пароль успешно добавлен!",
+    "webmcp": {
+      "title": "Интерфейс ИИ браузера WebMCP",
+      "browserUnsupported": "Браузер не поддерживает navigator.modelContext",
+      "enabledBadge": "Включено ({{count}} активных инструментов)",
+      "disabledBadge": "Отключено локально",
+      "description": "Позволяет ИИ-агентам браузера с поддержкой WebMCP вызывать инструменты диагностики и настройки правил DNS Worker в разблокированной сессии под контролем подтверждения пользователем (HITL).",
+      "unsupportedHint": "navigator.modelContext не обнаружен (экспериментальный API браузера, например включите #enable-webmcp-testing в Chrome). Настройка сохраняется локально и не влияет на работу консоли.",
+      "activeToolsLabel": "Активные инструменты текущей сессии:"
+    }
   },
   "intro": {
     "item1Title": "Защитный DNS Worker",
@@ -1398,7 +1426,11 @@
       "channelLatestVersion": "Последняя версия канала",
       "otherChannelBadge": "Другой канал",
       "channelSwitchHint": "Сейчас используется канал {{current}}. Выполните команду ниже на хосте, чтобы переключиться на канал {{target}}.",
-      "sudoToggle": "Использовать sudo"
+      "sudoToggle": "Использовать sudo",
+      "configSectionTitle": "Команды редактирования и проверки конфигурации",
+      "configEditGuide": "Выполните команды ниже в терминале хоста, чтобы отредактировать активный файл переменных окружения (например, /etc/dns-worker/.env) в редакторе по умолчанию; после сохранения нажмите Перезапустить в правом верхнем углу.",
+      "configEditLabel": "Правка:",
+      "configShowLabel": "Путь:"
     }
   },
   "migrationAlert": {

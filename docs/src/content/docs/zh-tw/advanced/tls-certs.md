@@ -13,9 +13,9 @@ description: 配置 DNS Worker Serverfull 模式的 TLS 證書（HTTPS 10443 與
 在 `/etc/dns-worker/.env` 中配置證書與私鑰路徑：
 
 ```ini
-SERVERFULL_TLS_CERT_PATH=/etc/letsencrypt/live/example.com/fullchain.pem
-SERVERFULL_TLS_KEY_PATH=/etc/letsencrypt/live/example.com/privkey.pem
-SERVERFULL_DOT_DOMAIN=example.com
+SERVERFULL_TLS_CERT_PATH=/etc/letsencrypt/live/dns.example.com/fullchain.pem
+SERVERFULL_TLS_KEY_PATH=/etc/letsencrypt/live/dns.example.com/privkey.pem
+SERVERFULL_DOT_DOMAIN=dns.example.com
 ```
 
 ---
@@ -23,7 +23,7 @@ SERVERFULL_DOT_DOMAIN=example.com
 ## 許可權安全問題與最佳實踐
 
 ### 為什麼會出現 Permission Denied (EACCES)？
-Certbot 預設生成的私鑰檔案許可權為 `0600 (root:root)`，父目錄為 `0700`。
+Certbot 預設生成的私鑰檔案許可權為 `0600 (root:root)`（實際檔案位於 `archive/` 並從 `live/` 建立符號連結），父目錄為 `0700`。
 而 DNS Worker 的後臺守護程序預設以普通使用者（如 `hugo`）執行以降低安全風險，直接訪問會導致作業系統拒絕訪問。
 
 :::caution[警惕安全隱患]
@@ -42,6 +42,7 @@ sudo groupadd -f ssl-cert
 sudo usermod -a -G ssl-cert <username>
 
 # 3. 将证书私钥属组设为 ssl-cert，并严格限制为组只读 (0640)
+#    （会穿透符号链接作用到 archive/；证书续期后需通过 Certbot deploy-hook 重新同步权限）
 sudo chgrp ssl-cert /etc/letsencrypt/live/<your-domain>/privkey.pem
 sudo chmod 640 /etc/letsencrypt/live/<your-domain>/privkey.pem
 
@@ -62,8 +63,8 @@ sudo mkdir -p /etc/dns-worker/certs
 sudo chown -R <username>:<username> /etc/dns-worker/certs
 sudo chmod 700 /etc/dns-worker/certs
 
-sudo cp /etc/letsencrypt/live/<domain>/fullchain.pem /etc/dns-worker/certs/
-sudo cp /etc/letsencrypt/live/<domain>/privkey.pem /etc/dns-worker/certs/
+sudo cp /etc/letsencrypt/live/<your-domain>/fullchain.pem /etc/dns-worker/certs/
+sudo cp /etc/letsencrypt/live/<your-domain>/privkey.pem /etc/dns-worker/certs/
 sudo chown <username>:<username> /etc/dns-worker/certs/*
 sudo chmod 600 /etc/dns-worker/certs/privkey.pem
 ```
@@ -82,7 +83,7 @@ sudo dns-worker service install --user root
 
 DoT 協議通過 TLS SNI 識別並路由不同的配置 Profile（格式為 `<profileKey>.dns.example.com`）。
 - **必須配置萬用字元證書**（同時覆蓋 `*.your.domain` 和 `your.domain`）。
-- 若配置單域名證書，HTTPS Web 面板正常工作，但 DoT 將處於暫停保護狀態（`Paused (Requires Wildcard Certificate *.domain)`）。
+- 若配置單域名證書，HTTPS Web 面板正常工作，但 DoT 將處於暫停狀態（`[Paused - Requires Wildcard Certificate (*.domain)]`）。
 
 ### Certbot DNS 挑戰申請萬用字元證書示例
 

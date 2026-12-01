@@ -57,7 +57,11 @@
     "system": "Hệ thống",
     "created": "Ngày tạo",
     "renameProfile": "Đổi tên hồ sơ",
-    "modeDemo": "Chế độ Demo"
+    "modeDemo": "Chế độ Demo",
+    "menu": "Menu",
+    "enabled": "Đã bật",
+    "disabled": "Đã tắt",
+    "error": "Lỗi"
   },
   "nav": {
     "setup": "Thiết lập",
@@ -461,7 +465,15 @@
     "disableSelected": "Tắt ({{count}})",
     "enableBulkSuccess": "Đã bật {{count}} quy tắc",
     "disableBulkSuccess": "Đã tắt {{count}} quy tắc",
-    "toggleBulkFailed": "Không thể cập nhật trạng thái quy tắc"
+    "toggleBulkFailed": "Không thể cập nhật trạng thái quy tắc",
+    "selectedCount": "Đã chọn {{count}} mục",
+    "clearSelection": "Bỏ chọn",
+    "deleteSelected": "Xóa ({{count}})",
+    "confirmDeleteBulk": "Bạn có chắc chắn muốn xóa {{count}} quy tắc đã chọn?",
+    "selectAll": "Chọn tất cả",
+    "selectRow": "Chọn quy tắc",
+    "deleteBulkSuccess": "Đã xóa {{count}} quy tắc",
+    "deleteBulkFailed": "Xóa hàng loạt quy tắc thất bại"
   },
   "analytics": {
     "customRange": "Khoảng thời gian tùy chỉnh",
@@ -576,7 +588,8 @@
     "exportSuccess": "Xuất nhật ký thành công",
     "exportError": "Không thể xuất nhật ký",
     "e2eeLockedExportWarning": "Một số nhật ký đã được mã hóa và hiện đang bị khóa; tệp đã xuất có thể chứa nội dung giữ chỗ đã mã hóa.",
-    "scrollToTop": "Lên đầu"
+    "scrollToTop": "Lên đầu",
+    "decryptionFailed": "[Giải mã thất bại]"
   },
   "filtering": {
     "title": "Danh sách bên ngoài",
@@ -896,7 +909,8 @@
       "resetKeypairRecoveryNotice": "Sau khi xác nhận, bạn sẽ được nhắc nhập khóa khôi phục hiện tại để tạo và mã hóa cặp khóa mới.",
       "resetAndInitPasskeySuccess": "Cặp khóa đã được đặt lại thành công và mã hóa lại bằng Passkey của bạn!",
       "resetSuccessEnterRecovery": "Đã xóa khóa cũ. Vui lòng khởi tạo cặp khóa mới bằng Khóa khôi phục của bạn.",
-      "resetFailed": "Không thể đặt lại cặp khóa"
+      "resetFailed": "Không thể đặt lại cặp khóa",
+      "allPasskeysEnrolled": "Tất cả Passkey đã được liên kết với mã hóa đầu cuối."
     },
     "jwtSecretWarningTitle": "Cảnh báo bảo mật: Mã bí mật JWT yếu",
     "jwtSecretWarningDesc": "JWT_SECRET hiện tại có ít hơn 32 ký tự, tiềm ẩn rủi ro bảo mật. Vui lòng cấu hình biến môi trường KEK_v1 trước khi xoay vòng JWT_SECRET để đảm bảo các khóa TOTP và khóa khôi phục được mã hóa phong bì vẫn có thể giải mã được.",
@@ -975,7 +989,8 @@
       "verificationCode": "Mã xác thực 6 chữ số",
       "verifyBtn": "Xác minh ngay",
       "enterPassword": "Nhập mật khẩu tài khoản để xác nhận:",
-      "passwordPlaceholder": "Mật khẩu tài khoản"
+      "passwordPlaceholder": "Mật khẩu tài khoản",
+      "verifyToEnableTitle": "Xác minh danh tính để bật TOTP"
     },
     "activity": {
       "title": "Nhật ký hoạt động tài khoản",
@@ -1065,7 +1080,11 @@
       "testThis": "Kiểm tra mã khóa này",
       "testSuccess": "Xác minh mã khóa thành công: {{name}}",
       "testCancelled": "Đã hủy xác minh mã khóa",
-      "testFailed": "Xác minh mã khóa thất bại"
+      "testFailed": "Xác minh mã khóa thất bại",
+      "kindSynced": "Passkey đồng bộ",
+      "kindPlatform": "Sinh trắc học thiết bị",
+      "kindHardware": "Khóa phần cứng",
+      "verifyToAddTitle": "Xác minh danh tính để thêm Passkey"
     },
     "mfaNone": "Không",
     "resetUserPassword": "Đặt lại mật khẩu",
@@ -1230,7 +1249,16 @@
     "addPassword": "Thêm mật khẩu",
     "addPasswordBtn": "Thêm mật khẩu",
     "addPasswordWithPasskey": "Xác minh bằng Passkey & thêm mật khẩu",
-    "passwordAddedSuccess": "Đã thêm mật khẩu thành công!"
+    "passwordAddedSuccess": "Đã thêm mật khẩu thành công!",
+    "webmcp": {
+      "title": "Giao diện AI trình duyệt WebMCP",
+      "browserUnsupported": "Trình duyệt hiện tại không hỗ trợ navigator.modelContext",
+      "enabledBadge": "Đã bật ({{count}} công cụ đang hoạt động)",
+      "disabledBadge": "Đã tắt cục bộ",
+      "description": "Cho phép các tác nhân AI hỗ trợ WebMCP trên trình duyệt gọi công cụ chẩn đoán và tinh chỉnh quy tắc DNS Worker trong phiên đã mở khóa và có xác nhận của người dùng (HITL).",
+      "unsupportedHint": "Không phát hiện navigator.modelContext (chuẩn trình duyệt thử nghiệm, ví dụ bật #enable-webmcp-testing trong Chrome). Trạng thái bật/tắt vẫn được lưu cục bộ và không ảnh hưởng tới các tính năng khác.",
+      "activeToolsLabel": "Công cụ đang hoạt động trong phiên:"
+    }
   },
   "intro": {
     "item1Title": "DNS Worker Protective DNS",
@@ -1398,7 +1426,11 @@
       "channelLatestVersion": "Phiên bản mới nhất của kênh",
       "otherChannelBadge": "Kênh khác",
       "channelSwitchHint": "Hiện đang chạy trên kênh {{current}}. Chạy lệnh bên dưới trên máy chủ nếu bạn muốn chuyển sang kênh {{target}}.",
-      "sudoToggle": "Dùng sudo"
+      "sudoToggle": "Dùng sudo",
+      "configSectionTitle": "Lệnh chỉnh sửa & kiểm tra tệp cấu hình",
+      "configEditGuide": "Chạy các lệnh bên dưới trên terminal máy chủ để mở tệp cấu hình biến môi trường đang hiệu lực (ví dụ /etc/dns-worker/.env) bằng trình soạn thảo mặc định; sau khi lưu, nhấn Khởi động lại ở góc trên bên phải để áp dụng.",
+      "configEditLabel": "Sửa:",
+      "configShowLabel": "Đường dẫn:"
     }
   },
   "migrationAlert": {

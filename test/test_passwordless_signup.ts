@@ -276,6 +276,135 @@ async function run(): Promise<void> {
     );
     assert.equal(disableAfterAddRes.status, 200);
 
+    // 8. Regression: Password-enabled account enrolling TOTP must isolate setup `totpTokenHash`
+    // from `verifyUserReauth`, reject missing credentials with 403, reject bad TOTP code with 400,
+    // and succeed with password or recoveryKey step-up re-authentication.
+    const pwUserSignupRes = await handleAuthRegisterRequest(
+      new Request("https://example.com/api/auth/signup", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": "198.51.100.11",
+          "CF-IPLatitude": "37.7749",
+          "CF-IPLongitude": "-122.4194",
+        },
+        body: JSON.stringify({
+          username: "pwuser",
+          password: newClientHash,
+          turnstileToken: null,
+        }),
+      }),
+      env
+    );
+    assert.equal(pwUserSignupRes.status, 200);
+    const pwSignupJson = (await pwUserSignupRes.json()) as { recoveryKey: string };
+    const pwRow = await env.DB
+      .prepare("SELECT id, username FROM users WHERE username = ?")
+      .bind("pwuser")
+      .first<{ id: string; username: string }>();
+    assert.ok(pwRow);
+    const pwUser: User = { id: pwRow.id, username: pwRow.username, role: "user" };
+
+    const pwSecret1 = generateTOTPSecret();
+    const pwCode1 = await computeTotpAtStep(pwSecret1, step);
+    const pwSalt1 = crypto.randomUUID();
+    const pwHash1 = await sha256Hex(pwCode1 + pwSalt1);
+
+    // Without step-up reauth -> 403 (must NOT misidentify setup totpTokenHash as "TOTP is not enabled")
+    const noReauthRes = await handleSecurityRequest(
+      new Request("https://example.com/api/account/totp/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.11" },
+        body: JSON.stringify({ secret: pwSecret1, totpTokenHash: pwHash1, salt: pwSalt1 }),
+      }),
+      env,
+      pwUser,
+      ["api", "account", "totp", "confirm"],
+      ctx
+    );
+    assert.equal(noReauthRes.status, 403);
+    assert.notEqual(await noReauthRes.text(), "TOTP is not enabled");
+
+    // With valid password + wrong 6-digit setup code -> 400 Invalid TOTP code
+    const wrongHash = await sha256Hex("000000" + pwSalt1);
+    const badCodeRes = await handleSecurityRequest(
+      new Request("https://example.com/api/account/totp/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.11" },
+        body: JSON.stringify({
+          secret: pwSecret1,
+          totpTokenHash: wrongHash,
+          salt: pwSalt1,
+          password: newClientHash,
+        }),
+      }),
+      env,
+      pwUser,
+      ["api", "account", "totp", "confirm"],
+      ctx
+    );
+    assert.equal(badCodeRes.status, 400);
+    assert.equal(await badCodeRes.text(), "Invalid TOTP code");
+
+    // First re-enroll using signup recoveryKey before TOTP is ever set up -> 200
+    const recConfirmRes = await handleSecurityRequest(
+      new Request("https://example.com/api/account/totp/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.11" },
+        body: JSON.stringify({
+          secret: pwSecret1,
+          totpTokenHash: pwHash1,
+          salt: pwSalt1,
+          recoveryKey: pwSignupJson.recoveryKey,
+        }),
+      }),
+      env,
+      pwUser,
+      ["api", "account", "totp", "confirm"],
+      ctx
+    );
+    assert.equal(recConfirmRes.status, 200);
+
+    // Disable TOTP using step-up TOTP verification -> 200
+    const disablePwTotpCode = await computeTotpAtStep(pwSecret1, step + 1);
+    const disableSalt = crypto.randomUUID();
+    const disableHash = await sha256Hex(disablePwTotpCode + disableSalt);
+    const disablePwTotpRes = await handleSecurityRequest(
+      new Request("https://example.com/api/account/totp", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.11" },
+        body: JSON.stringify({ totpTokenHash: disableHash, totpSalt: disableSalt }),
+      }),
+      env,
+      pwUser,
+      ["api", "account", "totp"],
+      ctx
+    );
+    assert.equal(disablePwTotpRes.status, 200);
+
+    // Re-enroll with valid password + valid 6-digit setup code -> 200
+    const pwSecret2 = generateTOTPSecret();
+    const pwCode2 = await computeTotpAtStep(pwSecret2, step);
+    const pwSalt2 = crypto.randomUUID();
+    const pwHash2 = await sha256Hex(pwCode2 + pwSalt2);
+    const goodPwConfirmRes = await handleSecurityRequest(
+      new Request("https://example.com/api/account/totp/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.11" },
+        body: JSON.stringify({
+          secret: pwSecret2,
+          totpTokenHash: pwHash2,
+          salt: pwSalt2,
+          password: newClientHash,
+        }),
+      }),
+      env,
+      pwUser,
+      ["api", "account", "totp", "confirm"],
+      ctx
+    );
+    assert.equal(goodPwConfirmRes.status, 200);
+
     console.log("[PASS] All passwordless signup & account management tests passed!");
   } finally {
     sqlite.close();

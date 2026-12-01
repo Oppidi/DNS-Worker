@@ -8,7 +8,7 @@ description: Register, start, autostart, and monitor the DNS Worker Serverfull d
 | Platform | Service Backend | Default Privilege Model | Privileged Ports (`53` / `853`) | Config & Logs |
 | :--- | :--- | :--- | :--- | :--- |
 | **Linux** | `systemd` unit | Invoking non-root `sudo` user | Granted via `CAP_NET_BIND_SERVICE` | `/etc/dns-worker/.env` · `journalctl` |
-| **Windows** | Scheduled Task (`schtasks`) | Elevated Administrator shell | Task Scheduler execution privilege | Standard `.env` dir · Task Scheduler events |
+| **Windows** | Scheduled Task (`schtasks`) | Elevated Administrator shell | Task Scheduler execution privilege | `%ProgramData%\DNS-Worker\.env` · `service.log` |
 
 ## Linux systemd Service
 
@@ -29,6 +29,9 @@ To follow the Principle of Least Privilege, the service runs as an unprivileged 
 ### 2. Common Service Actions
 
 ```bash
+# Start service
+sudo dns-worker service start
+
 # Check service status
 sudo dns-worker service status
 

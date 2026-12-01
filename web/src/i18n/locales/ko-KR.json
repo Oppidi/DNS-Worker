@@ -57,7 +57,11 @@
     "system": "시스템",
     "created": "생성일",
     "renameProfile": "프로필 이름 변경",
-    "modeDemo": "데모 모드"
+    "modeDemo": "데모 모드",
+    "menu": "메뉴",
+    "enabled": "사용",
+    "disabled": "비활성화됨",
+    "error": "오류"
   },
   "nav": {
     "setup": "설치",
@@ -461,7 +465,15 @@
     "disableSelected": "비활성화 ({{count}})",
     "enableBulkSuccess": "{{count}}개의 규칙을 활성화했습니다",
     "disableBulkSuccess": "{{count}}개의 규칙을 비활성화했습니다",
-    "toggleBulkFailed": "규칙 상태 업데이트에 실패했습니다"
+    "toggleBulkFailed": "규칙 상태 업데이트에 실패했습니다",
+    "selectedCount": "{{count}}개 선택됨",
+    "clearSelection": "선택 해제",
+    "deleteSelected": "삭제 ({{count}})",
+    "confirmDeleteBulk": "선택한 {{count}}개의 규칙을 삭제하시겠습니까?",
+    "selectAll": "모두 선택",
+    "selectRow": "규칙 선택",
+    "deleteBulkSuccess": "{{count}}개의 규칙을 삭제했습니다",
+    "deleteBulkFailed": "규칙 일괄 삭제 실패"
   },
   "analytics": {
     "customRange": "사용자 지정 범위",
@@ -576,7 +588,8 @@
     "exportSuccess": "로그 내보내기 성공",
     "exportError": "로그 내보내기 실패",
     "e2eeLockedExportWarning": "일부 로그가 암호화되어 있으며 잠겨 있습니다. 내보낸 파일에 암호화된 플레이스홀더가 포함될 수 있습니다.",
-    "scrollToTop": "맨 위로"
+    "scrollToTop": "맨 위로",
+    "decryptionFailed": "[복호화 실패]"
   },
   "filtering": {
     "title": "외부 리스트",
@@ -723,7 +736,7 @@
     "presetQuad9": "Quad9 (악성 도메인 제거/로그 없음/ECS 미제공)",
     "presetQuad9Ecs": "Quad9 ECS (악성 도메인 제거/로그 없음/ECS 제공)",
     "presetControlDFree": "ControlD Free (광고/추적/악성 및 피싱 도메인 제거)",
-    "presetControlDUncensored": "ControlD Uncensored (검閲 우회)",
+    "presetControlDUncensored": "ControlD Uncensored (검열 우회)",
     "presetAdGuard": "AdGuard (광고/추적 제거)",
     "presetAdGuardFamily": "AdGuard Family protection (광고/추적/성인 콘텐츠 제거/안전 검색)",
     "retention10m": "10분",
@@ -896,7 +909,8 @@
       "resetKeypairRecoveryNotice": "확인 시 현재 복구 키를 입력하여 새 키 쌍을 생성하고 암호화하도록 안내합니다.",
       "resetAndInitPasskeySuccess": "키 쌍이 성공적으로 재설정되었으며 패스키로 다시 암호화되었습니다!",
       "resetSuccessEnterRecovery": "이전 키가 삭제되었습니다. 복구 키로 새 키 쌍을 초기화하세요.",
-      "resetFailed": "키 쌍 재설정 실패"
+      "resetFailed": "키 쌍 재설정 실패",
+      "allPasskeysEnrolled": "모든 패스키가 이미 종단간 암호화에 연결되어 있습니다."
     },
     "jwtSecretWarningTitle": "보안 알림: 취약한 JWT 시크릿",
     "jwtSecretWarningDesc": "현재 JWT_SECRET 길이가 32자 미만이어서 잠재적인 보안 위험이 있습니다. 봉투 암호화된 기존 TOTP 및 복구 키의 복호화가 가능하도록 JWT_SECRET을 교체하기 전에 KEK_v1 환경 변수를 먼저 구성하십시오.",
@@ -975,7 +989,8 @@
       "verificationCode": "6자리 인증 코드",
       "verifyBtn": "지금 확인",
       "enterPassword": "확인을 위해 계정 비밀번호를 입력하세요:",
-      "passwordPlaceholder": "계정 비밀번호"
+      "passwordPlaceholder": "계정 비밀번호",
+      "verifyToEnableTitle": "TOTP 활성화를 위한 본인 확인"
     },
     "activity": {
       "title": "계정 활동 기록",
@@ -1065,7 +1080,11 @@
       "testThis": "이 패스키 테스트",
       "testSuccess": "패스키 인증 성공: {{name}}",
       "testCancelled": "패스키 인증이 취소되었습니다",
-      "testFailed": "패스키 인증에 실패했습니다"
+      "testFailed": "패스키 인증에 실패했습니다",
+      "kindSynced": "동기화된 패스키",
+      "kindPlatform": "기기 생체 인증",
+      "kindHardware": "하드웨어 키",
+      "verifyToAddTitle": "패스키 추가를 위한 본인 확인"
     },
     "mfaNone": "없음",
     "resetUserPassword": "비밀번호 재설정",
@@ -1230,7 +1249,16 @@
     "addPassword": "비밀번호 추가",
     "addPasswordBtn": "비밀번호 추가",
     "addPasswordWithPasskey": "Passkey 인증 후 비밀번호 추가",
-    "passwordAddedSuccess": "비밀번호가 성공적으로 추가되었습니다!"
+    "passwordAddedSuccess": "비밀번호가 성공적으로 추가되었습니다!",
+    "webmcp": {
+      "title": "WebMCP 브라우저 AI 인터페이스",
+      "browserUnsupported": "현재 브라우저는 navigator.modelContext를 지원하지 않습니다",
+      "enabledBadge": "사용 중 (활성 도구 {{count}}개)",
+      "disabledBadge": "로컬에서 비활성화됨",
+      "description": "WebMCP 지원 브라우저 AI 에이전트가 잠금 해제된 세션 및 사용자 확인(HITL) 보호 하에 DNS Worker 진단 및 규칙 조정 도구를 호출할 수 있도록 허용합니다.",
+      "unsupportedHint": "navigator.modelContext가 감지되지 않았습니다(예: Chrome의 #enable-webmcp-testing 같은 실험적 브라우저 API). 설정은 로컬에 저장되며 다른 콘솔 기능에는 영향을 주지 않습니다.",
+      "activeToolsLabel": "현재 세션의 활성 도구:"
+    }
   },
   "intro": {
     "item1Title": "DNS Worker 보호 DNS",
@@ -1398,7 +1426,11 @@
       "channelLatestVersion": "채널 최신 버전",
       "otherChannelBadge": "다른 실행 채널",
       "channelSwitchHint": "현재 {{current}} 채널에서 실행 중입니다. {{target}} 채널로 전환하려면 호스트에서 아래 명령을 실행하세요.",
-      "sudoToggle": "sudo 사용"
+      "sudoToggle": "sudo 사용",
+      "configSectionTitle": "설정 파일 편집 및 확인 명령어",
+      "configEditGuide": "호스트 터미널에서 아래 명령을 실행하면 기본 편집기로 현재 활성화된 환경 설정 파일(예: /etc/dns-worker/.env)을 직접 수정할 수 있습니다. 저장 후 오른쪽 상단의 재시작을 클릭하세요.",
+      "configEditLabel": "편집:",
+      "configShowLabel": "경로:"
     }
   },
   "migrationAlert": {

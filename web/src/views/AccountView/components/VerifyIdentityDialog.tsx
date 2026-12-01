@@ -28,15 +28,27 @@ export interface VerifyIdentityDialogProps {
 }
 
 /**
- * Computes default verification method prioritized by Passkey -> Recovery Key -> TOTP -> Password.
+ * Computes default verification method prioritized by Passkey -> TOTP -> Password -> Recovery Key.
+ * Keeps single-use recovery keys as emergency fallback and avoids password-only selection when MFA is active.
  */
 const getInitialMethod = (user: UserInfo | null, allowedMethods?: AuthMethod[]): AuthMethod => {
   const allowed = allowedMethods || ["passkey", "totp", "password"];
+  const hasAnyMfa = !!(user?.totp_enabled || (user?.passkeys_count && user.passkeys_count > 0));
+  const hasRecovery = !!(user?.has_recovery_keys || user?.recovery_keys_encrypted);
+
   if (allowed.includes("passkey") && user?.passkeys_count && user.passkeys_count > 0) return "passkey";
-  if (allowed.includes("recovery_key")) return "recovery_key";
   if (allowed.includes("totp") && user?.totp_enabled) return "totp";
-  if (allowed.includes("password") && user?.has_password !== false) return "password";
-  return allowed.find((m) => m !== "password" || user?.has_password !== false) || allowed[0] || "passkey";
+  if (allowed.includes("password") && user?.has_password !== false && !hasAnyMfa) return "password";
+  if (allowed.includes("recovery_key") && hasRecovery) return "recovery_key";
+  return (
+    allowed.find(
+      (m) =>
+        (m !== "password" || (user?.has_password !== false && !hasAnyMfa)) &&
+        (m !== "recovery_key" || hasRecovery)
+    ) ||
+    allowed[0] ||
+    "passkey"
+  );
 };
 
 export const VerifyIdentityDialog: React.FC<VerifyIdentityDialogProps> = ({
@@ -50,10 +62,12 @@ export const VerifyIdentityDialog: React.FC<VerifyIdentityDialogProps> = ({
   const { t } = useTranslation();
 
   const allowed = allowedMethods || ["passkey", "totp", "password"];
+  const hasAnyMfa = !!(user?.totp_enabled || (user?.passkeys_count && user.passkeys_count > 0));
   const hasPasskey = !!(user?.passkeys_count && user.passkeys_count > 0) && allowed.includes("passkey");
   const hasTotp = !!user?.totp_enabled && allowed.includes("totp");
-  const hasPassword = allowed.includes("password") && user?.has_password !== false;
-  const hasRecoveryKey = allowed.includes("recovery_key");
+  const hasPassword = allowed.includes("password") && user?.has_password !== false && !hasAnyMfa;
+  const hasRecoveryKey =
+    allowed.includes("recovery_key") && !!(user?.has_recovery_keys || user?.recovery_keys_encrypted);
 
   const defaultMethod = getInitialMethod(user, allowedMethods);
 
@@ -83,12 +97,12 @@ export const VerifyIdentityDialog: React.FC<VerifyIdentityDialogProps> = ({
   useEffect(() => {
     const firstValid: AuthMethod = hasPasskey
       ? "passkey"
-      : hasRecoveryKey
-      ? "recovery_key"
       : hasTotp
       ? "totp"
       : hasPassword
       ? "password"
+      : hasRecoveryKey
+      ? "recovery_key"
       : "passkey";
     if (
       (method === "passkey" && !hasPasskey) ||

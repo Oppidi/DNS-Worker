@@ -5,9 +5,7 @@ import {
   Intent,
   Button,
   Dialog,
-  Callout,
-  FormGroup,
-  InputGroup
+  Callout
 } from "@blueprintjs/core";
 import { Smartphone, ShieldOff, KeyRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -20,26 +18,12 @@ import { TestTotpDialog } from "./TestTotpDialog";
 export interface TOTPEnabledStateProps {
   /** The current user information object. */
   user: UserInfo;
-  /** Flag indicating if updating settings request is loading. */
-  settingsLoading?: boolean;
-  /** Callback triggered when the skip password switch changes. */
-  onToggleSkipPassword?: (val: boolean) => void;
-  /** Flag representing if the disable TOTP dialog is open. */
+  /** Flag representing if the disable TOTP warning dialog is open. */
   disableDialogOpen: boolean;
-  /** Callback to open/close the disable TOTP dialog. */
+  /** Callback to open/close the disable TOTP warning dialog. */
   setDisableDialogOpen: (open: boolean) => void;
-  /** Current password entered to disable TOTP. */
-  disablePassword: string;
-  /** Callback to update the password input field. */
-  setDisablePassword: (pw: string) => void;
-  /** Any disable error message from the backend. */
-  disableError: string;
-  /** Callback to set or reset disable error messages. */
-  setDisableError: (err: string) => void;
-  /** Flag representing if the disable request is loading. */
-  disableLoading: boolean;
-  /** Callback triggered when submitting the disable form. */
-  onDisable: (e: React.SyntheticEvent) => void;
+  /** Callback triggered when the user confirms intent to disable TOTP and proceed to step-up verification. */
+  onConfirmDisable: () => void;
 }
 
 /**
@@ -52,16 +36,13 @@ export const TOTPEnabledState: React.FC<TOTPEnabledStateProps> = ({
   user,
   disableDialogOpen,
   setDisableDialogOpen,
-  disablePassword,
-  setDisablePassword,
-  disableError,
-  setDisableError,
-  disableLoading,
-  onDisable
+  onConfirmDisable
 }) => {
   const { t } = useTranslation();
-  const [showDisablePassword, setShowDisablePassword] = React.useState(false);
   const [testDialogOpen, setTestDialogOpen] = React.useState(false);
+
+  const cannotRemoveLastMfa =
+    user.has_password === false && (!user.passkeys_count || user.passkeys_count === 0);
 
   return (
     <div className="space-y-4">
@@ -90,6 +71,15 @@ export const TOTPEnabledState: React.FC<TOTPEnabledStateProps> = ({
             icon={<ShieldOff size={14} />}
             text={t("account.totp.disable", "Disable Authenticator App (TOTP)")}
             onClick={() => setDisableDialogOpen(true)}
+            disabled={cannotRemoveLastMfa}
+            title={
+              cannotRemoveLastMfa
+                ? t(
+                    "account.mfa.cannotRemoveLastWithoutPassword",
+                    "无密码账号至少需要保留一种多因素认证方式（通行密钥或 TOTP），请先增加密码后再操作。"
+                  )
+                : undefined
+            }
             className="whitespace-nowrap"
           />
         </div>
@@ -105,12 +95,7 @@ export const TOTPEnabledState: React.FC<TOTPEnabledStateProps> = ({
 
       <Dialog
         isOpen={disableDialogOpen}
-        onClose={() => {
-          setDisableDialogOpen(false);
-          setDisablePassword("");
-          setDisableError("");
-          setShowDisablePassword(false);
-        }}
+        onClose={() => setDisableDialogOpen(false)}
         title={t("account.totp.disableTitle", "Disable Authenticator App (TOTP)")}
         icon="shield"
       >
@@ -121,58 +106,17 @@ export const TOTPEnabledState: React.FC<TOTPEnabledStateProps> = ({
               "After disabling TOTP, if no Passkeys are configured, your account will only be protected by password."
             )}
           </Callout>
-          {disableError && (
-            <Callout intent={Intent.DANGER}>{disableError}</Callout>
-          )}
-          {!user.totp_skip_password && (
-            <form onSubmit={onDisable} className="space-y-4">
-              <FormGroup label={t("account.currentPassword")}>
-                <InputGroup
-                  type={showDisablePassword ? "text" : "password"}
-                  leftIcon="lock"
-                  value={disablePassword}
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                    setDisablePassword(e.target.value)
-                  }
-                  rightElement={
-                    <Button
-                      minimal={true}
-                      icon={showDisablePassword ? "eye-open" : "eye-off"}
-                      onClick={() => setShowDisablePassword(!showDisablePassword)}
-                      title={showDisablePassword ? t("auth.hidePassword", "Hide password") : t("auth.showPassword", "Show password")}
-                    />
-                  }
-                  required
-                />
-              </FormGroup>
-              <div className="flex justify-end gap-2">
-                <Button
-                  text={t("account.cancel")}
-                  onClick={() => setDisableDialogOpen(false)}
-                />
-                <Button
-                  intent={Intent.DANGER}
-                  text={t("account.totp.confirmDisable", "Disable TOTP")}
-                  type="submit"
-                  loading={disableLoading}
-                />
-              </div>
-            </form>
-          )}
-          {user.totp_skip_password && (
-            <div className="flex justify-end gap-2">
-              <Button
-                text={t("account.cancel")}
-                onClick={() => setDisableDialogOpen(false)}
-              />
-              <Button
-                intent={Intent.DANGER}
-                text={t("account.totp.confirmDisable", "Disable TOTP")}
-                loading={disableLoading}
-                onClick={onDisable}
-              />
-            </div>
-          )}
+          <div className="flex justify-end gap-2">
+            <Button
+              text={t("account.cancel")}
+              onClick={() => setDisableDialogOpen(false)}
+            />
+            <Button
+              intent={Intent.DANGER}
+              text={t("account.totp.confirmDisable", "Disable TOTP")}
+              onClick={onConfirmDisable}
+            />
+          </div>
         </div>
       </Dialog>
 

@@ -34,23 +34,23 @@ flowchart TD
         M1["1. 清理超出设定保留天数的历史日志"]
         M2["2. 检索并清理连续 30 天不活跃账号的历史日志"]
         M3["3. 作废并清理过期的 Web 登录 Session 与 Refresh 凭据"]
-        M4["4. 执行 SQLite WAL 检查点整理与 VACUUM 空间压缩"]
+        M4["4. 定期执行 WAL 检查点 (PASSIVE, 10 分钟) 与 PRAGMA optimize (6 小时)"]
         M1 --> M2 --> M3 --> M4
     end
 ```
 
 - **Cloudflare Workers 模式**：通过 Cloudflare Cron Triggers（`scheduled(event, env, ctx)` 入口）定时触发。
-- **独立服务器模式 (Serverfull Node.js / Bun)**：由进程内置的高精度定时调度器常驻调度。
+- **独立服务器模式 (Serverfull Node.js / Bun)**：由进程内置的 60 秒非重叠定时调度器常驻触发（`VACUUM INTO` 仅在捕获数据库快照时执行）。
 
 ---
 
 ## 3. 日志批处理缓冲器
 
-若每产生一次 DNS 解析就同步执行一次数据库 `INSERT`，在高并发下会导致极高 I/O 阻塞。DNS Worker 采用了内存队列批量提交机制：
+若每产生一次 DNS 解析就同步执行一次数据库 `INSERT`，在并发场景下会显著增加事务锁竞争。DNS Worker 采用了内存队列批量提交机制：
 
-- 解析完成的日志先推入高并发内存队列。
-- 当积压条数达到阈值（`LOG_BATCH_SIZE`）或时间到达窗口（`LOG_FLUSH_INTERVAL_MS`）时，单次事务批量写入数据库。
-- 内存队列设有背压保护上限，杜绝流量突增引发的内存溢出。
+- 解析完成的日志先推入内存缓冲队列。
+- 由内部常量控制批量刷盘时机：积压条数达到 `MAX_BATCH_SIZE = 40` 行或距离上次刷新超过 `FLUSH_INTERVAL_MS = 10` 秒时，单次事务批量写入数据库。
+- 内存队列设有容量上限，防止流量突增导致内存持续增长。
 
 ---
 
@@ -66,7 +66,7 @@ flowchart TD
 | **管理员默认保留** (`DEFAULT_LOG_RETENTION_DAYS`) | **7 天** | **180 天** | 物理磁盘拥有充裕存储，默认提供更长审计周期。 |
 | **普通用户最长保留** (`NORMAL_USER_MAX_LOG_RETENTION_DAYS`) | **7 天** | **30 天** | 限制多租户场景下普通成员日志对总容量的消耗。 |
 | **普通用户默认保留** (`NORMAL_USER_DEFAULT_LOG_RETENTION_DAYS`) | **1 天** | **7 天** | 最小化多用户共享环境的初始数据沉淀。 |
-| **单配置最大日志行数** (`MAX_LOGS_PER_PROFILE`) | **500,000 行** | **5,000,000 行** | 防止单接入点瞬时高频解析导致数据库熔断崩溃。 |
+| **单配置日志行配额** (`MAX_LOGS_PER_PROFILE`) | **500,000 行** | **5,000,000 行** | 环境与配额架构中的预留上限参数（写入路径暂未启用硬拦截熔断）。 |
 | **单次批量清理上限** (`LOG_CLEANUP_BATCH_LIMIT`) | `1000` 行/轮 | `1000` 行/轮 | 避免 Cron 定时清理单次耗时过长触发执行超时。 |
 | **每日清理最大删除配额** (`LOG_CLEANUP_DAILY_BUDGET`) | `20,000` 行/天 | `20,000` 行/天 | 预留 80% 写入预算给正常业务，不耗尽 D1 免费额度。 |
 | **账号闲置废弃阈值** (`INACTIVITY_THRESHOLD_DAYS`) | `180` 天 | `180` 天 | 判定长期废弃休眠账号的期限（基于连续无解析活动时间判定）。 |
@@ -95,7 +95,7 @@ flowchart TD
 #### `MAX_LOGS_PER_PROFILE`
 - **支持模式**：Serverless 与 Serverfull
 - **默认值**：Serverless 为 `500000`（50 万行），Serverfull 为 `5000000`（500 万行）。
-- **说明**：单配置日志存储行数硬上限，充当流量突发时的断路保护器。
+- **说明**：配置与模式定义中的单配置日志行预算参数；当前版本日志写入链路尚未将其作为实时丢弃熔断条件。
 
 ---
 
@@ -119,13 +119,13 @@ flowchart TD
 - **默认值**：默认登录态 `1440` 分钟（24 小时），勾选“保持登录”为 `7` 天
 - **说明**：Web 仪表盘操作会话有效期。
 
-#### `ACCESS_TOKEN_EXPIRATION_MINUTES` 与 `RTR_GRACE_WINDOW_MS`
-- **默认值**：Access Token 为 `1` 分钟，RTR 并发容错窗口为 `15000` 毫秒（15 秒）
-- **说明**：零信任凭据轮换参数，有效杜绝凭据重用，同时兼顾浏览器多标签页平滑过渡。
+#### `ACCESS_TOKEN_EXPIRATION_MINUTES`
+- **默认值**：`wrangler.toml` 与 `.env.serverfull` 中配置为 `1` 分钟（未配置时代码内回退值为 `10` 分钟）；Refresh Token Rotation（RTR）在 `src/api/auth/session.ts` 内置固定 `15` 秒并发容错窗口。
+- **说明**：用于控制短期 Access Token 生命周期，配合内置 RTR 容错窗口避免浏览器多标签页并发刷新时误登出。
 
-#### `AUTO_VACUUM` 与 `SQLITE_JOURNAL_MODE` *(仅 Serverfull)*
-- **默认值**：`WAL`（预写日志模式）
-- **说明**：本地 SQLite 引擎存储参数，保障高并发读写性能与崩溃自愈韧性。
+#### SQLite 引擎固定参数 *(Serverfull 内置)*
+- **固定配置**：`PRAGMA journal_mode = WAL;` 与 `PRAGMA synchronous = NORMAL;`（直接固化在 `src/serverfull/db.ts`，非环境变量控制）。
+- **说明**：Serverfull 本地 SQLite 引擎的默认并发读写与持久化设置。
 
 ---
 

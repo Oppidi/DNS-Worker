@@ -27,7 +27,7 @@ export function printHelp(): void {
     commands: [
       { label: 'status', desc: 'Inspect service runtime status and database health' },
       { label: 'ech', desc: 'Display active ECH configuration, outer SNI, and DNS RR records' },
-      { label: 'config [action]', desc: 'Manage configuration (show, path, init, template)' },
+      { label: 'config [action]', desc: 'Manage configuration (show, edit, sync, path, init, template)' },
       { label: 'reset', desc: 'Restore default .env configuration and wipe database (requires confirmation)' },
       { label: 'service <action>', desc: 'Manage background service (install, start, stop, restart, enable, disable, status, logs, uninstall)' }
     ],
@@ -83,7 +83,8 @@ export function printHelp(): void {
     tip: [
       "Run 'dns-worker status' to inspect active runtime status, port availability, and database health.",
       "Run 'dns-worker ech' to view active ECH configuration, outer SNI, and RFC 9460 DNS records.",
-      "Run 'dns-worker config init' to create an editable .env configuration file.",
+      "Run 'dns-worker config edit' to open the active .env configuration file in your default editor.",
+      "Run 'dns-worker config sync' to append any newly added template fields without overwriting existing values.",
       process.platform === 'win32'
         ? "Run 'dns-worker service install' (in Administrator terminal) to run as a persistent Windows background service."
         : "Run 'sudo dns-worker service install' to run as a persistent background Linux systemd service."

@@ -11,7 +11,7 @@ import rulesImg from '../../../../screenshots/dns_worker-rules.webp';
 import logImg from '../../../../screenshots/dns_worker-log.webp';
 import logDetailImg from '../../../../screenshots/dns_worker-log_detail.webp';
 
-DNS Worker features an enterprise-grade protective domain filtering engine capable of evaluating hundreds of thousands of blocking rules with sub-millisecond latency. It shields your network and client devices against intrusive advertisements, telemetry trackers, malware, phishing sites, cryptojacking, and malicious command-and-control (C2) domains.
+DNS Worker includes a protective domain filtering engine capable of evaluating hundreds of thousands of blocking rules in memory. It shields your network and client devices against intrusive advertisements, telemetry trackers, malware, phishing sites, cryptojacking, and malicious command-and-control (C2) domains.
 
 ---
 
@@ -38,15 +38,16 @@ Navigate to **Filters** (规则订阅) in the Web Dashboard to inspect and manag
 
 1. Under **External Blocklists**, click **Add Subscription**.
 2. Enter the subscription URL (supports standard Adblock Plus, Hosts, or domain list formats).
-3. Popular pre-tested lists include:
-   - **OISD Big**: `https://big.oisd.nl` (comprehensive baseline ad & tracking protection)
-   - **AdGuard Base**: `https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt`
-   - **HaGeZi Multi PRO++**: `https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.plus.txt` (aggressive threat defense)
+3. Built-in presets include:
+   - **OISD Big**: `https://big.oisd.nl` (general ad & tracking protection)
+   - **OISD NSFW**: `https://nsfw.oisd.nl` (adult content blocking)
+   - **AdGuard Base**: `https://adguardteam.github.io/AdguardFilters/BaseFilter/sections/adservers.txt`
    - **StevenBlack Unified**: `https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts`
-4. Click **Save & Sync**. DNS Worker parses the rules into optimized memory buffers and updates subscription metadata:
+   - *(Serverless `wrangler.toml` presets also include `https://anti-ad.net/adguard.txt`)*
+4. Click **Save & Sync**. DNS Worker parses the rules into compact Bloom/pattern buffers and updates subscription metadata:
    - **Domain Count**: Displays total parsed unique domain rules (e.g. 100,000+).
    - **Status Badges**: Shows `Normal` (synchronized), `Outdated` (sync pending), or `Missing` (download failed).
-   - **Staggered Full Sync**: Manual "Sync All" runs sequentially with a 1-second delay between lists to prevent CPU bursts and database locking.
+   - **Sequential "Sync All"**: Manual "Sync All" sequentially syncs active subscriptions while the UI polls status every 1 second until completion.
    - **Individual List Sync**: Manually trigger synchronization for a specific subscription from its "List Details" dialog, automatically recombining profile rules upon completion.
    - **Automated Cron Sharding**: Background cron workers shard rule downloads across scheduled intervals (one list per minute), distributing edge resource consumption.
 
@@ -54,18 +55,18 @@ Navigate to **Filters** (规则订阅) in the Web Dashboard to inspect and manag
 
 ### Profile-Level, User-Level & System-Level Filter Lists
 
-To balance **centralized administrative governance** with **personalized granular control** across diverse devices, endpoints, and users, DNS Worker introduces a structured three-tier filter list architecture:
+To balance **centralized administrative governance** with **granular per-device control** across endpoints and users, DNS Worker provides a three-tier filter list architecture:
 
 | Tier | Management Portal | Scope | Badge | Per-Profile Toggle | Independent Deletion |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Profile-Level** | `/filter` (Upper section) | Applies exclusively to the active profile | *None* | Supported | Supported |
 | **User-Level** | `/account` (User Filter Lists) | Inherited automatically by all profiles of the user | **User** (Green Tag) | Supported (Profile override) | `/account` page only |
-| **System-Level** | `/account` (System Filter Lists - Admin) | Distributed globally to all users and all profiles | **System** (Blue Tag) | Supported (Profile override) | Admin revocation only |
+| **System-Level** | `/system` (System Filter Lists - Admin) | Distributed globally to all users and all profiles | **System** (Blue Tag) | Supported (Profile override) | Admin revocation only |
 
 #### 1. Core Architecture Tiers
 - **Profile-Level Lists**: Dedicated to a single profile. Added, synced, toggled, and deleted directly within `/filter`. Ideal for isolated policies (e.g. strict parental control lists on kids' devices, or minimal lightweight rules for server endpoints).
 - **User-Level Lists**: Shared across a user account. Managed once on the `/account` page and automatically inherited by every profile under that user. Eliminates the need to duplicate common personal blocklists across multiple endpoints.
-- **System-Level Lists**: Organization or platform security baselines. Distributed by administrators to all user accounts to enforce global threat intelligence (such as malware, phishing, and ransomware blocklists). Administrators can revoke distributed rules at any time, which purges the system-tagged list without affecting users' custom lists.
+- **System-Level Lists**: Organization or platform security baselines. Distributed by administrators from `/system` to all user accounts to enforce global threat intelligence (such as malware, phishing, and ransomware blocklists). Administrators can revoke distributed rules at any time, which purges the system-tagged list without affecting users' custom lists.
 
 #### 2. `/filter` Multi-Tier Layout & Controls
 Within each profile's `/filter` view, lists are organized in a split layout:
@@ -73,12 +74,12 @@ Within each profile's `/filter` view, lists are organized in a split layout:
 - **Divider**: Clearly delineates profile-specific rules from inherited global rules.
 - **Lower Section (User & System Lists)**: Displays inherited user-level and system-level lists with corresponding `User` or `System` badges:
   - **Per-Profile Toggling**: Users can selectively disable or enable any user or system list for the current profile via profile override mappings (`profile_user_list_overrides`), without affecting other profiles.
-  - **Protected From Profile-Level Deletion**: To maintain global configuration integrity, delete buttons are hidden for inherited lists in the profile view. User lists must be managed from `/account`, while system lists are controlled by administrators.
+  - **Protected From Profile-Level Deletion**: To maintain global configuration integrity, delete buttons are hidden for inherited lists in the profile view. User lists must be managed from `/account`, while system lists are controlled by administrators from `/system`.
 
 #### 3. Duplicate Handling & Linked Toggles
 - **Duplicate URLs Allowed**: The same subscription URL can coexist across profile-level, user-level, and system-level tiers.
-- **Linked Disabling**: When a user disables a filter list in a profile, if duplicate entries with the same URL exist across tiers, the system **simultaneously disables all matching entries** in that profile. This prevents deceptive states where a list appears disabled while identical rules remain active through another tier. Re-enabling affects only the individually toggled item.
-- **Deduplicated Engine Compilation**: When compiling active rules into Bloom filters and regex sets, the background synchronization pipeline automatically deduplicates active URLs (`Set<string>`). Identical URLs are fetched and parsed only once, minimizing network egress and edge compute overhead.
+- **Linked Toggle Synchronization**: When a user disables or re-enables a filter list in a profile, any duplicate entries sharing the same normalized canonical URL (`canonicalUrl`) across tiers in that profile are synchronized together (`enabled`/`disabled`) so the effective rule state stays consistent.
+- **Deduplicated Engine Compilation**: When compiling active rules into Bloom filters and regex sets, the background synchronization pipeline automatically deduplicates active URLs (`Set<string>`). Identical URLs are fetched and parsed only once, minimizing network egress and compute overhead.
 
 #### 4. External List Priority & Conflict Resolution
 When multiple external subscriptions are enabled and contain conflicting entries for the same domain, DNS Worker resolves conflicts by **rule kind precedence** rather than list ordering:
@@ -101,36 +102,37 @@ Navigate to **Rules** (自定义规则) to configure instant manual overrides on
 - **Allowlist (白名单)**: Domains that bypass all blocking rules (e.g., corporate subdomains or false positives).
 - **Blocklist (黑名单)**: Explicitly banned domains that take immediate precedence over external lists.
 - **DNS Rewrites (重写 / 重定向)**: Maps custom domains to specific IP addresses or local services (e.g., intranet services or SafeSearch enforcement like `forcesafesearch.google.com`).
-- **Subdomain Matching Policy**: Replaced standalone toggle with wildcard patterns. To match subdomains, use the wildcard `*.example.com`; `example.com` will only match the exact domain.
-- **Supported Syntax**:
+- **Subdomain Matching Policy**: Use wildcard patterns like `*.example.com` or `||example.com^` (and optional per-rule subdomain matching); an exact domain `example.com` without wildcard matches only `example.com`.
+- **Supported Syntax (Custom Rules)**:
   - Plain domains: `ad.example.com`
-  - Subdomain wildcards: `*.tracking.company.com` or `||adservice.google.com^`
-  - Regular expressions: `^analytics-[0-9]+\..*$`
+  - Subdomain wildcards / AdGuard domain syntax: `*.tracking.company.com` or `||adservice.google.com^`
+  - *(Note: Regular expressions like `/pattern/` are supported in subscribed **External Lists**, not manual Custom Rules.)*
 
 ---
 
 ### Block Action Modes
 
-In your profile settings, select how blocked queries are handled:
+In your profile settings (`settings.block_mode`), select how blocked queries are answered:
 
-| Block Mode | Response Behavior | Advantages |
+| Block Mode | Response Behavior | Notes |
 | :--- | :--- | :--- |
-| **Zero IP (0.0.0.0 / ::)** | Returns `0.0.0.0` for IPv4 and `::` for IPv6 | **Recommended**. Fastest client termination, prevents timeout retries. |
-| **NXDOMAIN** | Returns RCODE 3 (Domain Not Found) | Standards-compliant, signals client that the domain does not exist. |
-| **Refused** | Returns RCODE 5 (Query Refused) | Distinguishes blocked requests from non-existent domains. |
+| **`NULL_IP` (Default: `0.0.0.0` / `::`)** | Returns `0.0.0.0` for IPv4 and `::` for IPv6 | Recommended default; immediate connection rejection without client timeout retries. |
+| **`NXDOMAIN`** | Returns `RCODE 3` (Non-Existent Domain) | Standards-compliant response signaling the domain does not exist. |
+| **`NODATA`** | Returns `RCODE 0` with empty answer section | Signals the host has no records for the queried type (`A`/`AAAA`). |
+| **`CUSTOM_IP`** | Returns user-specified IPv4 / IPv6 sinkhole IP | Routes blocked domains to an internal block page or sinkhole server. |
 
 ---
 
-## 3. Real-Time Threat Audit & Query Logs
+## 3. Threat Audit & Query Logs
 
-DNS Worker provides instant visibility into intercepted threats and permitted resolutions through the **Logs** view:
+DNS Worker provides visibility into intercepted threats and permitted resolutions through the **Logs** view:
 
-<Image src={logImg} alt="Real-Time Query Logs & Threat Interception" format="webp" />
+<Image src={logImg} alt="Query Logs & Threat Interception" format="webp" />
 
-- **Instant Visual Status**:
-  - `BLOCK` (Red): Queries intercepted by external blocklists or custom blacklist rules. Displays the synthetic block answer (`0.0.0.0`).
-  - `PASS` (Green): Legitimate queries forwarded to upstream resolvers and successfully answered.
-  - `REWRITE` (Blue): Queries mapped to custom redirect targets.
+- **Status Badges**:
+  - `BLOCK` (Red): Queries intercepted by external blocklists or custom block rules (for example returning `0.0.0.0`, `NXDOMAIN`, `NODATA`, or `CUSTOM_IP`).
+  - `PASS` (Green): Queries forwarded to upstream resolvers and answered.
+  - `REDIRECT` (Orange): Queries mapped to custom redirect IP targets.
 - **Threat Audit Drawer**: Clicking on any query entry slides out the inspection drawer, detailing the exact rule match, client IP, geographic origin, upstream latency, and post-quantum encryption status.
 
 <Image src={logDetailImg} alt="Query Log Inspection Drawer" format="webp" />
@@ -186,19 +188,19 @@ Configure these variables in `.env` (Serverfull) or `wrangler.toml` (Cloudflare 
 ### `MAX_REGEX_RULES`
 - **Supported in**: Serverless & Serverfull
 - **Default**: `1000`
-- **Description**: Maximum number of merged AdGuard regular expression and complex wildcard rules permitted per profile. Excess patterns are safely discarded with warning logs to preserve sub-millisecond DNS lookup performance.
+- **Description**: Maximum number of merged AdGuard regular expression and complex wildcard rules permitted per profile. Excess patterns are safely discarded with warning logs to keep rule evaluation fast.
 
 ### `PRESET_EXTERNAL_FILTERS`
 - **Supported in**: Serverless & Serverfull
 - **Format in `wrangler.toml`**: Multi-line TOML string containing a JSON array of `{ label, url }` objects.
 - **Format in `.env.serverfull`**: JSON string.
-- **Default**: Curated default subscriptions including OISD Big (`https://big.oisd.nl`), OISD NSFW, AdGuard Base, and StevenBlack hosts.
+- **Default**: Built-in subscriptions including OISD Big (`https://big.oisd.nl`), OISD NSFW (`https://nsfw.oisd.nl`), AdGuard Base (`https://adguardteam.github.io/AdguardFilters/BaseFilter/sections/adservers.txt`), and StevenBlack Hosts (`https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts`), plus `anti-AD` (`https://anti-ad.net/adguard.txt`) in `wrangler.toml`.
 
 ### `BLOOM_FALSE_POSITIVE_RATE`
 - **Supported in**: Serverless & Serverfull
 - **Default (`wrangler.toml`)**: `0.0001` (1 in 10,000)
 - **Default (`.env.serverfull`)**: `0.0001`
-- **Description**: Configures bitset size calculation for Bloom filters. The lower threshold (0.0001) minimizes false positives and eliminates CPU spikes during rule evaluation.
+- **Description**: Configures bitset size calculation for Bloom filters.
 
 ### `MAX_SYNC_DOMAINS`, `MAX_LIST_DOMAINS` & `MAX_LIST_BYTES`
 - **Supported in**: Serverless & Serverfull
@@ -206,7 +208,7 @@ Configure these variables in `.env` (Serverfull) or `wrangler.toml` (Cloudflare 
 - **Description**: Safety boundaries to prevent unbounded memory allocation and excessive network downloads during external filter fetching. If a list exceeds `MAX_LIST_BYTES`, it is safely parsed up to the limit and marked with a truncation warning in sync status.
 
 ### `BLOOM_MEM_TTL` & `SYNC_TIMEOUT_MS`
-- **Defaults**: `BLOOM_MEM_TTL=600000` (10 minutes in-memory cache) & `SYNC_TIMEOUT_MS=30000` (30s download timeout).
+- **Defaults**: `BLOOM_MEM_TTL=600000` (10 minutes in-memory cache) & `SYNC_TIMEOUT_MS=30000` (30s configured in `wrangler.toml`/`.env.serverfull`; falls back to `90000` ms when unset).
 - **Description**: Cache retention time for compiled bloom filters in memory and maximum network timeout when downloading upstream blocklists.
 
 ### `CONFIG_MEM_TTL`
@@ -217,10 +219,4 @@ Configure these variables in `.env` (Serverfull) or `wrangler.toml` (Cloudflare 
 ### `SUBSTITUTE_DOMAIN`
 - **Supported in**: Serverless & Serverfull
 - **Default**: `www.wto.org`
-- **Description**: Probing domain used for latency benchmarking and fail-open detection against upstreams.
-
-### `BLOCK_MODE`
-- **Supported in**: Serverless & Serverfull
-- **Default**: `zero_ip` (`0.0.0.0` / `::`)
-- **Options**: `zero_ip`, `nxdomain`, `refused`
-- **Description**: Global fallback blocking behavior when not overridden in per-profile settings.
+- **Description**: Target hostname resolved by `/api/substitute` (and warmed by cron) to surface reachable edge IPv4/IPv6 addresses in client setup guides. *(Per-profile block response behavior—`NULL_IP`, `NXDOMAIN`, `NODATA`, or `CUSTOM_IP`—is configured in Profile Settings rather than via a global env var.)*

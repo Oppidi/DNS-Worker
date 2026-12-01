@@ -57,7 +57,11 @@
     "system": "システム",
     "created": "作成日時",
     "renameProfile": "プロファイル名を変更",
-    "modeDemo": "デモモード"
+    "modeDemo": "デモモード",
+    "menu": "メニュー",
+    "enabled": "有効",
+    "disabled": "無効",
+    "error": "エラー"
   },
   "nav": {
     "setup": "インストール",
@@ -461,7 +465,15 @@
     "disableSelected": "無効化 ({{count}})",
     "enableBulkSuccess": "{{count}} 件のルールを有効化しました",
     "disableBulkSuccess": "{{count}} 件のルールを無効化しました",
-    "toggleBulkFailed": "ルールステータスの更新に失敗しました"
+    "toggleBulkFailed": "ルールステータスの更新に失敗しました",
+    "selectedCount": "{{count}} 件選択中",
+    "clearSelection": "選択解除",
+    "deleteSelected": "削除 ({{count}})",
+    "confirmDeleteBulk": "選択した {{count}} 件のルールを削除してもよろしいですか？",
+    "selectAll": "すべて選択",
+    "selectRow": "ルールを選択",
+    "deleteBulkSuccess": "{{count}} 件のルールを削除しました",
+    "deleteBulkFailed": "ルールの一括削除に失敗しました"
   },
   "analytics": {
     "customRange": "カスタム期間",
@@ -576,7 +588,8 @@
     "exportSuccess": "ログのエクスポートに成功しました",
     "exportError": "ログのエクスポートに失敗しました",
     "e2eeLockedExportWarning": "一部のログは暗号化されておりロックされています。エクスポートされたデータには未復号のプレースホルダーが含まれている可能性があります。",
-    "scrollToTop": "トップへ"
+    "scrollToTop": "トップへ",
+    "decryptionFailed": "[復号に失敗]"
   },
   "filtering": {
     "title": "外部リスト",
@@ -896,7 +909,8 @@
       "resetKeypairRecoveryNotice": "確認後、現在のリカバリーキーの入力を求められ、新しい鍵ペアの生成と暗号化が行われます。",
       "resetAndInitPasskeySuccess": "鍵ペアが正常にリセットされ、パスキーで再暗号化されました！",
       "resetSuccessEnterRecovery": "古いキーが消去されました。リカバリーキーを使用して新しいキーペアを初期化してください。",
-      "resetFailed": "鍵ペアのリセットに失敗しました"
+      "resetFailed": "鍵ペアのリセットに失敗しました",
+      "allPasskeysEnrolled": "すべてのパスキーは既にエンドツーエンド暗号化に関連付けられています。"
     },
     "jwtSecretWarningTitle": "セキュリティ警告：JWTシークレットの強度が不足しています",
     "jwtSecretWarningDesc": "現在の JWT_SECRET は32文字未満であり、セキュリティ上の潜在的なリスクがあります。エンベロープ暗号化された既存のTOTPおよびリカバリキーの復号を維持するため、JWT_SECRET をローテーションする前に環境変数 KEK_v1 を設定してください。",
@@ -975,7 +989,8 @@
       "verificationCode": "6桁の確認コード",
       "verifyBtn": "今すぐ検証",
       "enterPassword": "確認のためパスワードを入力してください：",
-      "passwordPlaceholder": "アカウントのパスワード"
+      "passwordPlaceholder": "アカウントのパスワード",
+      "verifyToEnableTitle": "TOTP を有効にするため本人確認"
     },
     "activity": {
       "title": "アカウントアクティビティ履歴",
@@ -1065,7 +1080,11 @@
       "testThis": "このパスキーをテスト",
       "testSuccess": "パスキーの検証に成功しました: {{name}}",
       "testCancelled": "パスキーの検証がキャンセルされました",
-      "testFailed": "パスキーの検証に失敗しました"
+      "testFailed": "パスキーの検証に失敗しました",
+      "kindSynced": "同期パスキー",
+      "kindPlatform": "デバイス生体認証",
+      "kindHardware": "ハードウェアキー",
+      "verifyToAddTitle": "パスキーを追加するため本人確認"
     },
     "mfaNone": "なし",
     "resetUserPassword": "パスワードをリセット",
@@ -1230,7 +1249,16 @@
     "addPassword": "パスワードを追加",
     "addPasswordBtn": "パスワードを追加",
     "addPasswordWithPasskey": "Passkey で認証してパスワードを追加",
-    "passwordAddedSuccess": "パスワードを追加しました！"
+    "passwordAddedSuccess": "パスワードを追加しました！",
+    "webmcp": {
+      "title": "WebMCP ブラウザ AI インターフェース",
+      "browserUnsupported": "現在のブラウザは navigator.modelContext に未対応です",
+      "enabledBadge": "有効 ({{count}} 個のアクティブツール)",
+      "disabledBadge": "ローカルで無効",
+      "description": "WebMCP 対応のブラウザ AI エージェントが、ロック解除済みセッションと人間による確認 (HITL) の保護下で DNS Worker の診断・ルール調整ツールを呼び出せるようにします。",
+      "unsupportedHint": "navigator.modelContext が検出されませんでした（Chrome の #enable-webmcp-testing などの実験的ブラウザ標準です）。設定はローカルに保存され、他の機能には影響しません。",
+      "activeToolsLabel": "現在のセッションで有効なツール："
+    }
   },
   "intro": {
     "item1Title": "DNS Worker 保護DNS",
@@ -1398,7 +1426,11 @@
       "channelLatestVersion": "チャネル最新バージョン",
       "otherChannelBadge": "別のチャネル",
       "channelSwitchHint": "現在は {{current}} チャネルで稼働中です。{{target}} チャネルへ切り替える場合はホスト側で以下のコマンドを実行してください。",
-      "sudoToggle": "sudo を使用"
+      "sudoToggle": "sudo を使用",
+      "configSectionTitle": "設定ファイルの編集・確認コマンド",
+      "configEditGuide": "ホスト端末で以下のコマンドを実行すると、既定のエディタで現在有効な環境設定ファイル（例: /etc/dns-worker/.env）を直接編集できます。保存後、右上の再起動をクリックして反映してください。",
+      "configEditLabel": "編集:",
+      "configShowLabel": "パス:"
     }
   },
   "migrationAlert": {

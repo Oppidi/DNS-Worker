@@ -11,7 +11,7 @@ import rulesImg from '../../../../../screenshots/dns_worker-rules.webp';
 import logImg from '../../../../../screenshots/dns_worker-log.webp';
 import logDetailImg from '../../../../../screenshots/dns_worker-log_detail.webp';
 
-DNS Worker 內建企業級保護性域名過濾引擎，能夠在亞毫秒級延遲下併發評估數十萬條攔截規則。它可以在網路層為您的家庭與企業裝置築起堅實防線，攔截侵入性廣告、行為追蹤器、釣魚欺詐、惡意軟體、挖礦程式以及殭屍網路命令與控制（C2）域名。
+DNS Worker 內建保護性域名過濾引擎，可在記憶體中評估數十萬條攔截規則。它能在 DNS 層為家庭與企業裝置阻斷侵入式廣告、行為追蹤器、釣魚網站、惡意軟體、挖礦指令碼以及殭屍網路命令與控制（C2）域名。
 
 ---
 
@@ -38,15 +38,16 @@ DNS Worker 在最底層的 DNS 解析階段即可攔截網路威脅——在建�
 
 1. 在 **External Blocklists**（外部規則列表）區域，點選 **Add Subscription**（新增訂閱）。
 2. 輸入訂閱 URL（相容標準 Adblock Plus 語法、Hosts 檔案及純域名列表格式）。
-3. 官方推薦的主流過濾源：
-   - **OISD Big**：`https://big.oisd.nl`（全面平衡的廣告與追蹤攔截源）
-   - **AdGuard Base**：`https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt`
-   - **HaGeZi Multi PRO++**：`https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.plus.txt`（高強度威脅攔截）
+3. 內建預設過濾源包括：
+   - **OISD Big**：`https://big.oisd.nl`（通用廣告與追蹤攔截源）
+   - **OISD NSFW**：`https://nsfw.oisd.nl`（成人內容攔截源）
+   - **AdGuard Base**：`https://adguardteam.github.io/AdguardFilters/BaseFilter/sections/adservers.txt`
    - **StevenBlack Hosts**：`https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts`
+   - *（Serverless 模式 `wrangler.toml` 預設還額外包含 `https://anti-ad.net/adguard.txt`）*
 4. 點選 **Save & Sync**（儲存並同步）。DNS Worker 會解析規則並生成緊湊布隆過濾器快取：
    - **域名總數**：顯示解析出的有效去重規則數（通常達數十萬條）。
    - **同步狀態**：顯示 `Normal`（正常同步）、`Outdated`（需更新）或 `Missing`（同步失敗）。
-   - **全量串行同步**：手動點選“同步所有列表”時，系統採用序列佇列更新，並在列表之間保持 1 秒間隔，防範 CPU 激增與鎖爭用。
+   - **全量同步與狀態輪詢**：手動點選“同步所有列表”時，系統按順序逐個提交列表同步任務，同時前端介面每 1 秒輪詢一次同步進度直到完成。
    - **單個列表獨立同步**：在“列表詳情”對話方塊中支援單獨手動同步特定列表，更新後自動重構合併當前配置規則。
    - **自動排程**：系統後臺 Cron 任務會定期自動抓取最新規則，每次觸發採用時間分片更新單個列表，分攤邊緣計算負載。
 
@@ -75,10 +76,10 @@ DNS Worker 在最底層的 DNS 解析階段即可攔截網路威脅——在建�
   - **支援單配置停用**：使用者可隨時根據特定 Profile 的實際需求，單獨停用/啟用某項使用者或系統列表（系統通過 Profile 級別的狀態覆蓋表 `profile_user_list_overrides` 實現獨立控制，不影響其他 Profile）。
   - **不可在 Profile 級刪除**：為保障全域性配置的一致性，使用者級與系統級列表在 `/filter` 頁面隱藏刪除按鈕；如需永久移除，使用者級列表需前往 `/account` 頁管理，系統級列表由管理員統一撤回。
 
-#### 3. 允許重複與聯動停用
+#### 3. 允許重複與聯動狀態同步
 - **允許重複訂閱**：Profile 級列表與使用者/系統級列表**允許存在相同的訂閱 URL**。
-- **聯動停用機制**：當用戶在當前 Profile 中停用某個列表時，若當前 Profile 中存在相同 URL 的其他列表（如同時存在配置級與使用者/系統級），系統將**自動聯動停用**當前 Profile 中該 URL 對應的所有列表項，防止出現“停用了該項但同名規則仍在後臺繼續攔截”的誤導情況。重新啟用時，則僅對當前點選的單項操作。
-- **後臺高效去重合並**：在後臺執行規則同步並編譯布隆過濾器與規則池時，系統自動對所有啟用的訂閱 URL 進行集合去重（`Set<string>`），相同的 URL 僅抓取並編譯一次，既保障了多層架構的控制粒度，又徹底避免了冗餘的邊緣計算與記憶體消耗。
+- **同源規範化 URL 聯動同步**：當用戶在當前 Profile 中停用或重新啟用某個列表時，系統會根據規範化後的 `canonicalUrl` 自動同步更新當前 Profile 下所有同 URL 的列表項（包括配置級與繼承的使用者/系統級項），保證啟停狀態始終與實際生效規則一致。
+- **後臺高效去重合並**：在後臺執行規則同步並編譯布隆過濾器與規則池時，系統自動對所有啟用的訂閱 URL 進行集合去重（`Set<string>`），相同的 URL 僅抓取並編譯一次，既保障了多層架構的控制粒度，又減少了重複抓取與編譯開銷。
 
 #### 4. 外部列表優先順序與衝突仲裁規則
 當同時啟用多個外部訂閱列表，且不同列表對同一域名存在衝突規則時，DNS Worker 採用確定性的**規則型別優先順序**而非列表順序優先順序：
@@ -101,36 +102,37 @@ DNS Worker 在最底層的 DNS 解析階段即可攔截網路威脅——在建�
 - **Allowlist (白名單)**：直接放行的信任域名，優先於外部規則（用於解除誤殺或保障公司業務通道）。
 - **Blocklist (黑名單)**：明確禁止解析的惡意或廣告域名，攔截優先順序最高。
 - **DNS Rewrites (重寫 / 重定向)**：將特定域名解析至指定 IP 地址或內網主機（例如區域網自建服務，或強制開啟 SafeSearch 如 `forcesafesearch.google.com`）。
-- **子域名匹配規則**：取消單獨的“匹配子域名”開關。若要匹配子域名，需使用萬用字元 `*.example.com`，直接輸入 `example.com` 不會匹配子域名。
-- **支援匹配語法**：
+- **子域名匹配規則**：使用萬用字元 `*.example.com` 或 `||example.com^`（以及規則級的子域名匹配開關）以匹配子域名；不帶萬用字元的 `example.com` 預設僅精確匹配本身。
+- **支援匹配語法（自定義規則）**：
   - 精確域名：`ad.example.com`
-  - 子域名萬用字元：`*.tracking.company.com` 或 `||adservice.google.com^`
-  - 正規表示式：`^analytics-[0-9]+\..*$`
+  - 子域名萬用字元 / AdGuard 域名語法：`*.tracking.company.com` 或 `||adservice.google.com^`
+  - *（注：`/regex/` 正規表示式規則僅適用於外部訂閱列表，手動自定義規則不支援直接填寫正則。）*
 
 ---
 
 ### 攔截響應模式
 
-在 Profile 設定中，可以按需指定攔截髮生時的 DNS 響應行為：
+在 Profile 設定（`settings.block_mode`）中，可以按需指定攔截髮生時的 DNS 響應行為：
 
-| 攔截模式 | 返回行為 | 優勢 |
+| 攔截模式 | 返回行為 | 說明 |
 | :--- | :--- | :--- |
-| **Zero IP (0.0.0.0 / ::)** | IPv4 返回 `0.0.0.0`，IPv6 返回 `::` | **推薦首選**。客戶端以最快速度終止連線，避免超時重試。 |
-| **NXDOMAIN** | 返回 RCODE 3 (域名不存在) | 符合標準，向客戶端明確指示該域名不存在。 |
-| **Refused** | 返回 RCODE 5 (拒絕解析) | 清晰區分常規查詢錯誤與安全策略阻斷。 |
+| **`NULL_IP`（預設：`0.0.0.0` / `::`）** | IPv4 返回 `0.0.0.0`，IPv6 返回 `::` | 預設模式，客戶端立即收到無效地址並中止連線，避免超時重試。 |
+| **`NXDOMAIN`** | 返回 `RCODE 3` (域名不存在) | 符合標準，向客戶端指示該域名不存在。 |
+| **`NODATA`** | 返回 `RCODE 0` 且 Answer 為空 | 指示該域名對當前記錄型別（`A`/`AAAA`）無解析記錄。 |
+| **`CUSTOM_IP`** | 返回使用者指定的自定義 IPv4 / IPv6 | 將被攔截域名導流至區域網提示頁或自建 Sinkhole IP。 |
 
 ---
 
-## 3. 即時威脅審計與查詢日誌
+## 3. 威脅審計與查詢日誌
 
 進入 **Logs**（查詢日誌）頁面，即時監控網路威脅攔截情況與正常請求流動：
 
 <Image src={logImg} alt="即時查詢日誌與威脅阻斷" format="webp" />
 
-- **即時狀態標識**：
-  - `BLOCK` (紅色)：命中黑名單或惡意規則的請求，展示合成的攔截 IP（`0.0.0.0`）及命中原因。
-  - `PASS` (綠色)：已成功轉發至上游安全遞歸併正常返回的合法請求。
-  - `REWRITE` (藍色)：命中重寫規則並返回預設重定向目標的請求。
+- **狀態標識**：
+  - `BLOCK` (紅色)：命中黑名單或惡意規則的請求，按配置返回對應攔截響應（如 `0.0.0.0`、`NXDOMAIN`、`NODATA` 或自定義 IP）。
+  - `PASS` (綠色)：已轉發至上游解析並正常返回的請求。
+  - `REDIRECT` (橙色)：命中自定義重定向規則並返回目標 IP 的請求。
 - **威脅審計抽屜**：點選任意日誌條目即可滑出詳細審計抽屜，精準檢視命中的規則來源、客戶端 IP、地理歸屬、上游解析耗時及端到端加密狀態。
 
 <Image src={logDetailImg} alt="查詢日誌詳情審計抽屜" format="webp" />
@@ -186,26 +188,26 @@ flowchart TD
 ### `MAX_REGEX_RULES`
 - **支援模式**：Serverless & Serverfull
 - **預設值**：`1000`
-- **說明**：單個 Profile 允許合併的最大 AdGuard 正規表示式和複雜萬用字元規則上限。超額規則將被安全丟棄並記錄警告日誌，嚴防複雜正則拖慢 DNS 整體查詢效能。
+- **說明**：單個 Profile 允許合併的最大 AdGuard 正規表示式和複雜萬用字元規則上限。超額規則將被安全丟棄並記錄警告日誌，防止複雜正則拖慢整體查詢響應。
 
 ### `PRESET_EXTERNAL_FILTERS`
 - **支援模式**：Serverless & Serverfull
 - **`wrangler.toml` 格式**：多行 TOML 字串，內含 JSON 陣列物件 `[{ label, url }]`。
 - **`.env.serverfull` 格式**：JSON 字串。
-- **預設值**：內建精選過濾源，包括 OISD Big (`https://big.oisd.nl`)、OISD NSFW、AdGuard Base 及 StevenBlack hosts。
+- **預設值**：內建過濾源包含 OISD Big (`https://big.oisd.nl`)、OISD NSFW (`https://nsfw.oisd.nl`)、AdGuard Base (`https://adguardteam.github.io/AdguardFilters/BaseFilter/sections/adservers.txt`) 及 StevenBlack hosts (`https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts`)；`wrangler.toml` 另包含 `anti-AD` (`https://anti-ad.net/adguard.txt`)。
 
 ### `BLOOM_FALSE_POSITIVE_RATE`
 - **支援模式**：Serverless & Serverfull
 - **預設值**：`0.0001`（萬分之一）
-- **說明**：布隆過濾器的誤報率設計閾值。極低的萬分之一閾值在最小化記憶體開銷的同時徹底壓低了二次驗證頻率。
+- **說明**：布隆過濾器的誤報率閾值，用於權衡記憶體點陣圖體積與碰撞頻率。
 
 ### `MAX_SYNC_DOMAINS`、`MAX_LIST_DOMAINS` & `MAX_LIST_BYTES`
 - **支援模式**：Serverless & Serverfull
 - **預設值**：`MAX_SYNC_DOMAINS=1000000`（總計 100 萬條上限），`MAX_LIST_DOMAINS=500000`（單列表 50 萬條上限），`MAX_LIST_BYTES=20971520`（單列表 20 MB 上限）。
-- **說明**：安全保護邊界，防止抓取過大規則源時發生無節制記憶體佔用與大流量耗盡。若外部列表超出 `MAX_LIST_BYTES`，系統將安全截斷至上限並於列表同步狀態明確標註警告，杜絕靜默丟失。
+- **說明**：安全保護邊界，防止抓取過大規則源時發生無節制記憶體佔用與大流量耗盡。若外部列表超出 `MAX_LIST_BYTES`，系統將安全截斷至上限並於列表同步狀態明確標註警告。
 
 ### `BLOOM_MEM_TTL` & `SYNC_TIMEOUT_MS`
-- **預設值**：`BLOOM_MEM_TTL=600000`（記憶體快取 10 分鐘），`SYNC_TIMEOUT_MS=30000`（規則下載超時 30 秒）。
+- **預設值**：`BLOOM_MEM_TTL=600000`（記憶體快取 10 分鐘），`SYNC_TIMEOUT_MS=30000`（`wrangler.toml` 與 `.env.serverfull` 預設 30 秒，未配置時程式碼內回退為 `90000` 毫秒）。
 - **說明**：編譯後布隆過濾器的記憶體快取保鮮時間，以及外部列表抓取超時保護。
 
 ### `CONFIG_MEM_TTL`
@@ -216,10 +218,4 @@ flowchart TD
 ### `SUBSTITUTE_DOMAIN`
 - **支援模式**：Serverless & Serverfull
 - **預設值**：`www.wto.org`
-- **說明**：用於網路連通性探測、測速及上游健康檢查的基準域名。
-
-### `BLOCK_MODE`
-- **支援模式**：Serverless & Serverfull
-- **預設值**：`zero_ip` (`0.0.0.0` / `::`)
-- **可選值**：`zero_ip`、`nxdomain`、`refused`
-- **說明**：未在 Profile 單獨指定攔截模式時的全域性後備策略。
+- **說明**：供 `/api/substitute` 介面（及定時預熱任務）查詢並在客戶端接入引導中展示可用節點 IPv4 / IPv6 地址的參考域名。*（注意：攔截響應行為 `NULL_IP` / `NXDOMAIN` / `NODATA` / `CUSTOM_IP` 屬於 Profile 級配置 `settings.block_mode`，不設全域性環境變數。）*

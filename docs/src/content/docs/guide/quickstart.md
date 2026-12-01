@@ -1,20 +1,20 @@
 ---
 title: Quick Start
-description: "Two fast deployment paths for DNS Worker: Cloudflare Workers + D1 Serverless DoH via Wrangler CLI, or standalone Serverfull Node.js/Bun daemon with UDP port 53 and Web Dashboard on port 10080."
+description: "Two deployment paths for DNS Worker: Cloudflare Workers + D1 Serverless DoH via Wrangler CLI, or standalone Serverfull Node.js/Bun daemon with UDP/TCP port 53 and Web Dashboard on port 10080."
 ---
 
-**DNS Worker** supports two deployment workflows: **Cloudflare Workers Serverless Mode** for zero-maintenance DoH endpoints, and **Serverfull Standalone Mode** for self-hosted servers requiring native UDP port 53 or Android DoT port 853.
+**DNS Worker** supports two deployment workflows: **Cloudflare Workers Serverless Mode** for managed edge DoH endpoints, and **Serverfull Standalone Mode** for self-hosted servers requiring native UDP/TCP port 53 or Android DoT port 853.
 
 | Deployment Mode | Prerequisites | Setup Commands | Default Endpoint |
 | :--- | :--- | :--- | :--- |
-| **Cloudflare Workers** | Cloudflare account, Node.js, `wrangler` | `npm run db:setup && npm run db:migrate:prod && npm run deploy` | `https://<worker>.workers.dev` |
-| **Serverfull (CLI)** | `Node.js >= 22.5` or `Bun >= 1.4` | `npm install -g dns-worker && dns-worker config init && dns-worker` | `http://localhost:10080` · `127.0.0.1:53` |
+| **Cloudflare Workers** | Cloudflare account, Node.js, `wrangler` | `npm run db:setup && npx wrangler secret put JWT_SECRET && npm run deploy` | `https://<worker>.workers.dev` |
+| **Serverfull (CLI)** | `Node.js >= 22.5` or `Bun >= 1.4` | `npm install -g dns-worker && sudo dns-worker config init && sudo dns-worker` | `http://localhost:10080` · `127.0.0.1:53` |
 
 ---
 
 ## Method 1: Deploy to Cloudflare Workers (Serverless - Recommended)
 
-Deploy across 300+ edge locations worldwide with automatic global failover and zero server patching.
+Deploy across Cloudflare's edge network without maintaining host operating systems or background daemons.
 
 ### 1. Clone & Install Dependencies
 ```bash
@@ -23,7 +23,7 @@ cd DNS-Worker
 npm install
 ```
 
-### 2. Create Cloudflare D1 Database
+### 2. Create Cloudflare D1 Database & Configure `wrangler.toml`
 ```bash
 # Log in to Cloudflare via Wrangler CLI
 npx wrangler login
@@ -31,7 +31,7 @@ npx wrangler login
 # Create D1 database for DNS Worker
 npm run db:setup
 ```
-Copy the output `database_id` into `wrangler.toml` under `[[d1_databases]]`:
+Replace the placeholder `database_id` in `wrangler.toml` under `[[d1_databases]]` with your created ID:
 ```toml
 [[d1_databases]]
 binding = "DB"
@@ -39,22 +39,25 @@ database_name = "dns_worker_db"
 database_id = "your-database-id-here"
 ```
 
-### 3. Initialize Database Schema & Deploy
+### 3. Configure `JWT_SECRET` & Deploy
+`JWT_SECRET` is required for signing authentication tokens (minimum 32 random characters recommended):
 ```bash
-# 1. Apply database migrations to production D1
-npm run db:migrate:prod
+# 1. Set the JWT signing secret cleanly as a Worker Secret
+npx wrangler secret put JWT_SECRET
 
-# 2. Build Web Dashboard and deploy Worker
+# 2. Build Web Dashboard, apply production D1 migrations, and deploy Worker
 npm run deploy
 ```
 
-Once deployed, your secure DNS resolution endpoint and Web Dashboard are live immediately at `https://<your-worker>.workers.dev` (or your custom apex domain).
+> **Note**: `npm run deploy` automatically runs `npm run build && npm run db:migrate:prod && wrangler deploy`. Use `npm run deploy:skipdb` if migrations are already applied.
+
+Once deployed, your DNS resolution endpoint and Web Dashboard are live at `https://<your-worker>.workers.dev` (or your custom domain).
 
 ---
 
 ## Method 2: Standalone Server / VPS (Serverfull - Node.js / Bun)
 
-If you require raw UDP port 53 for local home routers or dedicated Android Private DNS on port 853:
+If you require raw UDP/TCP port 53 for local home routers or Android Private DNS on port 853 (requires root/`sudo` on Linux/macOS or an Administrator terminal on Windows for `/etc/dns-worker/.env` writes and privileged ports `53` / `853`):
 
 ```bash
 # 1. Install CLI globally (via npm or bun)
@@ -62,13 +65,16 @@ npm install -g dns-worker
 # or: bun install -g dns-worker
 
 # 2. Initialize persistent directory and default configuration
-dns-worker config init
+sudo dns-worker config init
 
-# 3. Start DNS Worker daemon (runs on Node.js >= 22.5 or Bun >= 1.4)
-dns-worker
+# 3. Optional: edit the active .env file in your default editor
+sudo dns-worker config edit
+
+# 4. Start DNS Worker daemon (runs on Node.js >= 22.5 or Bun >= 1.4)
+sudo dns-worker
 ```
 
-Access the local management dashboard at `http://localhost:10080` and UDP DNS at `127.0.0.1:53`.
+Access the local management dashboard at `http://localhost:10080` and UDP/TCP DNS at `127.0.0.1:53`.
 
 ---
 

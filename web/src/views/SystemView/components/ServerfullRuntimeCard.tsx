@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import type { ServerfullRuntimeStatus } from "../../../services";
 import { formatDateTime } from "../../../utils/date";
 import { useServerfullRuntimeActions } from "./runtime/useServerfullRuntimeActions";
+import { HostConfigSection } from "./runtime/HostConfigSection";
 import { ReleaseChannelsSection } from "./runtime/ReleaseChannelsSection";
 import { RestartConfirmDialog } from "./runtime/RestartConfirmDialog";
 
@@ -197,6 +198,13 @@ export const ServerfullRuntimeCard: React.FC<ServerfullRuntimeCardProps> = ({
           onToggleSudo={actions.setSudoOverride}
           copiedChannel={actions.copiedChannel}
           onCopyCommand={actions.handleCopyCommand}
+          t={t}
+        />
+
+        <HostConfigSection
+          status={status}
+          sudoOverride={actions.sudoOverride}
+          onToggleSudo={actions.setSudoOverride}
           t={t}
         />
       </Card>

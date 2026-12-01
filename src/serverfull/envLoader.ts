@@ -5,6 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { syncMissingEnvFields } from './defaults';
 import {
   ensurePersistentDirs,
   getDefaultConfigFilePath,
@@ -104,11 +105,15 @@ export function loadDotEnv(filePath: string): boolean {
 }
 
 /**
- * Loads configuration files from multiple hierarchical search paths:
- * 1. Current working directory: .dev.vars, .env, .env.serverfull
- * 2. System config directory: /etc/dns-worker/.env on Linux, %ProgramData%\\DNS-Worker\\.env on Windows
- * 3. Linux system config directory & compatibility paths
- * 4. Package distribution root: <packageRoot>/.env.serverfull
+ * Resolves and loads the single highest-priority active configuration file from:
+ * 1. Current working directory: .dev.vars, .env
+ * 2. System config directory: /etc/dns-worker/.env on Linux, %ProgramData%\DNS-Worker\.env on Windows, macOS App Support
+ * 3. Linux legacy compatibility paths (/etc/default/dns-worker, <dataDir>/.env)
+ * 4. Fallback `.env.serverfull` template in CWD or package root
+ *
+ * When the active file is a persistent `.env` file (not `.env.serverfull` or `.dev.vars`),
+ * any configuration blocks added in newer `.env.serverfull` templates are appended safely before loading.
+ * Template defaults remain applied in-memory without duplicating `loadedEnvFiles`.
  */
 export function loadEnvFiles(rootDir: string = process.cwd()): string[] {
   ensurePersistentDirs(true);
@@ -134,9 +139,29 @@ export function loadEnvFiles(rootDir: string = process.cwd()): string[] {
 
   const uniquePaths = Array.from(new Set(candidatePaths));
   for (const filePath of uniquePaths) {
+    if (!fs.existsSync(filePath)) {
+      continue;
+    }
+
+    const fileName = path.basename(filePath);
+    if (fileName !== '.env.serverfull' && fileName !== '.dev.vars') {
+      syncMissingEnvFields(filePath);
+    }
+
     if (loadDotEnv(filePath)) {
       loadedEnvFiles.push(filePath);
+      break;
     }
+  }
+
+  // Silently apply any active template defaults in-memory (e.g. if active file was .dev.vars or :ro mount)
+  const fallbackTemplate = [
+    path.join(rootDir, '.env.serverfull'),
+    path.join(getPackageRoot(), '.env.serverfull')
+  ].find((templatePath) => !loadedEnvFiles.includes(templatePath) && fs.existsSync(templatePath));
+
+  if (fallbackTemplate) {
+    loadDotEnv(fallbackTemplate);
   }
 
   return loadedEnvFiles;

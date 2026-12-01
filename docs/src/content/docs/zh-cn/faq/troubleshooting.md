@@ -9,7 +9,7 @@ description: DNS Worker 常见问题排查手册：涵盖 Linux TLS 证书 EACCE
 | :--- | :--- | :--- |
 | `Permission denied (EACCES)` | 非 root 服务账号无权读取 `0600` 私钥 | `ssl-cert` 用户组授权或专用证书目录 |
 | `DoT Paused (Requires Wildcard)` | DoT SNI 分流需要 `*.domain` 通配符证书 | `certbot certonly -d *.your.domain -d your.domain` |
-| 修改 `.env` 重启未生效 | `systemd` 服务固定读取全局路径 | 编辑 `/etc/dns-worker/.env` |
+| 修改 `.env` 重启未生效 | `systemd` 服务读取 `/etc/dns-worker/.env` | 用 `dns-worker config path` 确认并通过 `sudo dns-worker config edit` 编辑 |
 | 接入成功但规则与日志未生效 | 接入点处于 `profile_id = null` 未绑定状态 | 在 **接入点 > 管理** 重新绑定 Profile |
 | `npm run dev` 世界地图不显示 | 本地开发缓存损坏或命中旧版 30 天缓存 | 清理 `.wrangler/state/v3/cache` 并强刷浏览器 |
 
@@ -58,7 +58,7 @@ certbot certonly -d *.your.domain -d your.domain --manual --preferred-challenges
 在个人目录编辑了 `.env` 并重启了服务，但服务显示未配置。
 
 ### 原因
-通过 `systemd` 托管的 Service 模式下，系统加载的环境变量文件固定为 **/etc/dns-worker/.env**。请确保配置已写入 `/etc/dns-worker/.env`。
+通过 `systemd` 托管的 Service 模式下，生成的服务单元会加载 `EnvironmentFile=-/etc/dns-worker/.env`，且 DNS Worker 启动时仅加载单一优先级生效的配置文件（可通过 `dns-worker config path` 查看）。请将修改写入 `/etc/dns-worker/.env`（推荐运行 `sudo dns-worker config edit`），随后执行 `sudo dns-worker service restart`。
 
 ---
 

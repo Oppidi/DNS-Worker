@@ -19,9 +19,9 @@ import mobileLogImg from '../../../../../screenshots/dns_worker-mobile_log.webp'
 
 ---
 
-## 现代化 Web 控制面板与威胁情报
+## Web 控制面板与威胁情报
 
-DNS Worker 自带美观流畅的现代化管理面板，实时呈现查询流量、耗时分布以及安全拦截指标：
+DNS Worker 内置现代化的 Web 管理面板，呈现查询流量、耗时分布以及安全拦截指标：
 
 <Image src={statsImg} alt="DNS Worker 管理面板与统计分析" format="webp" />
 
@@ -40,22 +40,21 @@ DNS Worker 会自动记录并将解析归属地上报绘制成全球流向地图
 
 ## 协议与功能特性
 
-### 1. 全协议栈覆盖
-* **传统 UDP 53 (RFC 1035)**：兼容传统路由器、局域网设备以及系统底层网络设置。
-* **加密 DoT 853 (RFC 7858)**：基于 853 端口的高性能加密传输，兼容 DoQ 极速握手，支持 TLS SNI 多接入点分流（`<profileKey>.dns.example.com`），原生契合 Android 9+ 私有 DNS。
-* **加密 DoH (RFC 8484)**：全面兼容 HTTP/2 与 HTTP/3 (Alt-Svc) 的安全传输协议，适用于主流现代浏览器。
-* **加密 DoQ (RFC 9250)**：基于 QUIC 协议的高性能 DNS，具备 0-RTT 极速握手并彻底消除队头阻塞。
-* **ECH 与 DDR (RFC 9460)**：广播加密客户端问候（ECH）与专用解析器自动发现（DDR）记录。
+### 1. 协议覆盖能力
+* **传统 UDP 与 TCP 53 (RFC 1035 / RFC 7766)**：面向路由器、局域网设备以及系统底层 DNS 配置（Serverfull 模式）。
+* **加密 DoT 853 (RFC 7858)**：基于专用 TCP 853 端口加密传输，配合通配符证书实现 TLS SNI 多接入点分流（`<profileKey>.dns.example.com`），原生兼容 Android 9+ 私有 DNS。
+* **加密 DoH (RFC 8484)**：兼容 HTTP/1.1、HTTP/2 及基于 `Alt-Svc` / Cloudflare 边缘的 HTTP/3 升级引导，适用于现代浏览器与 DoH 客户端。
+* **ECH 与 DDR (RFC 9460)**：按配置改写 Cloudflare 代理域名的 `HTTPS`/`SVCB` ECH 参数，并合成专用解析器自动发现（DDR）记录（包含 `doq`/`dot` ALPN 声明；Serverfull 下出站 `quic://`/`doq://` 将自动经由 DoT over TLS/TCP 发送）。
 
 ### 2. 域名拦截与过滤引擎
 DNS Worker 在 DNS 解析阶段阻断广告、跟踪器、钓鱼网站、恶意软件、挖矿脚本、系统遥测及僵尸网络 C2 域名，在建立 TCP / TLS 连接前拦截风险请求（[查看规则与架构详解](/DNS-Worker/zh-cn/filtering/rules/)）：
 * **分层混合匹配架构**：结合**双态前缀布隆过滤器**（区分精确域名与 `||` 泛子域，万分之一误报率基线）、内存散列表 `@@` 白名单例外回溯、`$dnsrewrite` 重写与顶级域名索引的正则/复杂通配符池（受 `MAX_REGEX_RULES` 上限约束），可在资源受限环境中稳定处理数十万条规则。
-* **多格式语法与自定义规则**：兼容 Adblock Plus 语法（`||domain^`、`@@||`、`$dnsrewrite`、`/regex/`）、Hosts 文件及纯域名列表；预置常用公开黑名单源并支持全局 URL 去重与基于 HTTP `304` 的增量同步，同时支持本地配置的白名单（`ALLOW`）、黑名单（`BLOCK`）与重定向规则（`REDIRECT`）。
-* **三级列表分层与确定性仲裁**：支持 **Profile 级（配置级）**、**User 级（用户级）** 与 **System 级（系统级）** 三层规则管理（支持单配置覆写停用及同名 URL 联动停用）；冲突裁决顺序明确：本地规则（`ALLOW` > `REDIRECT` > `BLOCK`）高于外部订阅列表（`@@` 放行 > `$dnsrewrite` > 拦截）。
-* **可选拦截响应与单域排查**：支持按 Profile 配置 `Zero IP`（`0.0.0.0` / `::`）、`NXDOMAIN`、`NODATA` 或自定义拦截 IP；列表详情内置基于紧凑过滤器的单域名命中测试与一键放行，配合查询日志抽屉追溯具体命中来源。
+* **多格式语法与自定义规则**：外部列表兼容 Adblock Plus 语法（`||domain^`、`@@||`、`$dnsrewrite`、`/regex/`）、Hosts 文件及纯域名列表；预置常用公开黑名单源并支持全局 URL 去重与基于 HTTP `304` 的增量同步，同时支持本地配置的白名单（`ALLOW`）、黑名单（`BLOCK`）与重定向规则（`REDIRECT`）。
+* **三级列表分层与确定性仲裁**：支持 **Profile 级（配置级）**、**User 级（用户级）** 与 **System 级（系统级）** 三层规则管理（支持单配置覆写停用及同名 URL 联动启停）；冲突裁决顺序明确：本地规则（`ALLOW` > `REDIRECT` > `BLOCK`）高于外部订阅列表（`@@` 放行 > `$dnsrewrite` > 拦截）。
+* **可选拦截响应与单域排查**：支持按 Profile 配置 `NULL_IP`（`0.0.0.0` / `::`）、`NXDOMAIN`、`NODATA` 或自定义拦截 IP；列表详情内置基于紧凑过滤器的单域名命中测试与一键放行，配合查询日志抽屉追溯具体命中来源。
 
 ### 3. 本地优先架构 (Local-First)
-依托浏览器内嵌的 WebAssembly SQLite 与 OPFS 技术，在前端实现 0ms 闪电级的日志筛选与多维图表分析，无需消耗服务端数据库读取额度。
+依托浏览器内嵌的 WebAssembly SQLite 与 OPFS 技术，日志同步到本地后可在浏览器端直接完成筛选与多维图表分析，避免每次筛查重复消耗服务端数据库读取额度。
 
 ### 4. 后量子零知识端到端加密 (PQC E2EE)
 采用 NIST FIPS 203 **P256-MLKEM768** 混合格密码体系，结合硬件通行密钥（WebAuthn）授权。服务端仅存储不可逆密文，唯有用户授权设备方可完成解密。
@@ -66,16 +65,16 @@ DNS Worker 在 DNS 解析阶段阻断广告、跟踪器、钓鱼网站、恶意�
 
 同一套域名过滤与解析内核支持以两种运行时形态部署（详见 [系统架构](/DNS-Worker/zh-cn/architecture/overview/)）：
 
-1. **☁️ Serverless 边缘模式 (首选推荐)**：
-   运行于遍布全球 300+ 边缘节点的 Cloudflare Workers 与 Cloudflare D1 分布式 SQL 数据库之上，享有零维护成本、全网 Anycast 智能就近调度以及极速边缘响应。
-2. **🖥️ Serverfull 独立服务模式 (自由自建)**：
-   摆脱对任何公有云厂商的依赖，在自有 VPS、家庭主机或实体服务器上运行。依托 Node.js / Bun 原生 `node:sqlite`，原生提供经典 UDP 53、DoT 853（支持 TLS SNI 多接入点分流）以及一体化 Web 管理面板与 DoH。
+1. **☁️ Serverless 边缘模式 (推荐)**：
+   运行于 Cloudflare Workers 与 Cloudflare D1 分布式 SQL 数据库，无需维护宿主机与进程守护，依托全网 Anycast 就近响应解析请求。
+2. **🖥️ Serverfull 独立服务模式 (独立自建)**：
+   摆脱对公有云 Serverless 平台的依赖，在自有 VPS、家庭主机或物理服务器上运行。依托 Node.js / Bun 原生 `node:sqlite`，同时提供传统 UDP/TCP 53、DoT 853（支持 TLS SNI 多接入点分流）以及 Web 管理面板 / DoH（HTTP 10080 与 HTTPS 10443）。
 
 ---
 
 ## 移动端与桌面端自适应设计
 
-DNS Worker 针对移动端设备进行了深度 UI 响应式调优，无论在桌面端还是手机屏幕上都能获得丝滑的使用体验：
+DNS Worker 针对移动端屏幕进行了响应式布局适配，方便在手机与桌面端完成日常流量查看与策略调整：
 
 | 移动端安全统计分析 | 移动端实时日志审计流 |
 | :---: | :---: |

@@ -1,20 +1,20 @@
 ---
 title: 快速上手
-description: 快速部署并运行 DNS Worker 的两种方式：通过 Wrangler CLI 一条龙初始化 Cloudflare Workers + D1 边缘实例，或使用 npm/bun 安装 dns-worker CLI 启动本地独立服务（端口 53 / 10080）。
+description: 部署并运行 DNS Worker 的两种方式：通过 Wrangler CLI 初始化 Cloudflare Workers + D1 边缘实例，或使用 npm/bun 安装 dns-worker CLI 启动本地独立服务（UDP/TCP 端口 53 与 Web 管理端口 10080）。
 ---
 
-**DNS Worker** 提供两种部署路径：**Cloudflare Workers 无服务器边缘模式**（面向免运维的互联网 DoH 接入）以及 **Serverfull 独立服务器模式**（面向需要本地 UDP 53 端口或 Android 原生 DoT 853 的自建主机）。
+**DNS Worker** 提供两种部署路径：**Cloudflare Workers 无服务器边缘模式**（面向免主机运维的 DoH 接入）以及 **Serverfull 独立服务器模式**（面向需要本地 UDP/TCP 53 端口或 Android 原生 DoT 853 的自建主机）。
 
 | 部署方式 | 前置条件 | 核心命令 | 默认服务入口 |
 | :--- | :--- | :--- | :--- |
-| **Cloudflare Workers** | Cloudflare 账号、Node.js、`wrangler` | `npm run db:setup && npm run db:migrate:prod && npm run deploy` | `https://<worker>.workers.dev` |
-| **Serverfull (CLI)** | `Node.js >= 22.5` 或 `Bun >= 1.4` | `npm install -g dns-worker && dns-worker config init && dns-worker` | `http://localhost:10080` · `127.0.0.1:53` |
+| **Cloudflare Workers** | Cloudflare 账号、Node.js、`wrangler` | `npm run db:setup && npx wrangler secret put JWT_SECRET && npm run deploy` | `https://<worker>.workers.dev` |
+| **Serverfull (CLI)** | `Node.js >= 22.5` 或 `Bun >= 1.4` | `npm install -g dns-worker && sudo dns-worker config init && sudo dns-worker` | `http://localhost:10080` · `127.0.0.1:53` |
 
 ---
 
-## 方案 1：部署至 Cloudflare Workers（Serverless 边缘模式 / 首选推荐）
+## 方案 1：部署至 Cloudflare Workers（Serverless 边缘模式 / 推荐）
 
-免去繁琐的服务器配置与运维，依托 Cloudflare 全球 300+ 节点实现高可用解析。
+免去宿主机操作系统与守护进程维护，依托 Cloudflare 全球边缘网络运行 DoH 与 Web 控制台。
 
 ### 1. 克隆仓库并安装依赖
 ```bash
@@ -23,7 +23,7 @@ cd DNS-Worker
 npm install
 ```
 
-### 2. 创建 Cloudflare D1 分布式数据库
+### 2. 创建 Cloudflare D1 数据库并更新 `wrangler.toml`
 ```bash
 # 登录 Cloudflare 账号
 npx wrangler login
@@ -31,7 +31,7 @@ npx wrangler login
 # 创建专属 D1 数据库
 npm run db:setup
 ```
-将控制台输出的 `database_id` 填入项目根目录 `wrangler.toml` 的 `[[d1_databases]]` 中：
+将控制台输出的 `database_id` 替换填入项目根目录 `wrangler.toml` 的 `[[d1_databases]]` 示例 ID 处：
 ```toml
 [[d1_databases]]
 binding = "DB"
@@ -39,22 +39,25 @@ database_name = "dns_worker_db"
 database_id = "填写您的_database_id"
 ```
 
-### 3. 初始化数据表结构并一键部署
+### 3. 配置 `JWT_SECRET` 并部署
+未配置 `JWT_SECRET` 时将无法注册或登录控制台（建议至少 32 位随机字符）：
 ```bash
-# 1. 向云端 D1 数据库应用初始化数据表结构
-npm run db:migrate:prod
+# 1. 将 JWT 会话签名密钥安全写入 Worker Secrets
+npx wrangler secret put JWT_SECRET
 
-# 2. 编译 Web 控制台并一键部署 Worker
+# 2. 编译 Web 控制台、执行云端 D1 迁移并部署 Worker
 npm run deploy
 ```
 
-部署完成后，您的专属控制面板与 DoH 解析终端即刻上线：`https://<您的Worker名>.workers.dev`（或您绑定的自定义顶级域名）。
+> **提示**：`npm run deploy` 已包含 `npm run build && npm run db:migrate:prod && wrangler deploy`；若数据库已迁移完成，也可直接使用 `npm run deploy:skipdb` 跳过迁移步骤。
+
+部署完成后，控制面板与 DoH 解析终端即上线：`https://<您的Worker名>.workers.dev`（或绑定的自定义域名）。
 
 ---
 
 ## 方案 2：独立服务器 / VPS 部署（Serverfull Node.js / Bun 模式）
 
-若您需要内网路由器直接通过 UDP 53 解析，或直接使用 Android 原生私密 DNS（DoT 853 端口）：
+若需要内网路由器直接通过 UDP/TCP 53 解析，或使用 Android 原生私密 DNS（DoT 853 端口；在 Linux/macOS 下写入 `/etc/dns-worker/.env` 及绑定 `53`/`853` 特权端口通常需 `sudo`，Windows 请以管理员终端运行）：
 
 ```bash
 # 1. 全局安装 CLI（支持 npm 或 bun）
@@ -62,13 +65,16 @@ npm install -g dns-worker
 # 或使用 bun: bun install -g dns-worker
 
 # 2. 初始化持久化数据目录与默认环境变量
-dns-worker config init
+sudo dns-worker config init
 
-# 3. 启动 DNS Worker 守护服务（运行于 Node.js >= 22.5 或 Bun >= 1.4）
-dns-worker
+# 3. 可选：使用系统默认编辑器修改当前生效的 .env 配置
+sudo dns-worker config edit
+
+# 4. 启动 DNS Worker 守护服务（运行于 Node.js >= 22.5 或 Bun >= 1.4）
+sudo dns-worker
 ```
 
-启动后即可访问本地管理面板 `http://localhost:10080` 及经典 UDP DNS `127.0.0.1:53`。
+启动后可访问本地管理面板 `http://localhost:10080` 及经典 UDP/TCP DNS `127.0.0.1:53`。
 
 ---
 
