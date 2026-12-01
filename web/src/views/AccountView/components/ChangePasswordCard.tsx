@@ -40,6 +40,7 @@ export const ChangePasswordCard: React.FC<ChangePasswordCardProps> = ({ me, onRe
   const [oldPassword, setOldPassword] = useState("");
   const [showOldPassword, setShowOldPassword] = useState(false);
   const [totpToken, setTotpToken] = useState("");
+  const [shouldAutoFocusTotp, setShouldAutoFocusTotp] = useState<boolean>(false);
   const [newPassword, setNewPassword] = useState("");
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [newPasswordFocused, setNewPasswordFocused] = useState(false);
@@ -186,6 +187,7 @@ export const ChangePasswordCard: React.FC<ChangePasswordCardProps> = ({ me, onRe
                   text={t("account.mfa.password", "Password")}
                   onClick={() => {
                     setAuthMethod("password");
+                    setShouldAutoFocusTotp(false);
                     setMessage(null);
                   }}
                 />
@@ -199,6 +201,7 @@ export const ChangePasswordCard: React.FC<ChangePasswordCardProps> = ({ me, onRe
                   text={t("account.mfa.passkey", "Passkey")}
                   onClick={() => {
                     setAuthMethod("passkey");
+                    setShouldAutoFocusTotp(false);
                     setMessage(null);
                   }}
                 />
@@ -212,6 +215,7 @@ export const ChangePasswordCard: React.FC<ChangePasswordCardProps> = ({ me, onRe
                   text={t("account.mfa.totp", "TOTP")}
                   onClick={() => {
                     setAuthMethod("totp");
+                    setShouldAutoFocusTotp(true);
                     setMessage(null);
                   }}
                 />
@@ -255,6 +259,7 @@ export const ChangePasswordCard: React.FC<ChangePasswordCardProps> = ({ me, onRe
               value={totpToken}
               onChange={setTotpToken}
               disabled={loading}
+              autoFocus={shouldAutoFocusTotp}
             />
           </FormGroup>
         )}

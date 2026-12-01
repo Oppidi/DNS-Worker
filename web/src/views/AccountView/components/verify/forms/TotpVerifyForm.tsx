@@ -42,6 +42,7 @@ export const TotpVerifyForm: React.FC<TotpVerifyFormProps> = ({
             }
           }}
           disabled={loading}
+          autoFocus
         />
       </FormGroup>
       <Button

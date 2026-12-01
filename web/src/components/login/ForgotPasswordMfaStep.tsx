@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { FormGroup, Button, Intent, Callout } from "@blueprintjs/core";
 import { Key, ArrowLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -64,6 +64,7 @@ export const ForgotPasswordMfaStep: React.FC<ForgotPasswordMfaStepProps> = ({
   onClose
 }) => {
   const { t } = useTranslation();
+  const [hasSwitchedMfaMode, setHasSwitchedMfaMode] = useState<boolean>(false);
 
   if (!initData.can_reset) {
     return (
@@ -145,7 +146,7 @@ export const ForgotPasswordMfaStep: React.FC<ForgotPasswordMfaStepProps> = ({
                 value={totpToken}
                 onChange={setTotpToken}
                 disabled={loading || passkeyLoading}
-                autoFocus={!initData.has_passkey}
+                autoFocus={!initData.has_passkey || hasSwitchedMfaMode}
               />
             </FormGroup>
           )}
@@ -173,9 +174,10 @@ export const ForgotPasswordMfaStep: React.FC<ForgotPasswordMfaStepProps> = ({
             {initData.has_totp && initData.has_recovery_keys && (
               <button
                 type="button"
-                onClick={() =>
-                  setMfaMode(mfaMode === "totp" ? "recovery" : "totp")
-                }
+                onClick={() => {
+                  setHasSwitchedMfaMode(true);
+                  setMfaMode(mfaMode === "totp" ? "recovery" : "totp");
+                }}
                 className="text-blue-600 hover:underline bg-transparent border-none cursor-pointer p-0"
               >
                 {mfaMode === "totp"
