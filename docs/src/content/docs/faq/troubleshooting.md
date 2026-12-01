@@ -9,7 +9,7 @@ This page answers common operational questions and errors when running **DNS Wor
 | :--- | :--- | :--- |
 | `Permission denied (EACCES)` | Unprivileged daemon cannot read `0600` key | Delegate via `ssl-cert` group (mode `640`) |
 | `DoT Paused (Requires Wildcard)` | DoT SNI routing requires `*.domain` cert | Issue wildcard cert for `*.domain` and `domain` |
-| `.env` edits ignored after restart | `systemd` service reads global env path | Edit `/etc/dns-worker/.env` |
+| `.env` edits ignored after restart | `systemd` reads `/etc/dns-worker/.env` | Inspect with `dns-worker config path` and edit via `sudo dns-worker config edit` |
 | Queries succeed without rules or logs | Access Point is unbound (`profile_id = null`) | Bind a Profile under **Access Points > Manage** |
 | Blank world map in `npm run dev` | Stale dev cache or 30-day HTTP cache | Remove `.wrangler/state/v3/cache` and hard reload |
 
@@ -42,7 +42,7 @@ sudo dns-worker service restart
 Web Dashboard works over HTTPS, but DoT is paused.
 
 ### Root Cause
-DoT maps queries to user profiles via TLS Server Name Indication (`<profileToken>.dns.example.com`). A single-domain certificate cannot match subdomains, so a wildcard certificate is required.
+DoT maps queries to user profiles via TLS Server Name Indication (`<profileKey>.dns.example.com`). A single-domain certificate cannot match subdomains, so a wildcard certificate is required.
 
 ### Solution
 Register a wildcard certificate via Certbot with DNS challenge:
@@ -58,7 +58,7 @@ certbot certonly -d *.your.domain -d your.domain --manual --preferred-challenges
 Editing `.env` in your user directory has no effect after restarting the service.
 
 ### Root Cause
-When managed by `systemd`, the daemon loads environment variables from `/etc/dns-worker/.env`. Ensure your changes are written to `/etc/dns-worker/.env`.
+Under `systemd`, the generated unit uses `EnvironmentFile=-/etc/dns-worker/.env`, and DNS Worker loads only a single active configuration file at startup (`dns-worker config path` shows the exact active file). Ensure your edits go to `/etc/dns-worker/.env` directly or via `sudo dns-worker config edit`, then run `sudo dns-worker service restart`.
 
 ---
 

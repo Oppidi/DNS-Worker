@@ -1,6 +1,6 @@
 ---
 title: WebMCP 总览与安全架构
-description: DNS Worker 内置基于 navigator.modelContext 的 WebMCP 基础架构：架构拓扑、六重安全门禁、防间接提示词注入清洗、基础会话工具、错误码参考与模块扩展机制。
+description: DNS Worker 内置基于 navigator.modelContext 的 WebMCP 基础架构：架构拓扑、Fail-Closed 多重安全门禁、防间接提示词注入清洗、基础会话工具、错误码参考与模块扩展机制。
 sidebar:
   order: 1
 ---
@@ -20,7 +20,7 @@ flowchart TD
     AGENT["浏览器内置 / 扩展 AI 代理"]
     NAV["navigator.modelContext API"]
     REG["WebMcpRegistry 调度核心<br/>(输入校验 · 策略重检 · 15s 超时)"]
-    GATE["Fail-Closed 安全门禁<br/>(登录态 · 锁屏回收 · 角色 · Demo · E2EE · HITL)"]
+    GATE["Fail-Closed 安全门禁<br/>(开关 · 登录态 · 锁屏回收 · 角色 · Demo · E2EE · HITL)"]
     CLEAN["防注入清洗层<br/>(strip 控制字符 / bidi · wrapUntrustedData)"]
     MOD_BASE["base 组 (基础会话与能力发现)"]
     MOD_DIAG["只读诊断组: diagnostics + analytics_logs<br/>(域名溯源与 OPFS 分析)"]
@@ -45,6 +45,7 @@ flowchart TD
 
 | 安全机制 | 实现位置 | 行为约束 |
 | :--- | :--- | :--- |
+| **偏好与工具注册联动** | `dns_worker_webmcp_pref_changed` / `dns_worker_webmcp_tools_changed` | 在 **Account** 开关 WebMCP 或动态挂载工具分组时实时驱动 `useWebMcpBridge` 同步注册；写操作成功后统一广播 `dns_worker_webmcp_data_changed`。 |
 | **登录与锁屏同步回收** | `useWebMcpBridge` + `IdleSessionLock`（`dns_worker_lock_changed` / `session_paused`） | 登出或进入锁屏状态时立即调用 `unregisterTool` 与 `clearContext` 注销全部工具，并在 `execute` 入口复核以阻断旧闭包重放。 |
 | **E2EE 解锁前置检查** | `e2ee.getUserStatus()` + `e2ee.isUnlocked()` | 启用后量子（PQC）E2EE 但私钥未解锁时，依赖明文日志的工具直接返回 `E2EE_LOCKED`。 |
 | **Demo 模式写保护** | 检查 `isDemoMode` | 演示环境下屏蔽写操作工具注册并在执行期拦截（`DEMO_MODE_READONLY`）。 |

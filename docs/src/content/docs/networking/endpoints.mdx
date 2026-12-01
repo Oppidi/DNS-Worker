@@ -72,9 +72,9 @@ DNS Worker supports all major encrypted DNS transports alongside classic UDP DNS
 | Protocol | Endpoint Format | Applicable Environments |
 | :--- | :--- | :--- |
 | **DoH (DNS over HTTPS)** | `https://<domain>/<accessKey>` | HTTP/2 & HTTP/3 compatible; Browsers, Windows 11, iOS/macOS profiles, `curl` |
-| **DoT (DNS over TLS)** | `tls://<accessKey>.<dotDomain>:853` | DoQ (RFC 9250) compatible; Linux `systemd-resolved`, Stubby, Android Private DNS |
+| **DoT (DNS over TLS)** | `tls://<accessKey>.<dotDomain>:853` | TLS 1.3 DoT (RFC 7858); wildcard certificate required (DDR advertises DoQ/DoT ALPN; bare hostname without `<accessKey>` is dropped); Linux `systemd-resolved`, Stubby, Android Private DNS |
 | **Android Private DNS** | `<accessKey>.<dotDomain>` | Android 9+ native Private DNS |
-| **Classic UDP (Do53)** | `udp://<server-ip>:53` | Legacy routers, IoT devices, local testing (uses `defaultProfile` or `FAIL_OPEN`) |
+| **Classic UDP / TCP (Do53)** | `udp://<server-ip>:53` | Legacy routers, IoT devices, local testing (uses `defaultProfile` or `FAIL_OPEN`) |
 
 > [!NOTE]
 > `<accessKey>` prefers your **Access Point token** (`access_points.token`) so queries can be attributed to individual devices in logs and analytics while dynamically following whichever Profile the Access Point is bound to. Profile-level keys (`profiles.profile_key` / `profiles.id`) remain supported for direct routing.
@@ -145,6 +145,8 @@ In **AdGuard**, **DNSCloak**, or **Shadowrocket**:
    sudo systemctl restart systemd-resolved
    ```
 3. Verify encryption status with `resolvectl status`.
+
+*(Alternatively, the **Linux** tab under **Access Points → Setup** in the Web Dashboard provides a generated `cloudflared proxy-dns` script if you prefer forwarding local DNS via DoH instead of `systemd-resolved` DoT.)*
 
 ---
 

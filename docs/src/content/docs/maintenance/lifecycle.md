@@ -34,23 +34,23 @@ flowchart TD
         M1["1. Expire query logs older than retentionDays"]
         M2["2. Prune query logs for inactive accounts (30d)"]
         M3["3. Invalidate expired web sessions & refresh tokens"]
-        M4["4. Periodic SQLite WAL checkpointing & VACUUM"]
+        M4["4. Periodic WAL checkpoint (PASSIVE, 10m) & PRAGMA optimize (6h)"]
         M1 --> M2 --> M3 --> M4
     end
 ```
 
 - **Cloudflare Workers Mode**: Executed via Cloudflare Cron Triggers (`scheduled(event, env, ctx)` handler).
-- **Serverfull Node.js / Bun Mode**: Executed via background interval timers managed directly within the process.
+- **Serverfull Node.js / Bun Mode**: Executed via a 60-second non-overlapping interval scheduler managed within the process (`VACUUM INTO` is invoked during database snapshot capture).
 
 ---
 
-## 3. High-Throughput Log Batcher Architecture
+## 3. Log Batcher Architecture
 
-Inserting individual log rows for thousands of DNS queries per second would saturate database transaction locks. DNS Worker buffers logs in memory:
+Inserting individual log rows synchronously for concurrent DNS queries increases transaction lock contention. DNS Worker buffers logs in memory:
 
 - Queries accumulate in an asynchronous memory queue.
-- Logs are flushed in bulk transactions when either the batch size threshold (`LOG_BATCH_SIZE`) or timeout window (`LOG_FLUSH_INTERVAL_MS`) is met.
-- In-memory buffers are protected against memory exhaustion using bounded queue limits.
+- Logs are flushed in bulk transactions using internal batching constants (`MAX_BATCH_SIZE = 40` rows or `FLUSH_INTERVAL_MS = 10s`).
+- In-memory buffers enforce bounded queue limits to prevent unbounded growth during traffic spikes.
 
 ---
 
@@ -66,7 +66,7 @@ Because Cloudflare D1 imposes database storage and daily write quota limits (500
 | **Admin Default Retention** (`DEFAULT_LOG_RETENTION_DAYS`) | **7 Days** | **180 Days** | High default storage allowance on local disks. |
 | **Normal User Max Retention** (`NORMAL_USER_MAX_LOG_RETENTION_DAYS`) | **7 Days** | **30 Days** | Restricts non-admin user storage footprint. |
 | **Normal User Default** (`NORMAL_USER_DEFAULT_LOG_RETENTION_DAYS`) | **1 Day** | **7 Days** | Minimal retention default for multi-tenant accounts. |
-| **Max Log Rows per Profile** (`MAX_LOGS_PER_PROFILE`) | **500,000** | **5,000,000** | Circuit-breaker when query rates exceed deletion rate. |
+| **Max Log Rows per Profile** (`MAX_LOGS_PER_PROFILE`) | **500,000** | **5,000,000** | Reserved configuration/quota budget parameter (not enforced as a hard ingestion circuit-breaker). |
 | **Cleanup Batch Limit** (`LOG_CLEANUP_BATCH_LIMIT`) | `1000` rows/run | `1000` rows/run | Prevents database transaction timeouts during cron runs. |
 | **Daily Deletion Budget** (`LOG_CLEANUP_DAILY_BUDGET`) | `20,000` rows/day | `20,000` rows/day | Conservatively preserves 80% of D1's 100k daily write quota. |
 | **Account Inactivity Threshold** (`INACTIVITY_THRESHOLD_DAYS`) | `180` Days | `180` Days | Period before dormant accounts are considered abandoned (evaluated strictly by DNS resolution activity). |
@@ -95,7 +95,7 @@ Because Cloudflare D1 imposes database storage and daily write quota limits (500
 #### `MAX_LOGS_PER_PROFILE`
 - **Supported in**: Serverless & Serverfull
 - **Defaults**: `500000` (Serverless) vs `5000000` (Serverfull)
-- **Description**: Hard ceiling on total query rows preserved per profile. Protects database health during sustained query surges.
+- **Description**: Reserved configuration budget parameter for per-profile query rows exposed in config and schema definitions (not enforced as an active drop circuit-breaker during log ingestion).
 
 ---
 
@@ -119,13 +119,13 @@ Because Cloudflare D1 imposes database storage and daily write quota limits (500
 - **Defaults**: `1440` (24 Hours default session) and `7` (7 Days when "Remember Me" is checked)
 - **Description**: Controls JWT and database authentication session lifetimes.
 
-#### `ACCESS_TOKEN_EXPIRATION_MINUTES` & `RTR_GRACE_WINDOW_MS`
-- **Defaults**: `1` minute (short-lived Access Token) and `15000` ms (15s Refresh Token Rotation concurrency grace window).
-- **Description**: Zero-trust token rotation parameters preventing stale token reuse while avoiding unexpected multi-tab logouts.
+#### `ACCESS_TOKEN_EXPIRATION_MINUTES`
+- **Default**: Configured to `1` minute in `wrangler.toml` and `.env.serverfull` (falls back to `10` minutes in code if unset). Refresh Token Rotation (RTR) includes a hardcoded `15s` concurrent rotation grace window in `src/api/auth/session.ts`.
+- **Description**: Controls Access Token JWT lifetime, while the built-in RTR grace window avoids unexpected logouts when parallel browser tabs refresh simultaneously.
 
-#### `AUTO_VACUUM` & `SQLITE_JOURNAL_MODE` *(Serverfull Only)*
-- **Defaults**: `WAL` (Write-Ahead Logging)
-- **Description**: Direct SQLite engine flags in Serverfull mode for concurrent reads and resilient crash recovery.
+#### SQLite Engine Pragmas *(Serverfull Built-in)*
+- **Fixed Configuration**: `PRAGMA journal_mode = WAL;` and `PRAGMA synchronous = NORMAL;` (configured directly in `src/serverfull/db.ts`, not via environment variables).
+- **Description**: Built-in SQLite settings in Serverfull mode enabling concurrent reads alongside writes.
 
 ---
 

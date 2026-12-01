@@ -72,9 +72,9 @@ DNS Worker 支援主流現代加密 DNS 協議與傳統 UDP DNS：
 | 協議 | 接入地址格式 | 適用場景 |
 | :--- | :--- | :--- |
 | **DoH (DNS over HTTPS)** | `https://<domain>/<accessKey>` | 相容 HTTP/2 與 HTTP/3，適用於瀏覽器、Windows 11、Apple 描述檔案、`curl` |
-| **DoT (DNS over TLS)** | `tls://<accessKey>.<dotDomain>:853` | 相容 DoQ (RFC 9250)，適用於 Linux `systemd-resolved`、Stubby、Android 私有 DNS |
+| **DoT (DNS over TLS)** | `tls://<accessKey>.<dotDomain>:853` | TLS 1.3 DoT（RFC 7858），需配置萬用字元證書（DDR 通告 DoQ/DoT ALPN 相容引數；不帶 `<accessKey>` 的裸域名將被靜默丟棄），適用於 Linux `systemd-resolved`、Stubby、Android 私有 DNS |
 | **Android 私有 DNS** | `<accessKey>.<dotDomain>` | Android 9+ 系統自帶私有 DNS |
-| **傳統 UDP (Do53)** | `udp://<server-ip>:53` | 傳統路由器、IoT 裝置、區域網測試（使用預設 Profile 或 `FAIL_OPEN`） |
+| **傳統 UDP / TCP (Do53)** | `udp://<server-ip>:53` | 傳統路由器、IoT 裝置、區域網測試（使用預設 Profile 或 `FAIL_OPEN`） |
 
 > [!NOTE]
 > `<accessKey>` 優先匹配 **Access Point Token**（`access_points.token`），用於在日誌與分析中精確區分來源裝置並按即時繫結關係路由至對應 Profile（未繫結時回退 `FAIL_OPEN`）；同時繼續相容直接使用 `profiles.profile_key` 或 `profiles.id` 進行路由。
@@ -145,6 +145,8 @@ Apple 生態系統通過描述檔案（`.mobileconfig`）原生支援加密 DNS�
    sudo systemctl restart systemd-resolved
    resolvectl status
    ```
+
+*(如果您更傾向於在 Linux 本地直接通過 DoH 轉發而非配置 DoT，也可在控制台 **Access Points → Setup** 的 **Linux** 標籤頁直接複製生成的 `cloudflared proxy-dns` 啟動指令碼。)*
 
 ---
 

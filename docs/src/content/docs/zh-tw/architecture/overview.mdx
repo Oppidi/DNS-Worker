@@ -25,9 +25,9 @@ flowchart TD
 
     subgraph DualEngine["双引擎运行时网关"]
         subgraph Serverfull["Serverfull 独立主机 (Node.js / Bun)"]
-            SF_UDP["UDP 53 Socket 服务 (dgram)"]
+            SF_UDP["UDP / TCP 53 Socket 服务"]
             SF_DOT["DoT 853 TLS 服务 (SNI 动态分流)"]
-            SF_HTTP["嵌入式 HTTP/HTTPS (DoH & 管理面板)"]
+            SF_HTTP["嵌入式 HTTP/1.1 & HTTP/2 (DoH & 管理面板)"]
         end
 
         subgraph Serverless["Cloudflare Workers 边缘网络"]
@@ -37,10 +37,10 @@ flowchart TD
     end
 
     subgraph Pipeline["统一核心业务管道"]
-        CACHE["响应缓存 (TTL Cache)"]
+        CACHE["响应缓存 (PASS TTL Cache)"]
         FILTER["规则引擎 (精确匹配 / 通配符 / 分块布隆)"]
         ECS["ECS 智能注入与隐私脱敏 (/24 & /48)"]
-        RESOLVER["多协议上游调度器 (DoQ / DoH+ECH / DoT / UDP)"]
+        RESOLVER["上游解析调度器 (DoH / DoT / TCP / Stamped)"]
     end
 
     subgraph Storage["持久化与安全存储层"]
@@ -133,7 +133,8 @@ DNS-Worker/
 │       │   ├── SystemView/            # 系统级配置与管理员控制台
 │       │   └── NotFoundView/          # 404 兜底页面
 │       ├── service-worker/            # PWA Service Worker（静态资源与受控缓存策略）
-│       └── web-worker/                # 后台 Web Worker（sqlite/：承载 SQLite WASM 与 OPFS 驱动）
+│       ├── webmcp/                    # 浏览器 WebMCP 工具桥接、安全门禁与业务工具组
+│       └── web-worker/                # 后台 Web Worker（sqlite/ OPFS + e2eeCrypto.worker.ts）
 │
 ├── migrations/                        # 版本化 SQL 数据库结构迁移脚本
 └── test/                              # 自动化测试矩阵（Turnstile 门控、Turso 协议、Serverfull 守护进程集成测试）
@@ -149,46 +150,47 @@ DNS Worker 在邏輯架構上解構為五大垂直層級：
 
 負責將異構傳輸協議的輸入報文統一標準化為二進位制 DNS 報文（DNS Message）：
 
-- **UDP 53 接入元件 (`src/serverfull/udp.ts`)**：基於 Node.js 原生 `dgram` 套接字繫結 `53` 埠，採用無鎖二進位制切片直接讀取報文頭部，內建滑動視窗速率限制防禦 DNS 反彈放大攻擊。
-- **DoT 853 接入元件 (`src/serverfull/dot.ts`)**：基於原生 `tls` 模組監聽 `853` 埠，處理 RFC 7858 兩位元組長度字首分包，並在 TLS 握手階段動態提取 SNI 路由接入點（`<profileKey>.dns.example.com`），實現 Android 原生私密 DNS 接入多租戶分流。
-- **DoH / HTTP 接入元件 (`src/api/doh.ts`, `src/serverfull/http.ts`)**：實現標準 RFC 8484 規範（支援 GET Base64URL 與 POST 二進位制 Payload），支援 HTTP/2 與 HTTP/3，並在響應中動態注入包含公鑰標識與引數的 RFC 9460 HTTPS / SVCB 資源記錄以支援 ECH（加密客戶端 Hello）。
+- **UDP 與 TCP 53 接入元件 (`src/serverfull/udp.ts`、`src/serverfull/tcp.ts`)**：基於 Node.js 原生 `dgram` 與 `net` 繫結 `53` 埠，內建按源 IP 滑動視窗限流與連線數上限，防禦 DNS 放大攻擊與套接字耗盡。
+- **DoT 853 接入元件 (`src/serverfull/dot.ts`)**：基於原生 `tls` 模組監聽 `853` 埠，處理 RFC 7858 兩位元組長度字首分包，並在 TLS 握手階段提取 SNI 路由標識（`<profileKey>.dns.example.com`）接入 Android 原生私密 DNS（強制要求萬用字元證書，缺少 SNI key 的裸域名連線將被關閉）。
+- **DoH / HTTP 接入元件 (`src/api/doh.ts`、`src/serverfull/http.ts`)**：實現 RFC 8484 規範（支援 `GET` Base64URL 與 `POST` 二進位制載荷），相容 HTTP/1.1 與 HTTP/2，並依據 `MIN_HTTP_VERSION` 下發 `Alt-Svc` 與 `Upgrade` 升級引導頭。
 
 ### 2. 規則引擎與分層混合過濾層
 
 負責對解析請求進行合規審計、DNS 重寫與攔截判定：
 
 - **五級級聯混合過濾流水線**：
-  1. **階段 1：本地自定義規則**：匹配使用者配置的白名單（立即放行）、重寫規則與黑名單，支援自主指定是否匹配子域名。
-  2. **階段 2：外部列表白名單例外 (`@@`)**：基於記憶體散列表（Hash Set）進行 $O(1)$ 直查與父級域名逐級回溯，命中直接短路放行，徹底消除外部規則假陽性誤判風險。
-  3. **階段 3：外部列表 DNS 重寫 (`$dnsrewrite`)**：針對命中規則即時合成 A、AAAA、CNAME 或狀態阻斷（NXDOMAIN / REFUSED）響應。
-  4. **階段 4：雙態字首布隆過濾器**：針對收錄數百萬域名的海量外部規則集，通過字首區分單域名黑名單與 `||` 泛子域黑名單，在亞微秒內完成精準匹配，記憶體開銷比傳統樹結構降低 90% 以上且杜絕單域名誤殺子域。
-  5. **階段 5：正則與複雜萬用字元池**：對 `/regex/` 規則建立頂級域名倒排索引收窄比對範圍，並通過 `MAX_REGEX_RULES=1000` 上限保護避免 CPU 拖慢。
-- **規則同步與編譯管道 (`src/utils/sync/`)**：定時拉取外部訂閱，執行流式解析、格式清洗、Punycode 轉換，編譯雙態布隆點陣圖與 AdGuard 規則載荷。支援 1 秒時延的序列全量同步防波峰，並支援按需單個列表即時手動同步。
+  1. **階段 1：本地自定義規則**：匹配使用者配置的放行（`ALLOW`）、重寫（`REDIRECT`）與攔截規則（`BLOCK`），支援精確域名或子域名匹配（`src/lib/filtering.ts`）。
+  2. **階段 2：外部列表白名單例外 (`@@`)**：基於記憶體散列表（Hash Set）進行 $O(1)$ 直查與父級域名逐級回溯，命中即放行。
+  3. **階段 3：外部列表 DNS 重寫 (`$dnsrewrite`)**：針對命中規則生成合成應答（`A`、`AAAA`、`CNAME`、`TXT` 等），或將阻斷重寫統一交由 Profile 攔截處理器裁決。
+  4. **階段 4：雙態字首布隆過濾器**：對編譯後的海量外部規則集，通過字首區分單域名攔截與 `||` 泛子域攔截，在微秒級完成查詢同時避免單域名誤傷子域。
+  5. **階段 5：正則與複雜萬用字元池**：對 `/regex/` 規則建立頂級域名倒排索引收窄比對範圍，並通過 `MAX_REGEX_RULES=1000` 上限控制開銷。
+- **規則同步與編譯管道 (`src/utils/sync/`)**：拉取外部訂閱後執行清洗、Punycode 轉換與去重，編譯雙態布隆點陣圖與 AdGuard 規則載荷入庫；全量更新採用基於事件迴圈讓步（`10ms` 切片）的協作式排程，並支援單列表按需手動同步。
 
 ### 3. 核心解析與上游排程層
 
-負責在域名合規放行後，排程遞迴解析器獲取權威結果：
+負責在域名合規放行後，向上遊解析器獲取權威結果：
 
 - **解析管線排程器 (`src/pipeline/index.ts`)**：
-  - **響應快取 (`src/pipeline/cache.ts`)**：維護帶 TTL 的自適應快取，對攔截域名直接合成攔截響應並設定短 TTL，減少冗餘請求。
-  - **ECS (EDNS Client Subnet) 注入與脫敏 (`src/utils/dns/injectEcs.ts`)**：截斷客戶端 IP 為 `/24` (IPv4) 或 `/48` (IPv6) 網段資訊注入請求，使 CDN 獲得就近排程能力的同時隔離客戶端精確 IP。
-- **多協議併發上游排程**：同時管理 DoQ (`quic://`)、DoH+ECH (`https://`)、DoT (`tls://`) 與傳統 UDP/TCP 上游，支援併發競速與故障轉移熔斷機制。
+  - **響應快取 (`src/pipeline/cache.ts`)**：在記憶體中快取放行（`PASS`）應答與對應 TTL；攔截與重寫應答不寫入 `dnsCache`（其中 `NXDOMAIN` / `NODATA` 預設返回 `3600` 秒 SOA 負快取 TTL）。
+  - **ECS 注入與脫敏 (`src/pipeline/resolver/ecs.ts`)**：通過 `injectEcsIntoQuery` 將客戶端 IP 截斷為 `/24`（IPv4）或 `/48`（IPv6）網段，保護精確地址隱私。
+  - **ECH 與 DDR 處理 (`src/pipeline/resolver/ech.ts`)**：改寫 Cloudflare 代理域名的 `HTTPS`/`SVCB`（`TYPE65`/`TYPE64`）ECH 引數併合成 RFC 9460 DDR 發現記錄。
+- **上游請求分發 (`src/pipeline/resolver/transport.ts`)**：向當前生效的首選上游（`settings.upstream[0]`，未配置或故障時回退至 `FAIL_OPEN_UPSTREAM`）發起解析，支援 DoH（`https://`，強制 HTTP/2+）、DoT（`tls://`，同時承載 `quic://`/`doq://` 對映）、DNS Stamps（`sdns://`）及 TCP（含 `udp://` 對映）。
 
 ### 4. 資料持久化與儲存抽象層
 
 負責提供跨平臺統一的資料存取介面與敏感資料保護：
 
 - **統一資料庫驅動抽象**：為 Cloudflare D1、Turso / libSQL（通過 Hrana v2 HTTP Pipeline 批次執行與短讀快取）以及本地 `node:sqlite` 提供一致的 `D1Database` 契約。
-- **雙層系統信封加密 (`src/utils/envelope.ts`)**：通過系統主金鑰 `KEK_v1`（相容 `KEK_v0`），對儲存於資料表中的敏感憑證（TOTP 金鑰、API Token、Profile Key）在入庫前執行 AES-256-GCM 信封加密。
-- **非同步日誌緩衝聚合器 (`src/pipeline/logBatcher.ts`)**：DNS 解析完成後，日誌任務直接投遞至記憶體佇列，藉助 Cloudflare Workers 的 `ctx.waitUntil()` 或 Node.js 非同步事件迴圈在後臺微批次合併寫入，不佔用關鍵響應鏈路時間。
+- **系統信封加密 (`src/utils/envelope.ts`)**：使用版本化主金鑰 `KEK_v1` / `KEK_v<N>`（相容舊版 `JWT_SECRET` 回退），在入庫前對 MFA `totp_secret` 與 `totp_recovery_keys` 執行 AES-256-GCM 加密。
+- **非同步日誌緩衝聚合器 (`src/pipeline/logBatcher.ts`)**：DNS 解析完成後將日誌事件寫入記憶體佇列，通過 Cloudflare Workers `ctx.waitUntil()` 或 Node.js 非同步迴圈在後臺微批次落庫，不阻塞 DNS 應答。
 
 ### 5. 前端互動與本地優先層
 
 負責將分析計算與日誌解密下沉至客戶端：
 
-- **WASM SQLite + OPFS 本地儲存**：前端在獨立的 Web Worker 執行緒中執行官方 WebAssembly SQLite 資料庫，並持久化到 Origin Private File System (OPFS)。
-- **本地即時多維分析**：日誌全文檢索、客戶端分佈過濾與地理國家流向統計均在本地 Worker 執行緒毫秒級執行，不消耗雲端資料庫讀配額。
-- **客戶端後量子零知識解密 (`web/src/crypto/pqc.ts`)**：啟用 E2EE 後，服務端僅儲存密文；客戶端通過 WebAuthn 硬體通行金鑰（Passkey）在瀏覽器記憶體中解開主私鑰，本地還原明文日誌。
+- **WASM SQLite + OPFS 本地儲存**：前端在獨立的 Web Worker 執行緒中執行 WebAssembly SQLite 資料庫，並持久化到 Origin Private File System (OPFS)。
+- **本地多維分析**：日誌檢索、客戶端篩選與地理分佈統計均在瀏覽器 Worker 執行緒本地執行，無需重複消耗雲端資料庫讀配額。
+- **客戶端後量子零知識解密 (`web/src/services/e2ee/`、`web/src/web-worker/e2eeCrypto.worker.ts`)**：啟用 E2EE 後服務端僅存密文；瀏覽器通過 WebAuthn Passkey PRF（或恢復金鑰）派生解包 KEK，在記憶體中解出 ML-KEM-768 主私鑰並完成日誌本地解密。
 
 ---
 
@@ -203,7 +205,7 @@ sequenceDiagram
     participant Ingress as 接入层 (UDP/DoT/DoH)
     participant Pipeline as 业务管线
     participant Filter as 过滤引擎 (Bloom/Rules)
-    participant Upstream as 递归上游 (DoQ/DoH/DoT)
+    participant Upstream as 递归上游 (DoH/DoT/TCP)
     participant Batcher as 异步日志缓冲器
 
     Client->>Ingress: 发送 DNS 查询报文
@@ -216,13 +218,13 @@ sequenceDiagram
         Pipeline->>Filter: 提交域名合规判定
         Filter->>Filter: 校验白名单、黑名单与分块布隆过滤器
         alt 判定拦截
-            Filter-->>Pipeline: 阻断判定 (返回 0.0.0.0 / CNAME)
+            Filter-->>Pipeline: 阻断判定 (NULL_IP / NXDOMAIN / NODATA / CUSTOM_IP)
         else 判定放行
             Filter-->>Pipeline: 放行判定
             Pipeline->>Pipeline: 注入脱敏客户端子网 (ECS)
-            Pipeline->>Upstream: 并发向上游递归解析
+            Pipeline->>Upstream: 向当前配置首选上游发起解析
             Upstream-->>Pipeline: 返回权威解析记录
-            Pipeline->>Pipeline: 更新本地响应缓存
+            Pipeline->>Pipeline: 更新本地 PASS 响应缓存
         end
         Pipeline-->>Ingress: 交付最终解析报文
         Ingress-->>Client: 返回 DNS 响应给客户端
@@ -243,7 +245,7 @@ flowchart TD
     CLEAN --> DEDUP["全局域名去重与内存排序"]
     DEDUP --> COMPILE["编译分块布隆过滤器 (MurmurHash3 压缩)"]
     COMPILE --> TX["开启数据库写入事务"]
-    TX --> CHUNKS["持久化存储至 profile_bloom_chunks / list_bloom"]
+    TX --> CHUNKS["持久化存储至 profile_blooms / global_list_blooms"]
     CHUNKS --> INVALIDATE["广播运行时内存缓存失效信号"]
     INVALIDATE --> RELOAD["工作线程按需拉取并重建内存位图"]
 ```
@@ -268,7 +270,7 @@ sequenceDiagram
         DEK->>DEK: 生成 256 位随机对称密钥 DEK
         DEK->>Server: 读取用户公开的 ML-KEM-768 公钥
         DEK->>DEK: 执行 KEM 封装: encapsulate(PubKey) -> (SharedSecret, kem_ct)
-        DEK->>DB: 登记封装密文 kem_ct 至 user_log_kem_keys 表
+        DEK->>DB: 登记封装密文 kem_ct 至 kem_keys 表
     end
     Server->>Server: 采用 AES-256-GCM (独立随机 IV) 加密日志敏感字段
     Server->>DB: 持久化存储密文日志行
@@ -277,12 +279,12 @@ sequenceDiagram
     Admin->>WebUI: 访问日志审计流或统计页面
     WebUI->>Server: 拉取加密日志批次与对应的 hourly kem_ct
     Server-->>WebUI: 返回加密数据包
-    WebUI->>Passkey: 发起 WebAuthn 硬件签名授权
-    Passkey-->>WebUI: 释放受保护的 ML-KEM-768 用户主私钥
+    WebUI->>Passkey: 发起 WebAuthn PRF 断言请求以解包 KEK
+    Passkey-->>WebUI: 在内存解封加密的 ML-KEM-768 主私钥种子
     WebUI->>WebUI: 本地内存执行 ML-KEM-768 解封装: decapsulate(PrivKey, kem_ct)
     WebUI->>WebUI: 还原当前小时对称 DEK
     WebUI->>WebUI: 批量解密 AES-256-GCM 密文并写入本地 OPFS SQLite
-    WebUI-->>Admin: 呈现解密明文分析视图
+    WebUI-->>Admin: 本地呈透明文分析视图
 ```
 
 ---
@@ -313,5 +315,5 @@ sequenceDiagram
     Engine-->>Bridge: 同步完成通知
     Bridge-->>User: 触发状态响应更新
     User->>OPFS: 发起复杂多维聚合查询 (按时间/ISP/国家/拦截原因)
-    OPFS-->>User: 本地 Worker 0ms 瞬间返回计算结果
+    OPFS-->>User: 本地 Worker 完成聚合计算并返回结果
 ```

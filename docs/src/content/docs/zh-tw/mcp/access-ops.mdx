@@ -29,7 +29,7 @@ sidebar:
 | :--- | :--- | :--- |
 | `dnsworker_get_profile_settings` | 只讀 | 讀取目標 Profile 的上游解析地址（`upstream`）、預設策略（`default_policy`）、攔截響應模式（`block_mode`）、ECS / Best-Effort ECH、日誌保留天數與暫停過濾狀態（剔除 `profile_key`）。 |
 | `dnsworker_update_profile_settings` | 寫入 (HITL) | 採用增量合併（Merge-Patch）更新 Profile 策略引數及配置名稱；選擇 `CUSTOM_IP` 攔截模式時強制要求配置至少一個 IPv4 或 IPv6 目標地址。 |
-| `dnsworker_toggle_pause_filtering` | 寫入 (HITL) | 臨時暫停或立即恢復目標 Profile 的過濾攔截（暫停時長支援 `60–86400` 秒，並按統一 Unix 秒級時間戳計算到期時間 `expires_at`）。 |
+| `dnsworker_toggle_pause_filtering` | 寫入 (HITL) | 臨時暫停或立即恢復目標 Profile 的過濾攔截（暫停時長支援 `60–86400` 秒，預設 `300` 秒，並按統一 Unix 秒級時間戳計算到期時間 `expires_at`）。 |
 
 ---
 
@@ -42,10 +42,10 @@ sidebar:
 | `dnsworker_admin_get_runtime_status` | 檢視 Serverfull 節點執行時資訊、當前版本、釋出通道（`latest` / `alpha` / `canary`）、Worker 數量及更新可用狀態（不提供重啟指令）。 |
 | `dnsworker_admin_get_database_status` | 巡檢資料庫後端型別（D1 / Turso / 本地 SQLite）、遷移執行進度（`appliedCount` / `pendingCount`）、磁碟容量統計及快照數量（自動剔除宿主機本地檔案路徑）。 |
 | `dnsworker_admin_list_users_summary` | 分頁檢視已註冊賬號的角色、TOTP / Passkey / MFA 開啟狀態與會話 PIN 鎖屏配置概覽，限制單次最多返回 `50` 條。 |
-| `dnsworker_admin_get_system_config_summary` | 檢視脫敏後的系統配置項（自動過濾鍵名含 `secret` / `token` / `key` / `password` 的敏感條目）、前 4 位掩碼化邀請碼容量統計及全網下發列表彙總。 |
+| `dnsworker_admin_get_system_config_summary` | 檢視脫敏後的系統配置項（自動過濾鍵名匹配 `secret` / `token` / `password` / `private` / `key` / `salt` / `jwt` 的敏感條目）、前 4 位掩碼化邀請碼容量統計及全網下發列表彙總。 |
 
 ---
 
 ## 4. 介面即時聯動
 
-當工具修改接入點繫結關係或更新 Profile 策略與暫停過濾狀態後，WebMCP 排程層會自動廣播 `dns_worker_webmcp_data_changed` 事件（`scope: "access_points"` 或 `"profile_settings"`），同步重新整理已開啟的 **接入點管理（AccessPointsManageView）**、**安裝嚮導（SetupView）** 與 **配置設定（SettingsView）** 介面狀態。
+當工具修改接入點繫結關係或更新 Profile 策略與暫停過濾狀態後，WebMCP 排程層會自動廣播 `dns_worker_webmcp_data_changed` 事件（包括 `scope: "access_points"`、`profile_settings"` 以及策略變更時附帶的 `"rules"`），同步重新整理已開啟的 **接入點管理（AccessPointsManageView）**、**安裝嚮導（SetupView）**、**規則（RulesView）** 與 **配置設定（SettingsView）** 介面狀態。

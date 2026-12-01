@@ -1,6 +1,6 @@
 ---
 title: WebMCP Overview & Security Architecture
-description: DNS Worker's browser-native WebMCP (navigator.modelContext) foundation layer covering architecture topology, six-layer fail-closed security gates, prompt-injection sanitization, base session tools, error codes, and extension guides.
+description: DNS Worker's browser-native WebMCP (navigator.modelContext) foundation layer covering architecture topology, fail-closed security gates, prompt-injection sanitization, base session tools, error codes, and extension guides.
 sidebar:
   order: 1
 ---
@@ -20,7 +20,7 @@ flowchart TD
     AGENT["Browser / Extension AI Agent"]
     NAV["navigator.modelContext API"]
     REG["WebMcpRegistry Harness<br/>(Validation · Policy Gate · 15s Timeout)"]
-    GATE["Fail-Closed Policy Evaluator<br/>(Auth · Lock · Role · Demo · E2EE · HITL)"]
+    GATE["Fail-Closed Policy Evaluator<br/>(Enabled · Auth · Lock · Role · Demo · E2EE · HITL)"]
     CLEAN["Output Sanitizer<br/>(Control/Bidi Strip · wrapUntrustedData)"]
     MOD_BASE["base Group (Session & Capabilities)"]
     MOD_DIAG["Diagnostics: diagnostics + analytics_logs<br/>(Domain Trace & OPFS Analytics)"]
@@ -45,6 +45,7 @@ flowchart TD
 
 | Security Control | Implementation Mechanism | Enforcement Behavior |
 | :--- | :--- | :--- |
+| **Preference & Registration Events** | `dns_worker_webmcp_pref_changed` & `dns_worker_webmcp_tools_changed` | Toggling WebMCP preference in **Account** or registering tool groups notifies `useWebMcpBridge` immediately; writes also emit `dns_worker_webmcp_data_changed`. |
 | **Auth & Lock Screen Revocation** | `useWebMcpBridge` + `IdleSessionLock` (`dns_worker_lock_changed` / `session_paused`) | Logging out or locking the session immediately calls `unregisterTool` + `clearContext`, and every `execute` call re-validates live runtime state. |
 | **E2EE Key Gate** | `e2ee.getUserStatus()` + `e2ee.isUnlocked()` | When PQC E2EE is enabled and private keys are locked, log and analytics tools fail with `E2EE_LOCKED` instead of returning ciphertext or empty lists. |
 | **Demo Mode Write Guard** | Live `isDemoMode` check | Write tools are hidden from registration and rejected during invocation (`DEMO_MODE_READONLY`). |

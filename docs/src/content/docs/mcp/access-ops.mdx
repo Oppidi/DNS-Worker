@@ -29,7 +29,7 @@ sidebar:
 | :--- | :--- | :--- |
 | `dnsworker_get_profile_settings` | Read | Reads Profile strategy settings (`upstream`, `default_policy`, `block_mode`, ECS, Best-Effort ECH, `log_retention_days`, and `pause_filtering`) while stripping `profile_key`. |
 | `dnsworker_update_profile_settings` | Write (HITL) | Safely merge-patches Profile settings and optional display name; enforces IP target requirements when switching `block_mode` to `CUSTOM_IP`. |
-| `dnsworker_toggle_pause_filtering` | Write (HITL) | Temporarily pauses or immediately resumes DNS filtering on a Profile (`60–86400` seconds) with a Unix-second expiration timestamp (`expires_at`). |
+| `dnsworker_toggle_pause_filtering` | Write (HITL) | Temporarily pauses or immediately resumes DNS filtering on a Profile (`60–86400` seconds, defaults to `300`) with a Unix-second expiration timestamp (`expires_at`). |
 
 ---
 
@@ -42,10 +42,10 @@ Every tool in `admin_ops` declares `roleScope: "admin"` and `readOnlyHint: true`
 | `dnsworker_admin_get_runtime_status` | Inspects Serverfull Node runtime metrics, current version, release channel (`latest` / `alpha` / `canary`), worker count, and update status (restart actions remain excluded). |
 | `dnsworker_admin_get_database_status` | Checks active database engine (D1 / Turso / Local SQLite), migration progress, disk storage totals, and snapshot counts while omitting host filesystem paths. |
 | `dnsworker_admin_list_users_summary` | Returns bounded (`1–50`) user account summaries including roles, MFA/TOTP/Passkey counts, and PIN lock flags without credential material. |
-| `dnsworker_admin_get_system_config_summary` | Summarizes non-secret global settings (keys matching `secret`, `token`, `password`, `key`, `salt`, or `jwt` are excluded), 4-char prefixed invite capacity, and distributed system filters. |
+| `dnsworker_admin_get_system_config_summary` | Summarizes non-secret global settings (keys matching `/(secret|token|password|private|key|salt|jwt)/i` are excluded), 4-char prefixed invite capacity, and distributed system filters. |
 
 ---
 
 ## 4. Dashboard View Synchronization
 
-Successful mutations emit `dns_worker_webmcp_data_changed` events (`scope: "access_points"` or `"profile_settings"`), triggering automatic refreshes across open **Manage Access Points**, **Setup**, and **Profile Settings** views without full page reloads.
+Successful mutations emit `dns_worker_webmcp_data_changed` events (`scope: "access_points"`, `"profile_settings"`, or `"rules"` when updating Profile policy settings), triggering automatic refreshes across open **Manage Access Points**, **Setup**, **Rules**, and **Profile Settings** views without full page reloads.

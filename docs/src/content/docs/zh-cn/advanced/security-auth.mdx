@@ -26,8 +26,10 @@ sequenceDiagram
     participant Browser as 浏览器客户端
     participant Server as DNS Worker 服务端
 
-    Browser->>Server: POST /api/auth/login (密码 + 随机数 Nonce)
-    Note over Server: PBKDF2-HMAC-SHA256 校验
+    Browser->>Server: POST /api/auth/prelogin (用户名)
+    Server-->>Browser: 返回 serverSalt 与防重放 Challenge Nonce
+    Browser->>Server: POST /api/auth/login (PBKDF2 / HMAC-SHA256 挑战响应 + Nonce)
+    Note over Server: 服务端校验 HMAC 挑战 (v2) 或 100k PBKDF2 (v1)
     Server-->>Browser: Access Token (内存) + Refresh Token (Cookie)
     Browser->>Server: 授权 API 调用 (Authorization: Bearer)
     Browser->>Server: POST /api/auth/refresh (RTR 宽限窗口)
@@ -50,22 +52,22 @@ sequenceDiagram
 
 <Image src={mfaImg} alt="账户安全设置：多因素认证、通行密钥与后量子 E2EE" format="webp" />
 
-服务端存储的敏感数据（包括用户会话令牌与加密查询日志）由两层信封加密机制保护：
+服务端落盘的多因素认证（MFA）敏感凭据——即 **TOTP 密钥（`totp_secret`）与 TOTP 恢复码（`totp_recovery_keys`）**——采用两层信封加密机制（`src/utils/envelope.ts`）保护*（DNS 查询日志则使用由客户端持有私钥的 PQC E2EE 端到端加密）*：
 
 ```mermaid
 flowchart TD
     KEK["密钥加密密钥 (KEK_v1 / KEK_v2)<br/>(保存在安全环境变量或 Cloudflare Secrets 中)"]
-    DEK["数据加密密钥 (DEK)<br/>(为每批日志或会话动态独立生成)"]
-    PAYLOAD["核心敏感数据 / 密文载荷"]
+    DEK["单记录数据加密密钥 (DEK)<br/>(为每条加密 MFA 字段独立派生 / 封装)"]
+    PAYLOAD["MFA TOTP 密钥与恢复码"]
 
-    KEK -->|"加密 / 解密"| DEK
+    KEK -->|"封装 / 解封"| DEK
     DEK -->|"加密 / 解密"| PAYLOAD
 ```
 
 ### 无感平滑密钥轮换
-1. 服务端自动加载最高版本的密钥（如 `KEK_v2`）加密所有新写入的数据。
-2. 历史老数据仍可使用旧版 `KEK_v1` 或兼容的 `JWT_SECRET`（v0）无缝解密。
-3. 伴随数据更新或定期维护任务，系统会自动将旧数据无缝重新加密至最新激活版本。
+1. 服务端自动加载最高版本的密钥（如 `KEK_v2`）加密所有新写入的 MFA 凭据字段。
+2. 历史老数据仍可使用旧版 `KEK_v1` 或 `JWT_SECRET`（`v0` 兼容回退）正常解密。
+3. 当重新配置或轮换凭据时，记录会自动使用当前活跃版本的 KEK 重加密保存，无需停机迁移。
 
 ---
 
@@ -75,7 +77,7 @@ flowchart TD
 
 ### `JWT_SECRET`
 - **类型**：`string`（至少 32 字符）
-- **职责**：令牌签名根密钥与 KEK_v0 信封加密基础后备。
+- **职责**：签发与验证活跃 Access Token JWT 的核心密钥，并在未配置 `KEK_v1+` 时充当 `v0` 信封加密兼容回退密钥。
 - **安全要求**：必须使用高强度密码学伪随机数生成，严禁使用弱口令。
 - **生成方式**：
   ```bash
@@ -84,7 +86,7 @@ flowchart TD
 
 ### `KEK_v1`, `KEK_v2`, ...
 - **类型**：`string`（至少 32 字符）
-- **职责**：多版本信封加密主密钥。
+- **职责**：用于服务端 MFA 凭据信封加密的多版本主密钥。
 - **配置范例**：
   ```ini
   KEK_v1=c3VwZXJzZWNyZXRrZXl2MWV4YW1wbGUxMjM0NTY3ODk=
@@ -92,17 +94,8 @@ flowchart TD
   ```
   系统会自动识别数字最大的版本（`v2`）作为当前加密密钥，同时保留对旧版本的解密支持。
 
-### `SERVERFULL_API_KEY`
-- **类型**：`string`
-- **职责**：独立服务器 API 管理令牌，以及 Cloudflare Worker 调用独立服务器时的鉴权凭据。
-- **请求头**：`Authorization: Bearer <SERVERFULL_API_KEY>`。
-
-### `ADMIN_PASSWORD`
-- **类型**：`string`
-- **职责**：初次部署时系统预设的管理员密码。初始化创建后凭据将安全加密存储于数据库中。
-
 ### `ACCESS_TOKEN_EXPIRATION_MINUTES`
-- **类型**：`number`（默认：`10`）
+- **类型**：`number`（`wrangler.toml` 与 `.env.serverfull` 中配置为 `1` 分钟；未配置时代码内默认回退为 `10` 分钟）
 - **职责**：Access JWT 令牌的有效期（分钟）。
 
 ### `SESSION_ABSOLUTE_MAX_MINUTES` / `OPTIONAL_SESSION_ABSOLUTE_MAX_DAYS`

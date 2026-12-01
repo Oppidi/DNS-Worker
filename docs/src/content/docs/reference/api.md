@@ -11,7 +11,7 @@ Aside from frontend pages, static assets, and SPA fallback (`handleAssetsRouter`
 
 | Path / Transport | Method / Protocol | Parameters & Format | Description |
 | --- | --- | --- | --- |
-| `/:key` | `GET`, `POST`, `OPTIONS` (HTTPS / HTTP/1.1+, HTTP/2+ recommended) | `key` matches `^[a-zA-Z0-9]{5,12}$`; `GET ?dns=<base64url>` or `Accept: application/dns-message`; `POST` raw wire DNS packet (`application/dns-message`, max 64 KB in Serverfull) | **DoH endpoint (RFC 8484)**. Resolves `key` first against user-owned `access_points.token` (for device attribution and dynamic Profile binding), then `profiles.profile_key` or `profiles.id`. If a matching Access Point is currently unbound (`profile_id IS NULL`), queries fall back to `FAIL_OPEN_UPSTREAM` with zero logging rather than matching `profile_key` or returning `404`. Bare `/dns-query` is intentionally unsupported. Returns `application/dns-message` with `Cache-Control: max-age=<ttl>` and permissive CORS (`*`). |
+| `/:key` | `GET`, `POST`, `OPTIONS` (HTTPS / HTTP/1.1+, HTTP/2+ recommended) | `key` matches `^[a-zA-Z0-9]{5,12}$`; `GET ?dns=<base64url>` or `Accept: application/dns-message`; `POST` raw wire DNS packet (`application/dns-message`, max `65,535` bytes in Serverfull) | **DoH endpoint (RFC 8484)**. Resolves `key` first against user-owned `access_points.token` (for device attribution and dynamic Profile binding), then `profiles.profile_key` or `profiles.id`. If a matching Access Point is currently unbound (`profile_id IS NULL`), queries fall back to `FAIL_OPEN_UPSTREAM` with zero logging rather than matching `profile_key` or returning `404`. Bare `/dns-query` is intentionally unsupported. Returns `application/dns-message` with `Cache-Control: max-age=<ttl>` and permissive CORS (`*`). |
 | `/setup.sh` | `GET` | Query parameter `key` matching `^[a-zA-Z0-9]{5,12}$` (and valid HTTP/HTTPS `Host` header) | Generates a `text/plain` bash installer script (`cloudflared` + `systemd` `cloudflared-dns.service`) preconfigured with `--upstream <origin>/<key>` on local port `53`. |
 | `/world-110m.json` | `GET` | None | Edge-cached (`max-age=2592000`, 30 days) GeoIP TopoJSON world map proxy with 3-digit zero-padded country IDs and `Access-Control-Allow-Origin: *`. |
 
@@ -23,7 +23,7 @@ Aside from frontend pages, static assets, and SPA fallback (`handleAssetsRouter`
 - **Error & Fail-Open Responses**:
   - `400 Invalid DNS Query`: Malformed or non-standard wire-format DNS query packet (`QR=0`, `OPCODE=0`, `QDCOUNT=1`, valid `QNAME <= 253` chars).
   - `404 Invalid Profile Key`: No matching access point token or profile key found.
-  - `413 Payload Too Large`: Serverfull HTTP handler rejects DoH `POST` bodies larger than 64 KB.
+  - `413 Payload Too Large`: Serverfull HTTP handler rejects DoH `POST` bodies larger than `65,535` bytes (`MAX_DOH_BODY_BYTES`; JSON/API requests cap at `2 MB`).
   - `502 Upstream Resolution Failed` / `500 Internal Server Error`: Pipeline/database failure triggers an emergency `FAIL_OPEN_UPSTREAM` resolution attempt before returning an error status.
 
 ```bash
@@ -41,8 +41,8 @@ curl -fsSL "https://dns.example.com/setup.sh?key=<accessKey>"
 
 When running in standalone Serverfull mode, DNS Worker also exposes native non-HTTP DNS listeners alongside the Web/DoH HTTP server:
 
-- **DNS-over-TLS (`DoT`, RFC 7858)**: TLS listener with ALPN `dot` and a required wildcard TLS certificate (`*.domain`). Extracts the `5–12` alphanumeric key from TLS SNI (e.g. `<accessKey>.dns.example.com`), or falls back to `resolveDefaultProfile` (`SERVERFULL_DEFAULT_PROFILE_KEY` / `DEFAULT_PROFILE_KEY` / `FAIL_OPEN_UPSTREAM`) when connecting to the bare base domain.
-- **Classic UDP DNS (RFC 1035 / RFC 6891)**: UDP listener with per-IP token-bucket rate limiting (`120` packet burst, `60/s` refill), resolving through `resolveDefaultProfile`.
+- **DNS-over-TLS (`DoT`, RFC 7858)**: TLS listener with ALPN `dot` and a required wildcard TLS certificate (`*.domain`). Extracts the `5–12` alphanumeric key from TLS SNI (e.g. `<accessKey>.dns.example.com`). Connections without an SNI key (bare base domain) or with an unknown key have their sockets dropped immediately; there is no fallback to `defaultProfile`.
+- **Classic UDP & TCP DNS (RFC 1035 / RFC 6891 / RFC 7766)**: UDP (`udp.ts`) and length-prefixed TCP (`tcp.ts`) listeners on `--dns-port` (default `53`) with per-IP token-bucket rate limiting (`120` packet burst, `60/s` refill), resolving through `resolveDefaultProfile`.
 
 ---
 
@@ -51,11 +51,12 @@ When running in standalone Serverfull mode, DNS Worker also exposes native non-H
 ### Bearer Token & Refresh Cookie
 
 - **Public endpoints** require no `Authorization` header:
-  - `GET /api/auth/config`, `GET /api/auth/check-username`
+  - `GET /api/auth/config`, `GET /api/auth/check-username`, `POST /api/auth/check-invite-code`
   - `POST /api/auth/signup`, `POST /api/auth/prelogin`, `POST /api/auth/login`
   - `POST /api/auth/refresh`, `POST /api/auth/logout`
   - `GET|POST /api/auth/unlock-session` (checks `Authorization: Bearer <accessToken>` directly in the lock handler)
   - `POST /api/auth/forgot-password/init`, `POST /api/auth/forgot-password/verify`, `POST /api/auth/forgot-password/reset`
+  - `POST /api/auth/find-username/options`, `POST /api/auth/find-username/verify`
   - `GET /api/clientinfo`, `GET /api/substitute`, `GET /api/resolve`, `GET /api/geoip`, `GET /api/icon/:domain`, `GET /api/presets/*`
 - **Authenticated endpoints** require `Authorization: Bearer <accessToken>` in the request headers. Missing or invalid tokens return `401 Unauthorized`.
 - **Refresh flow**: `POST /api/auth/login` and `POST /api/auth/signup` set an `HttpOnly` `refresh_token` cookie, which `POST /api/auth/refresh` exchanges for a fresh access token.
@@ -118,18 +119,21 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 | Method | Endpoint | Auth | Description |
 | --- | --- | --- | --- |
 | `GET` | `/api/auth/config` | Public | Returns public auth configuration (registration enabled, Turnstile site key, deployment mode flags). |
-| `GET` | `/api/auth/check-username?username=...` | Public | Checks username availability and password-policy metadata before signup. |
+| `GET` | `/api/auth/check-username?username=...` | Public | Returns `{ exists: boolean }` indicating whether the normalized username is already registered. |
+| `POST` | `/api/auth/check-invite-code` | Public | Validates an invite code before signup (`{ inviteCode }` -> `{ valid: true }`; IP rate-limited). |
 | `POST` | `/api/auth/signup` | Public | Registers a new account and issues access + refresh tokens. |
 | `POST` | `/api/auth/prelogin` | Public | Inspects login requirements for a username (e.g., passkey / MFA / passwordless status). |
 | `POST` | `/api/auth/login` | Public | Authenticates via password, passkey assertion, or TOTP / MFA step and sets session cookies. |
 | `POST` | `/api/auth/refresh` | Cookie + CSRF | Rotates the `refresh_token` cookie and returns a new short-lived access token. |
 | `POST` | `/api/auth/logout` | Cookie + CSRF | Revokes the active session and clears auth cookies. |
-| `GET` | `/api/auth/unlock-session` | Bearer | Checks session lock state and available unlock methods (PIN / passkey / password). |
-| `POST` | `/api/auth/unlock-session` | Bearer | Unlocks a paused session with PIN, passkey, or password. |
+| `GET` | `/api/auth/unlock-session` | Bearer | Issues a 5-minute PIN unlock challenge (`{ nonce, legacy, userId, username }`). |
+| `POST` | `/api/auth/unlock-session` | Bearer | Unlocks a paused session by verifying the client PIN hash and `nonce` (`{ pinHash, nonce }`). |
 | `POST` | `/api/auth/lock-session` | Bearer + CSRF | Marks the current session as paused (screen lock). |
 | `POST` | `/api/auth/forgot-password/init` | Public | Starts password recovery flow for an account. |
 | `POST` | `/api/auth/forgot-password/verify` | Public | Verifies recovery key / challenge during password reset. |
 | `POST` | `/api/auth/forgot-password/reset` | Public | Completes password reset and optionally wraps/rotates credentials. |
+| `POST` | `/api/auth/find-username/options` | Public | Checks Turnstile/rate limit and issues WebAuthn Passkey discoverable assertion options for username recovery. |
+| `POST` | `/api/auth/find-username/verify` | Public | Verifies a Passkey assertion and returns matching usernames associated with that credential. |
 
 ---
 
@@ -137,7 +141,7 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 
 | Method | Endpoint | Auth | Description |
 | --- | --- | --- | --- |
-| `GET` | `/api/clientinfo` | Public | Returns detected client IP, network metadata, and Demo Mode flags (`isDemoMode`, `demoDomain`). When `DEMO_MODE=true`, returns canonical sanitized telemetry from `demoConfig`. |
+| `GET` | `/api/clientinfo` | Public | Returns detected client IP and GeoIP/ASN network metadata; when `DEMO_MODE=true`, returns canonical sanitized telemetry from `demoConfig` including `isDemoMode` and `demoDomain`. |
 | `GET` | `/api/substitute` | Public | Returns substitute domain IPv4/IPv6 probe results (`demoConfig` sample IPs when `DEMO_MODE=true`). |
 | `GET` | `/api/presets/upstreams` | Public | Lists built-in upstream DoH/DoT resolver presets. |
 | `GET` | `/api/presets/filters` | Public | Lists curated preset filter-list URLs and categories. |
@@ -172,7 +176,7 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 | `POST` | `/api/account/migrate-password` | Bearer + CSRF | Migrates/upgrades password hashing format. |
 | `POST` | `/api/account/pin` | Bearer + CSRF | Sets or updates the quick-lock session PIN. |
 | `DELETE` | `/api/account/pin` | Bearer + CSRF | Removes the session lock PIN. |
-| `POST` | `/api/account/recovery-keys/rotate` | Bearer + CSRF | Generates a fresh set of single-use recovery keys, invalidating prior keys. |
+| `POST` | `/api/account/recovery-keys/rotate` | Bearer + CSRF | Re-authenticates via Passkey or prior recovery key and rotates to a fresh single recovery key (`{ success: true, recovery_key }`). |
 | `GET` | `/api/account/totp/setup` | Bearer | Generates TOTP provisioning secret and `otpauth://` URI. |
 | `POST` | `/api/account/totp/confirm` | Bearer + CSRF | Verifies an authenticator code to enable TOTP. |
 | `POST` | `/api/account/totp/test` | Bearer + CSRF | Tests a TOTP code against the enrolled secret. |
@@ -196,13 +200,13 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 | `PATCH` | `/api/account/user-lists/:id` | Bearer + CSRF | Updates a user-level filter list (e.g., enabled state). |
 | `DELETE` | `/api/account/user-lists/:id` | Bearer + CSRF | Removes a user-level filter list. |
 | `GET` | `/api/account/e2ee/status` | Bearer | Returns account-level E2EE state and wrapped-key availability. |
-| `GET` | `/api/account/e2ee/wrapped-key` | Bearer | Retrieves the wrapped Data Encryption Key (DEK) for password/PRF unwrap. |
-| `GET` | `/api/account/e2ee/recovery-wrapped-key` | Bearer | Retrieves the recovery-wrapped DEK. |
+| `GET` | `/api/account/e2ee/wrapped-key` | Bearer | Retrieves the Passkey PRF-wrapped ML-KEM-768 private key (`?passkey_id=...`, with user fallback). |
+| `GET` | `/api/account/e2ee/recovery-wrapped-key` | Bearer | Retrieves the recovery-wrapped key material. |
 | `POST` | `/api/account/e2ee/init` | Bearer + CSRF | Initializes account E2EE wrapped key material. |
-| `POST` | `/api/account/e2ee/wrap` | Bearer + CSRF | Stores an additional wrapped copy of the DEK (e.g., passkey PRF wrap). |
-| `POST` | `/api/account/e2ee/wrap-recovery` | Bearer + CSRF | Stores a recovery-key-wrapped copy of the DEK. |
+| `POST` | `/api/account/e2ee/wrap` | Bearer + CSRF | Stores an additional Passkey PRF-wrapped key copy. |
+| `POST` | `/api/account/e2ee/wrap-recovery` | Bearer + CSRF | Stores a recovery-key-wrapped key copy. |
 | `POST` | `/api/account/e2ee/enable` | Bearer + CSRF | Activates E2EE enforcement on the account. |
-| `DELETE` | `/api/account/e2ee` | Bearer + CSRF | Disables account E2EE (pass `?purge=true` to purge encrypted blobs). |
+| `DELETE` | `/api/account/e2ee` | Bearer + CSRF | Disables account E2EE (`?purge=true` purges key rows; `DELETE /api/account/e2ee/keys` works as an alias). |
 
 ---
 
@@ -228,8 +232,8 @@ Access Points belong to the authenticated user (`owner_id`) and can bind, switch
 | Method | Endpoint | Auth | Description |
 | --- | --- | --- | --- |
 | `GET` | `/api/access_points` | Bearer | Lists all Access Points owned by the user, including their current `profile_id` (`null` if unbound). |
-| `POST` | `/api/access_points` | Bearer + CSRF | Creates a new Access Point (`{ "name": "...", "profile_id"?: string \| null }`) for the user, optionally bound to an owned Profile. |
-| `PATCH` | `/api/access_points/:apId` | Bearer + CSRF | Updates the Access Point `name` and/or switches/unbinds its `profile_id` (`string \| null`), evicting L1/L2/cluster & DO caches. |
+| `POST` | `/api/access_points` | Bearer + CSRF | Creates a new Access Point (`{ "name": "...", "profile_id"?: string \| null, "device_type"?: string }`) for the user, optionally bound to an owned Profile. |
+| `PATCH` | `/api/access_points/:apId` | Bearer + CSRF | Updates the Access Point `name`, `device_type`, and/or switches/unbinds its `profile_id` (`string \| null`), evicting L1/L2/cluster & DO caches. |
 | `POST` | `/api/access_points/:apId/rotate_token` | Bearer + CSRF | Rotates an Access Point token and revokes prior cached tokens. |
 | `DELETE` | `/api/access_points/:apId` | Bearer + CSRF | Permanently deletes an Access Point owned by the user and revokes its caches. |
 
@@ -242,6 +246,7 @@ For backward compatibility and profile-scoped client attribution filters (Logs /
 | `GET` | `/api/profiles/:id/rules` | Bearer | Lists custom allow/block/rewrite rules for the profile. |
 | `POST` | `/api/profiles/:id/rules` | Bearer + CSRF | Creates a single rule or bulk-imports multiple rules. |
 | `PUT` | `/api/profiles/:id/rules` | Bearer + CSRF | Replaces or updates rules on the profile. |
+| `PATCH` | `/api/profiles/:id/rules` | Bearer + CSRF | Enables or disables one rule (`{ id, enabled }`) or up to 2,000 rules in bulk (`{ ids, enabled }`). |
 | `DELETE` | `/api/profiles/:id/rules` | Bearer + CSRF | Deletes one or more rules on the profile. |
 
 ### Filter Lists
@@ -284,7 +289,7 @@ For backward compatibility and profile-scoped client attribution filters (Logs /
 | `GET` | `/api/profiles/:id/e2ee/wrapped-key` | Bearer | Retrieves the profile's wrapped encryption key. |
 | `POST` | `/api/profiles/:id/e2ee/init` | Bearer + CSRF | Initializes profile-level E2EE key material. |
 | `POST` | `/api/profiles/:id/e2ee/wrap` | Bearer + CSRF | Stores an updated wrapped profile key. |
-| `DELETE` | `/api/profiles/:id/e2ee` | Bearer + CSRF | Disables profile-level E2EE. |
+| `DELETE` | `/api/profiles/:id/e2ee` | Bearer + CSRF | Disables profile-level E2EE (`DELETE /api/profiles/:id/e2ee/keys` works as an alias). |
 
 ---
 
@@ -297,10 +302,21 @@ All `/api/admin/*` endpoints require an authenticated user with `role === 'admin
 | `GET` | `/api/admin/users` | Admin | Lists all registered users and quotas. |
 | `POST` | `/api/admin/users` | Admin + CSRF | Creates a user account as an administrator. |
 | `DELETE` | `/api/admin/users/:id` | Admin + CSRF | Deletes a user account and its owned resources. |
+| `GET` | `/api/admin/invite-codes` | Admin | Lists signup invite codes, usage counts, and expiration timestamps. |
+| `POST` | `/api/admin/invite-codes` | Admin + CSRF | Creates a signup invite code with configurable `max_uses` and optional `expires_at`. |
+| `DELETE` | `/api/admin/invite-codes/:id` | Admin + CSRF | Revokes/deletes a signup invite code. |
 | `GET` | `/api/admin/settings` | Admin | Retrieves global system settings (Turnstile, signup toggles, quota limits, etc.). |
 | `PATCH` | `/api/admin/settings` | Admin + CSRF | Updates global system settings. |
-| `GET` | `/api/admin/database` | Admin | Inspects database driver, migration status, schema readiness, and runtime mode (`serverfull` vs Worker). |
+| `GET` | `/api/admin/database` | Admin | Returns `databaseService`, `isTurso`, `configured`, migration stats, and Serverfull `snapshotOverview`. |
 | `POST` | `/api/admin/database/migrate` | Admin + CSRF | Runs pending SQL schema migrations. |
+| `GET` | `/api/admin/database/snapshots` | Admin | Returns Serverfull File SQLite disk stats, snapshot list, retention settings, and active capture status. |
+| `POST` | `/api/admin/database/snapshots` | Admin + CSRF | Starts an asynchronous `VACUUM INTO` + Zstd snapshot capture (`202 Accepted`). |
+| `POST` | `/api/admin/database/snapshots/abort` | Admin + CSRF | Aborts an in-progress snapshot capture job. |
+| `POST` | `/api/admin/database/snapshots/:filename/ticket` | Admin + CSRF | Mints a 4-hour signed single-use download ticket URL (`snapshot_download` JWT). |
+| `GET` | `/api/admin/database/snapshots/:filename/download?ticket=...` | Signed Ticket | Streams a `.zst` snapshot file with HTTP `Range` (`206` / `416`) support. |
+| `DELETE` | `/api/admin/database/snapshots[/:filename]` | Admin + CSRF | Deletes one snapshot file by URL param or batch `filenames` JSON body. |
+| `GET` | `/api/admin/runtime` | Admin | Returns Serverfull runtime status, current version, release channels (`latest` / `alpha` / `canary`), and update availability. |
+| `POST` | `/api/admin/runtime/restart` | Admin + CSRF | Schedules a graceful Serverfull daemon restart (`202 Accepted`; disabled in Demo Mode). |
 | `GET` | `/api/admin/distribute-filter` | Admin | Lists active system-level distributed filter lists. |
 | `POST` | `/api/admin/distribute-filter` | Admin + CSRF | Distributes a system-level filter list across profiles (`System` tag). |
 | `DELETE` | `/api/admin/distribute-filter` | Admin + CSRF | Revokes a distributed system-level filter list from all profiles. |

@@ -14,24 +14,24 @@ import mfaImg from '../../../../screenshots/dns_worker-mfa.webp';
 | Component | Algorithm / Mechanism | Behavior |
 | :--- | :--- | :--- |
 | **Key Encapsulation (KEM)** | NIST FIPS 203 **P256-MLKEM768** hybrid cryptography | Combines ECDH P-256 with ML-KEM-768 lattice encapsulation |
-| **DEK Rotation** | Automatic hourly rotation | Limits per-key exposure window; `kem_ct` stored alongside logs |
+| **DEK Rotation** | Automatic hourly rotation | Limits per-key exposure window; encapsulated `kem_ct` stored in `kem_keys` and joined via `logs.kem_key_id` |
 | **Key Protection & Unlock** | WebAuthn Passkeys (Touch ID / Face ID / Hello / YubiKey) or Recovery Key | Master private key unwrapped strictly inside client Web Worker |
 | **Default State** | Disabled by default (opt-in per account) | Plaintext storage by default for cross-device immediate viewing |
 
 ## Default State & Activation
 
 <Aside type="note" title="Disabled by Default">
-E2EE is **turned off by default** for all accounts. By default, DNS query logs are stored directly as standard unencrypted records, delivering optimal throughput, immediate readability across all devices, and zero client decryption overhead.
+E2EE is **turned off by default** for all accounts. By default, DNS query logs are stored directly as standard unencrypted records, avoiding client decryption overhead and keeping query histories directly readable across devices.
 </Aside>
 
 ### How to Enable E2EE (Opt-In)
 
 <Image src={mfaImg} alt="Account Settings: Passkeys and Post-Quantum E2EE" format="webp" />
 
-If you require mathematical zero-knowledge privacy for your DNS query logs:
+If you require cryptographic zero-knowledge privacy for your DNS query logs:
 
 1. Navigate to **Account** -> **End-to-End Encryption (E2EE)** card.
-2. Click **Generate Keypair with Passkey** (recommended for seamless biometric unlock) or **Init with Recovery Key**.
+2. Click **Verify Existing Passkey to Generate Keypair** (recommended for Passkey-based unlock) or **Generate Keypair with Recovery Key**.
 3. Once initialized, all newly incoming DNS query logs will be encrypted using NIST FIPS 203 **P256-MLKEM768** before being persisted.
 4. You can pause/toggle E2EE off or re-enable it at any time without deleting your historical keys.
 
@@ -46,6 +46,6 @@ If you require mathematical zero-knowledge privacy for your DNS query logs:
    - Combines classical elliptic curve cryptography with **P256-MLKEM768**, offering quantum resistance against Shor's algorithm.
 3. **Hourly Rotating KEM DEKs**:
    - Data Encryption Keys rotate every hour, minimizing exposure windows.
-   - Encapsulated key ciphertexts (`kem_ct`) and ephemeral key identifiers are stored safely in the database.
+   - Encapsulated key ciphertexts (`kem_ct`) and ephemeral key identifiers are stored in the `kem_keys` table and referenced from `logs.kem_key_id`.
 4. **Hardware Passkey Protection (WebAuthn)**:
-   - Users decrypt the master recovery key using biometrics (Touch ID, Face ID, Windows Hello, or YubiKey). Private key decryption occurs strictly in-browser on authorized devices.
+   - Users unwrap the ML-KEM-768 master private key using biometrics (Touch ID, Face ID, Windows Hello, or YubiKey) or the backup Recovery Key. Private key decryption occurs strictly in-browser on authorized devices.

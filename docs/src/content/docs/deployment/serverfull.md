@@ -3,24 +3,24 @@ title: Standalone Server / VPS Guide
 description: Deploy and operate DNS Worker independently on Linux, macOS, or Windows hosts via Node.js/Bun with native UDP 53, DoT 853, HTTP 10080, and HTTPS 10443 listeners.
 ---
 
-**DNS Worker** runs independently of Cloudflare Workers on Linux, Windows, or macOS hosts in Serverfull mode, serving classic UDP `53`, DoT `853`, and DoH / Web Dashboard (`10080` / `10443`).
+**DNS Worker** runs independently of Cloudflare Workers on Linux, Windows, or macOS hosts in Serverfull mode, serving classic UDP/TCP `53`, DoT `853`, and DoH / Web Dashboard (`10080` / `10443`).
 
 ## System Requirements
 - **Runtime (Node.js / Bun)**:
-  - **Node.js**: `>= 22.5.0` (Recommended, LTS with built-in `node:sqlite`)
-  - **Bun**: `>= 1.4.0` (Supported with built-in `node:sqlite` compatibility layer)
+  - **Node.js**: `>= 22.5.0` (Recommended LTS with built-in `node:sqlite`)
+  - **Bun**: `>= 1.4.0` (Supported; auto-selected when `--runtime auto` and `--workers 1`, with built-in `node:sqlite` compatibility layer)
 - **Memory**: Minimum 256MB RAM (512MB+ recommended)
 - **Network Ports**:
-  - UDP 53 (Classic DNS, optional)
-  - TCP 853 (DoT, optional, requires wildcard certificate)
+  - UDP/TCP 53 (Classic DNS, optional)
+  - TCP 853 (DoT RFC 7858, optional, requires wildcard certificate; DDR also advertises DoQ compatibility)
   - TCP 10080 (HTTP Web Dashboard & DoH)
   - TCP 10443 (HTTPS Web Dashboard & DoH, optional, requires certificate)
 
 ---
 
-## Quick Start via CLI (NPM, Recommended)
+## Quick Start via CLI (npm, Recommended)
 
-Running DNS Worker via the NPM for physical servers, VPS instances, and local workstations. It runs directly on the host OS for optimal I/O throughput and minimal memory footprint, and includes a built-in cross-platform daemon service manager.
+Running DNS Worker via npm on physical servers, VPS instances, and local workstations executes directly on the host OS for minimal memory footprint and native network I/O, and includes a cross-platform background service manager.
 
 ### 1. Global Installation & Launch
 
@@ -53,12 +53,17 @@ The DNS Worker CLI includes integrated tools for configuration, health inspectio
 # View active service and database runtime status
 dns-worker status
 
-# View or inspect active configuration file paths
+# Inspect, initialize, edit, or sync active .env configuration
 dns-worker config show
 dns-worker config init
+dns-worker config edit
+dns-worker config sync
 
 # Inspect active ECH cryptographic configuration and outer SNI
 dns-worker ech
+
+# Select runtime engine or multi-worker concurrency
+dns-worker --runtime auto --workers 2
 
 # Restore default .env configuration and wipe database (factory reset)
 dns-worker reset
@@ -93,17 +98,25 @@ For more service management options, see [Background Service Management](/DNS-Wo
 DNS Worker automatically manages standard persistent directories:
 
 - **Linux**:
-  - Configuration: `/etc/dns-worker/` (config file: `/etc/dns-worker/.env`)
-  - Database: `/var/lib/dns-worker/` (SQLite file: `/var/lib/dns-worker/dns_worker.sqlite`)
+  - Configuration: `/etc/dns-worker/.env` (unprivileged user fallback when `/etc/dns-worker` is not writable: `~/.config/dns-worker/.env`)
+  - Database: `/var/lib/dns-worker/dns_worker.sqlite` (unprivileged user fallback when `/var/lib/dns-worker` is not writable: `~/.local/share/dns-worker/dns_worker.sqlite`)
+- **macOS**:
+  - Configuration & Data: `~/Library/Application Support/DNS-Worker/` (`.env` and `dns_worker.sqlite`)
 - **Windows**:
   - Configuration & Data: `%ProgramData%\DNS-Worker\` (e.g. `C:\ProgramData\DNS-Worker\.env`)
 
-Manage configuration effortlessly with the CLI:
+On startup, DNS Worker loads **only the single highest-priority active `.env` file** (`--db` parent `.env` -> CWD `./.env` -> platform default) and automatically appends any new template blocks added in updates without overwriting your existing values. Manage configuration with the CLI:
 ```bash
-# View active configuration paths
+# View active configuration path and Loaded Config Files summary
 dns-worker config show
 
-# Initialize clean standard .env file
+# Open the active Loaded Config File in your default editor ($VISUAL / $EDITOR / nano / vi / notepad)
+dns-worker config edit
+
+# Append missing template blocks manually or preview changes with --dry-run
+dns-worker config sync --dry-run
+
+# Initialize a clean standard .env file
 dns-worker config init
 ```
 
@@ -111,7 +124,7 @@ dns-worker config init
 
 ## Docker Deployment (Beta)
 
-DNS Worker provides an official containerized workflow powered by **Bun LTS** (`oven/bun:1-slim`) for minimal memory footprint and instant startup.
+DNS Worker provides an official containerized workflow powered by **Bun LTS** (`oven/bun:1-slim`) for a compact container image.
 
 ### Quick Run with Docker
 
@@ -122,29 +135,30 @@ docker run -d \
   --name dns-worker \
   --restart unless-stopped \
   -p 53:53/udp \
+  -p 53:53/tcp \
   -p 853:853/tcp \
   -p 80:80/tcp \
   -p 443:443/tcp \
   -v dns_worker_data:/var/lib/dns-worker \
   -v dns_worker_config:/etc/dns-worker \
-  -v /etc/letsencrypt:/etc/ssl/dns-worker:ro \
+  -v /etc/letsencrypt/live/dns.example.com:/etc/ssl/dns-worker:ro \
   hugokoo/dns-worker:latest
 ```
 
 > [!TIP]
-> **HTTPS Auto-Redirection**: Direct use of plain HTTP is not recommended in production. When TLS certificates are mounted to `/etc/ssl/dns-worker` (or configured via `SERVERFULL_TLS_CERT_PATH`), DNS Worker activates HTTPS on port 443, and all plain HTTP requests arriving on port 80 will **automatically redirect to HTTPS (HTTP 301/307)**.
+> **HTTPS Auto-Redirection & Cert Paths**: Direct use of plain HTTP is not recommended in production. When `fullchain.pem` and `privkey.pem` are mounted directly inside `/etc/ssl/dns-worker` (or referenced via `SERVERFULL_TLS_CERT_PATH` and `SERVERFULL_TLS_KEY_PATH` if you mount all of `/etc/letsencrypt` where certs sit under `live/<domain>/`), DNS Worker activates HTTPS on port 443 and redirects port 80 HTTP traffic to HTTPS (`301`/`307`). Note that Certbot `live/<domain>/privkey.pem` is typically a symlink into `/etc/letsencrypt/archive/`; if binding `/etc/letsencrypt`, pass `-v /etc/letsencrypt:/etc/letsencrypt:ro` and set `SERVERFULL_TLS_*_PATH` explicitly.
 
 ### Docker Volume & Port Reference
 
 - **Ports**:
-  - `53:53/udp`: Classic UDP DNS (RFC 1035)
-  - `853:853/tcp`: DNS over TLS (DoT, RFC 7858, DoQ compatible)
-  - `80:80/tcp`: HTTP Web Dashboard (Auto-redirects to HTTPS 443)
-  - `443:443/tcp`: HTTPS Web Dashboard & DoH (Primary / Recommended)
+  - `53:53/udp` & `53:53/tcp`: Classic DNS (RFC 1035)
+  - `853:853/tcp`: DNS over TLS (DoT, RFC 7858; DDR advertises DoQ/DoT compatibility)
+  - `80:80/tcp`: HTTP Web Dashboard (auto-redirects to HTTPS 443 when TLS certs are configured)
+  - `443:443/tcp`: HTTPS Web Dashboard & DoH
 - **Volumes**:
   - `/var/lib/dns-worker`: Holds persistent SQLite database (`dns_worker.sqlite`) and auto-generated JWT secrets.
   - `/etc/dns-worker`: Mount host directory to provide custom `.env` configuration file.
-  - `/etc/ssl/dns-worker`: Mount host TLS certificates (`fullchain.pem` and `privkey.pem`) for automatic discovery and HTTPS activation.
+  - `/etc/ssl/dns-worker`: Mount directory containing `fullchain.pem` and `privkey.pem` directly for automatic discovery and HTTPS/DoT activation.
 
 ---
 
@@ -179,7 +193,7 @@ FAIL_OPEN_UPSTREAM=tls://no-ads-malware-typo.freedns.controld.com
 # Quotas & retention limits
 MAX_PROFILES_PER_USER=10
 MAX_ACCESS_POINTS_PER_PROFILE=100
-MAX_LOG_RETENTION_DAYS=30
+MAX_LOG_RETENTION_DAYS=360
 DNS_CACHE_SIZE=20000
 
 # Demo Mode (uppercase keys required)
@@ -266,6 +280,9 @@ Test and reload Nginx:
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
+> [!NOTE]
+> **Client IP Passthrough**: Ensure your reverse proxy passes `X-Real-IP` and `X-Forwarded-For` headers so DNS Worker records genuine client IPs in query logs, geo lookups, and rate limiters instead of the local proxy loopback `127.0.0.1`.
+
 ---
 
 ## Maintenance & Factory Reset
@@ -281,7 +298,7 @@ dns-worker reset --force
 ```
 
 This operation will:
-1. Revert `/etc/dns-worker/.env` to the default configuration template.
+1. Revert `/etc/dns-worker/.env` (and `./.env` in the current working directory if present) to the default `.env` template.
 2. Clear the SQLite database and re-apply all migrations from scratch.
 
 ---

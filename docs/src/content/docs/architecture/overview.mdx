@@ -25,9 +25,9 @@ flowchart TD
 
     subgraph DualEngine["Dual-Engine Runtime Gateway"]
         subgraph Serverfull["Serverfull Standalone (Node.js / Bun)"]
-            SF_UDP["UDP 53 Socket Server (dgram)"]
-            SF_DOT["DoT 853 TLS Server (Dynamic SNI Routing)"]
-            SF_HTTP["Embedded HTTP/HTTPS (DoH & Admin)"]
+            SF_UDP["UDP / TCP 53 Socket Server"]
+            SF_DOT["DoT 853 TLS Server (SNI Routing)"]
+            SF_HTTP["Embedded HTTP/1.1 & HTTP/2 (DoH & Admin)"]
         end
 
         subgraph Serverless["Cloudflare Workers Edge Network"]
@@ -37,10 +37,10 @@ flowchart TD
     end
 
     subgraph Pipeline["Unified Business Pipeline (Shared Core)"]
-        CACHE["Response Cache (TTL Cache)"]
+        CACHE["Response Cache (PASS TTL Cache)"]
         FILTER["Rule Engine (Exact / Wildcard / Partitioned Bloom)"]
         ECS["ECS Injection & Sanitization (/24 & /48)"]
-        RESOLVER["Multi-Protocol Upstream Orchestrator (DoQ / DoH+ECH / DoT / UDP)"]
+        RESOLVER["Upstream Dispatcher (DoH / DoT / TCP / Stamped)"]
     end
 
     subgraph Storage["Persistence & Security Layer"]
@@ -133,7 +133,8 @@ DNS-Worker/
 │       │   ├── SystemView/            # System-level configuration and admin console
 │       │   └── NotFoundView/          # 404 fallback view
 │       ├── service-worker/            # PWA Service Worker (static assets and controlled caching)
-│       └── web-worker/                # Background Web Workers (sqlite/: hosting SQLite WASM + OPFS)
+│       ├── webmcp/                    # Browser WebMCP tool bridge, policy gates & feature packs
+│       └── web-worker/                # Background Web Workers (sqlite/ OPFS + e2eeCrypto.worker.ts)
 │
 ├── migrations/                        # Versioned SQL database schema migrations
 └── test/                              # Automated test suites (Turnstile, Turso, Serverfull daemon)
@@ -149,46 +150,47 @@ DNS Worker is structured into five vertical architectural layers:
 
 Normalizes heterogeneous network payloads into standard binary DNS messages:
 
-- **UDP 53 Ingress (`src/serverfull/udp.ts`)**: Binds to port `53` via Node.js `dgram` using zero-copy binary buffer slicing to read header flags directly, with sliding-window rate limiting to mitigate amplification attacks.
-- **DoT 853 Ingress (`src/serverfull/dot.ts`)**: Binds to port `853` via Node.js `tls`, handles RFC 7858 two-byte framing, and extracts the TLS SNI (`<profileKey>.dns.example.com`) during handshakes for multi-tenant isolation with native Android Private DNS.
-- **DoH / HTTP Ingress (`src/api/doh.ts`, `src/serverfull/http.ts`)**: Implements RFC 8484 specifications (supporting GET Base64URL and POST binary streams), supports HTTP/2 and HTTP/3, and injects RFC 9460 HTTPS / SVCB records for Encrypted Client Hello (ECH) support.
+- **UDP & TCP 53 Ingress (`src/serverfull/udp.ts`, `src/serverfull/tcp.ts`)**: Binds to port `53` via Node.js `dgram` and `net` with per-IP sliding-window rate limiting to mitigate DNS amplification and socket exhaustion.
+- **DoT 853 Ingress (`src/serverfull/dot.ts`)**: Binds to port `853` via Node.js `tls`, handles RFC 7858 two-byte framing, and extracts TLS SNI (`<profileKey>.dns.example.com`) during handshakes for multi-tenant isolation with native Android Private DNS (requires a wildcard certificate; bare-domain connections without an SNI key are dropped).
+- **DoH / HTTP Ingress (`src/api/doh.ts`, `src/serverfull/http.ts`)**: Implements RFC 8484 (`GET` Base64URL and `POST` binary DNS wire messages), supports HTTP/1.1 & HTTP/2, and emits `Alt-Svc` / `Upgrade` guidance headers per `MIN_HTTP_VERSION`.
 
 ### 2. Filtering & Bloom Engine Layer
 
 Arbitrates whether a domain query is permitted, rewritten, or blocked:
 
 - **Five-Tier Cascade Hybrid Pipeline**:
-  1. **Tier 1: Local Custom Rules**: Evaluates user-defined allowlists, redirects, and blocklists with configurable exact-domain or subdomain matching.
-  2. **Tier 2: External List Exceptions (`@@`)**: Evaluates exceptions in memory via $O(1)$ hash sets with hierarchical parent-walk fallback, ensuring external blocklist false positives are bypassed immediately with zero false positive risk.
-  3. **Tier 3: External List DNS Rewrites (`$dnsrewrite`)**: Evaluates synthetic DNS responses (A, AAAA, CNAME, NXDOMAIN, REFUSED) for targeted domain overrides.
-  4. **Tier 4: Dual-State Prefix-Encoded Bloom Filter**: Evaluates massive external blocklists (millions of domains) in sub-microseconds. Distinguishes exact domain entries from wildcard domain entries with the `||` prefix, eliminating false subdomain blocks.
-  5. **Tier 5: Regex & Complex Pattern Pool**: Evaluates complex wildcards and regular expressions (`/regex/`) using an apex-domain index to prevent linear scanning penalties, bounded by `MAX_REGEX_RULES=1000`.
-- **Rule Sync Pipeline (`src/utils/sync/`)**: Downloads blocklist sources, cleans formatting, performs Punycode conversion, and compiles dual-state Bloom bitsets and AdGuard payload rules into the database. Supports serial staggered full sync with 1-second pacing delays and on-demand single-list synchronization.
+  1. **Tier 1: Local Custom Rules**: Evaluates user-defined `ALLOW`, `REDIRECT`, and `BLOCK` rules with configurable exact-domain or subdomain matching (`src/lib/filtering.ts`).
+  2. **Tier 2: External List Exceptions (`@@`)**: Evaluates exceptions in memory via $O(1)$ hash sets with hierarchical parent-walk fallback so allowlisted external rules bypass blocks safely.
+  3. **Tier 3: External List DNS Rewrites (`$dnsrewrite`)**: Evaluates synthetic DNS rewrite responses (`A`, `AAAA`, `CNAME`, `TXT`, etc.) for targeted domain overrides, or routes blocking rewrites through the active block handler.
+  4. **Tier 4: Dual-State Prefix-Encoded Bloom Filter**: Evaluates compiled external blocklists in microseconds, distinguishing exact domain entries from wildcard domain entries with the `||` prefix to avoid unintended subdomain blocking.
+  5. **Tier 5: Regex & Complex Pattern Pool**: Evaluates complex wildcards and regular expressions (`/regex/`) using an apex-domain index to avoid linear scanning penalties, bounded by `MAX_REGEX_RULES=1000`.
+- **Rule Sync Pipeline (`src/utils/sync/`)**: Downloads blocklist sources, cleans syntax, performs Punycode conversion, deduplicates, and compiles dual-state Bloom bitsets and AdGuard payload rules into the database. Supports global periodic sync with cooperative event-loop yielding (`10ms` slices) and manual single-list or full-profile synchronization.
 
 ### 3. Core Resolver & Upstream Router Layer
 
 Handles recursive query resolution for allowed requests:
 
 - **Pipeline Orchestrator (`src/pipeline/index.ts`)**:
-  - **Response Cache (`src/pipeline/cache.ts`)**: Maintains an in-memory TTL cache, synthesizing synthetic block answers (`0.0.0.0` or custom CNAME) with short TTL to suppress repeated client requests.
-  - **ECS Sanitization (`src/utils/dns/injectEcs.ts`)**: Truncates client IPs to `/24` (IPv4) or `/48` (IPv6) subnets, maintaining CDN edge geographic proximity without leaking individual IP addresses.
-- **Multi-Protocol Upstream Pooling**: Concurrently queries DoQ (`quic://`), DoH+ECH (`https://`), DoT (`tls://`), and standard UDP/TCP upstreams, with parallel racing and automatic circuit-breaking fallbacks.
+  - **Response Cache (`src/pipeline/cache.ts`)**: Maintains an in-memory TTL cache for allowed (`PASS`) responses; `BLOCK` and `REDIRECT` answers bypass `dnsCache` (with `NXDOMAIN`/`NODATA` responses returning a `3600`s default SOA/negative TTL).
+  - **ECS Sanitization (`src/pipeline/resolver/ecs.ts`)**: Truncates client IPs to `/24` (IPv4) or `/48` (IPv6) subnets via `injectEcsIntoQuery` before forwarding.
+  - **ECH & DDR Processing (`src/pipeline/resolver/ech.ts`)**: Rewrites Cloudflare-proxied `HTTPS`/`SVCB` (`TYPE65`/`TYPE64`) ECH parameters and synthesizes RFC 9460 DDR discovery responses.
+- **Upstream Dispatcher (`src/pipeline/resolver/transport.ts`)**: Queries the active primary upstream (`settings.upstream[0]`, falling back to `FAIL_OPEN_UPSTREAM` when unconfigured or on failure). Supports DoH (`https://`, enforcing HTTP/2+), DoT (`tls://`, including mapped `quic://`/`doq://`), DNS Stamps (`sdns://`), and TCP fallback (`tcp://`, plus mapped `udp://`).
 
 ### 4. Data Persistence & Security Layer
 
 Provides uniform storage abstractions and sensitive data protection:
 
 - **Unified Database Driver**: Provides a consistent `D1Database` contract across Cloudflare D1, Turso / libSQL (via Hrana v2 HTTP Pipeline with statement batching and read caching), and native `node:sqlite`.
-- **System Envelope Encryption (`src/utils/envelope.ts`)**: Uses master key `KEK_v1` (with `KEK_v0` fallback) to encrypt sensitive stored values (TOTP secrets, API tokens, profile keys) with AES-256-GCM before writing to storage.
-- **Asynchronous Log Decoupling (`src/pipeline/logBatcher.ts`)**: Logging events are enqueued to memory and processed in the background via Cloudflare Workers `ctx.waitUntil()` or Node.js asynchronous event loops, incurring zero latency overhead on resolution.
+- **System Envelope Encryption (`src/utils/envelope.ts`)**: Uses versioned `KEK_v1` / `KEK_v<N>` keys (with `JWT_SECRET` fallback for legacy unversioned records) to encrypt MFA TOTP secrets and TOTP recovery keys with AES-256-GCM before database writes.
+- **Asynchronous Log Decoupling (`src/pipeline/logBatcher.ts`)**: Logging events are enqueued in memory and flushed in micro-batches (`ctx.waitUntil()` in Workers or async loops in Node.js) off the DNS response critical path.
 
 ### 5. Frontend & Local-First Layer
 
 Pushes telemetry computations and cryptographic decryption to the client device:
 
-- **WASM SQLite + OPFS Storage**: Runs the official WebAssembly SQLite inside a dedicated Web Worker backed by the browser's Origin Private File System (OPFS).
-- **0ms Instant Query Execution**: Full-text searching, client filtering, and geographic telemetry aggregate in `< 1ms` inside the worker without cloud database read quota consumption.
-- **Client-Side Post-Quantum E2EE (`web/src/crypto/pqc.ts`)**: With E2EE enabled, the server holds only ciphertext; the browser authorizes via WebAuthn Passkey (biometrics/hardware key) to unseal the user private key in memory, decrypting logs purely locally.
+- **WASM SQLite + OPFS Storage**: Runs WebAssembly SQLite inside a dedicated Web Worker backed by the browser's Origin Private File System (OPFS).
+- **Local Query Execution**: Full-text search, client filtering, and geographic telemetry aggregate inside the browser worker without recurring cloud database read queries.
+- **Client-Side Post-Quantum E2EE (`web/src/services/e2ee/`, `web/src/web-worker/e2eeCrypto.worker.ts`)**: With E2EE enabled, the server holds only ciphertext; the browser authenticates via WebAuthn Passkey PRF (or Recovery Key) to unwrap the user's ML-KEM-768 private key seed in worker memory and decrypt logs locally.
 
 ---
 
@@ -216,13 +218,13 @@ sequenceDiagram
         Pipeline->>Filter: Submit Domain for Evaluation
         Filter->>Filter: Check Whitelist, Rules, and Partitioned Bloom
         alt Blocked
-            Filter-->>Pipeline: Return Block Decision (0.0.0.0 / CNAME)
+            Filter-->>Pipeline: Return Block Decision (NULL_IP / NXDOMAIN / NODATA / CUSTOM_IP)
         else Allowed
             Filter-->>Pipeline: Return Allow Decision
             Pipeline->>Pipeline: Inject Sanitized Subnet (ECS)
-            Pipeline->>Upstream: Concurrently Query Upstreams
+            Pipeline->>Upstream: Query Configured Primary Upstream
             Upstream-->>Pipeline: Return Authoritative Answer
-            Pipeline->>Pipeline: Update Response Cache
+            Pipeline->>Pipeline: Update PASS Response Cache
         end
         Pipeline-->>Ingress: Deliver Answer Message
         Ingress-->>Client: Return DNS Response
@@ -243,7 +245,7 @@ flowchart TD
     CLEAN --> DEDUP["Global Deduplication & Sorting"]
     DEDUP --> COMPILE["Compile Partitioned Bloom Bitsets (MurmurHash3)"]
     COMPILE --> TX["Open Database Transaction"]
-    TX --> CHUNKS["Persist to profile_bloom_chunks / list_bloom"]
+    TX --> CHUNKS["Persist to profile_blooms / global_list_blooms"]
     CHUNKS --> INVALIDATE["Broadcast Runtime Cache Invalidation"]
     INVALIDATE --> RELOAD["Workers Reload In-Memory Bitsets On Demand"]
 ```
@@ -268,7 +270,7 @@ sequenceDiagram
         DEK->>DEK: Generate 256-bit Random Symmetric DEK
         DEK->>Server: Read User's Public ML-KEM-768 Key
         DEK->>DEK: KEM Encapsulation: encapsulate(PubKey) -> (SharedSecret, kem_ct)
-        DEK->>DB: Register kem_ct in user_log_kem_keys Table
+        DEK->>DB: Register kem_ct in kem_keys Table
     end
     Server->>Server: Encrypt Sensitive Fields via AES-256-GCM (Random IVs)
     Server->>DB: Persist Encrypted Ciphertext Records
@@ -277,12 +279,12 @@ sequenceDiagram
     Admin->>WebUI: Navigate to Logs or Analytics View
     WebUI->>Server: Fetch Encrypted Logs & Hourly kem_ct Envelopes
     Server-->>WebUI: Return Encrypted Batch Payload
-    WebUI->>Passkey: Request WebAuthn Signature Authorization
-    Passkey-->>WebUI: Release ML-KEM-768 Master Private Key
+    WebUI->>Passkey: Request WebAuthn PRF Assertion to Unwrap KEK
+    Passkey-->>WebUI: Unwrap Encrypted ML-KEM-768 Private Key Seed
     WebUI->>WebUI: Local Memory Decapsulation: decapsulate(PrivKey, kem_ct)
     WebUI->>WebUI: Recover Hourly Symmetric DEK
     WebUI->>WebUI: Batch Decrypt AES-256-GCM Records into Local OPFS SQLite
-    WebUI-->>Admin: Render Decrypted Telemetry Instantly
+    WebUI-->>Admin: Render Decrypted Telemetry Locally
 ```
 
 ---
@@ -313,5 +315,5 @@ sequenceDiagram
     Engine-->>Bridge: Notify Sync Complete
     Bridge-->>User: Trigger Reactive UI Update
     User->>OPFS: Execute Complex Analytics Query (ISP, Time, Geo, Action)
-    OPFS-->>User: Local Worker Computes & Returns Result in 0ms
+    OPFS-->>User: Local Worker Computes & Returns Result Without Cloud Queries
 ```

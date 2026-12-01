@@ -145,11 +145,11 @@ TURSO_DATABASE_URL=libsql://dns-worker-db-yourorg.turso.io
 TURSO_AUTH_TOKEN=eyJhbGciOiJFZERTQTEw...your_token
 ```
 
-通过 CLI 启停服务时即可生效：
+通过 CLI 或系统服务启停即可生效：
 ```bash
 sudo systemctl restart dns-worker
-# 或
-dns-worker start
+# 或前台直接运行
+dns-worker
 ```
 
 :::tip[全自动数据迁移与单一事实来源 (SSOT)]
@@ -175,9 +175,9 @@ docker run -d \
 针对追求 100% 数据自主、不依赖任何云端外部 API 的单机部署场景，DNS Worker 提供了基于宿主环境原生运行的本地 SQLite 引擎。
 
 ### 架构特性
-* **零外部依赖**：直接调用 Node.js 原生标准库模块 `node:sqlite`（Node.js >= 22.5 或 Bun >= 1.4 内置支持）；
-* **极速磁盘 I/O**：默认配置 `PRAGMA journal_mode = WAL;` 与 `PRAGMA synchronous = NORMAL;`，具备高并发读写性能与抗断电崩溃保护；
-* **物理私有**：所有 DNS 查询日志与账户凭据完整保存在本地单个 `.sqlite` 文件中，断网环境下依然完美运作。
+* **本地 SQLite 引擎**：直接调用 Node.js 原生标准库模块 `node:sqlite`（Node.js >= 22.5 或 Bun >= 1.4 内置支持）；
+* **WAL 磁盘 I/O**：默认配置 `PRAGMA journal_mode = WAL;` 与 `PRAGMA synchronous = NORMAL;`，具备并发读写能力与崩溃恢复保障；
+* **物理私有**：所有 DNS 查询日志与账户凭据完整保存在本地单个 `.sqlite` 文件中，断网环境下依然正常运作。
 
 ### 默认持久化路径
 * **Linux / systemd**：`/var/lib/dns-worker/dns_worker.sqlite`
@@ -195,18 +195,19 @@ SERVERFULL_DB_PATH=/var/lib/dns-worker/dns_worker.sqlite
 ```
 
 #### 2. Docker 容器持久化挂载
-使用 Docker 运行独立节点时，务必将数据库持久化目录挂载至宿主机：
+使用 Docker 运行独立节点时，务必将数据库持久化目录挂载至宿主机（容器镜像默认通过 `SERVERFULL_HTTP_PORT=80` 与 `SERVERFULL_HTTPS_PORT=443` 监听 80 / 443，如需改用 10080 / 10443 可通过 `-e` 覆盖）：
 ```bash
 docker run -d \
   --name dns-worker \
   --restart unless-stopped \
   -p 53:53/udp \
+  -p 53:53/tcp \
   -p 853:853/tcp \
-  -p 10080:10080/tcp \
-  -p 10443:10443/tcp \
+  -p 80:80/tcp \
+  -p 443:443/tcp \
   -v /var/lib/dns-worker:/var/lib/dns-worker \
   -v /etc/dns-worker:/etc/dns-worker \
-  ghcr.io/oppidi/dns-worker:latest
+  hugokoo/dns-worker:latest
 ```
 
 #### 3. 数据备份与灾难恢复

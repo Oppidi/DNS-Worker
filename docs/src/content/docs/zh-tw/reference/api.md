@@ -11,19 +11,19 @@ DNS Worker 在與控制台 / Worker 相同的域名下同時提供 **根路徑 `
 
 | 路徑 / 傳輸方式 | 方法 / 協議 | 引數與格式要求 | 說明 |
 | --- | --- | --- | --- |
-| `/:key` | `GET`、`POST`、`OPTIONS`（HTTPS / HTTP/1.1+，推薦 HTTP/2+） | `key` 匹配 `^[a-zA-Z0-9]{5,12}$`；`GET ?dns=<base64url>` 或攜帶 `Accept: application/dns-message`；`POST` 請求體為原始 DNS 二進位制報文（`application/dns-message`，Serverfull 模式上限 64 KB） | **DoH 接入端點（RFC 8484）**。優先匹配使用者級 `access_points.token`（用於裝置歸因與動態 Profile 繫結路由），其次匹配 `profiles.profile_key` 或 `profiles.id`。若匹配的接入點處於未繫結狀態（`profile_id IS NULL`），將直接回退至 `FAIL_OPEN_UPSTREAM` 解析（不匹配 `profile_key`，也不返回 `404` 且不記日誌）；系統刻意不開放無金鑰的 `/dns-query` 路徑。響應返回 `application/dns-message`、`Cache-Control: max-age=<ttl>` 與全放行 CORS 頭（`*`）。 |
+| `/:key` | `GET`、`POST`、`OPTIONS`（HTTPS / HTTP/1.1+，推薦 HTTP/2+） | `key` 匹配 `^[a-zA-Z0-9]{5,12}$`；`GET ?dns=<base64url>` 或攜帶 `Accept: application/dns-message`；`POST` 請求體為原始 DNS 二進位制報文（`application/dns-message`，Serverfull 模式上限 `65,535` 位元組） | **DoH 接入端點（RFC 8484）**。優先匹配使用者級 `access_points.token`（用於裝置歸因與動態 Profile 繫結路由），其次匹配 `profiles.profile_key` 或 `profiles.id`。若匹配的接入點處於未繫結狀態（`profile_id IS NULL`），將直接回退至 `FAIL_OPEN_UPSTREAM` 解析（不匹配 `profile_key`，也不返回 `404` 且不記日誌）；系統刻意不開放無金鑰的 `/dns-query` 路徑。響應返回 `application/dns-message`、`Cache-Control: max-age=<ttl>` 與全放行 CORS 頭（`*`）。 |
 | `/setup.sh` | `GET` | 查詢引數 `key` 需匹配 `^[a-zA-Z0-9]{5,12}$`，且 `Host` 須為合法 HTTP/HTTPS 來源 | 動態生成 `text/plain` 格式的 Linux 一鍵安裝指令碼（安裝 `cloudflared` 並註冊 `systemd` 服務 `cloudflared-dns.service`，將 `--upstream <origin>/<key>` 對映到本地 `53` 埠）。 |
 | `/world-110m.json` | `GET` | 無 | GeoIP 世界地圖 TopoJSON 代理介面，自動補全 3 位國家數字 ID 並啟用邊緣快取（`max-age=2592000`，30 天），響應帶 `Access-Control-Allow-Origin: *`。 |
 
 ### DoH 協議約束與響應說明（`/:key`）
 
 - **Access Key 校驗與 Durable Objects 容災**：合法的 Access Key（含 `access_points.token`、`profiles.profile_key` 與 `profiles.id`）會同步寫入基於 SQLite 的 Durable Objects（`ACCESS_KEY_DO`，分為 16 個確定性分片）。已繫結的接入點按其當前 `profile_id` 路由，未繫結接入點（`profile_id = null`）直接回退至 `FAIL_OPEN_UPSTREAM`（零日誌）；當 D1 或 Turso 下線或達到讀取配額進入 `FAIL_OPEN` 狀態時，合法 Access Key 仍可通過 DO 容災繼續完成解析，而未註冊或已吊銷的無效 Key 將被拒絕（`404 Invalid Profile Key`）。
-- **HTTP 最低版本策略與協議升級引導（`MIN_HTTP_VERSION`）**：入站 DoH 版本下限由環境變數 `MIN_HTTP_VERSION` 控制，預設為 `1.1`（允許 `HTTP/1.1`、`HTTP/2`、`HTTP/3`，相容僅支援 HTTP/1.1 的路由器與嵌入式客戶端）。對允許通行的 `HTTP/1.x` 請求，響應會附帶 `Alt-Svc`（通告 `h3` 與 `h2`）及 RFC 9110 §7.8 `Upgrade` / `Connection: Upgrade` 引導頭部，鼓勵客戶端自動升級；若請求版本低於當前配置的 `MIN_HTTP_VERSION`（例如將下限嚴格設為 `2` 或 `3`，或預設拒收 `HTTP/1.0`），服務端將返回 `505 HTTP Version Not Supported` 並提示建議協議。
+- **HTTP 最低版本策略與協議升級引導（`MIN_HTTP_VERSION`）**：入站 DoH 版本下限由環境變數 `MIN_HTTP_VERSION` 控制，預設為 `1.1`（允許 `HTTP/1.1`、`HTTP/2`、`HTTP/3`，相容僅支援 HTTP/1.1 的路由器與嵌入式客戶端）。對允許通行的 `HTTP/1.x` 請求，響應會附帶 `Alt-Svc`（通告 `h3` 與 `h2`）及 RFC 9110 §7.8 `Upgrade` 引導頭部，鼓勵客戶端自動升級；若請求版本低於當前配置的 `MIN_HTTP_VERSION`（例如將下限嚴格設為 `2` 或 `3`，或預設拒收 `HTTP/1.0`），服務端將返回 `505 HTTP Version Not Supported` 並提示建議協議。
 - **CORS 預檢（`OPTIONS`）**：返回 `204 No Content`，攜帶 `Access-Control-Allow-Origin: *`、`Access-Control-Allow-Methods: GET, POST, OPTIONS`、`Access-Control-Allow-Headers: Content-Type, Accept` 與 `Access-Control-Max-Age: 86400`。
 - **異常與故障開放（Fail-Open）**：
   - `400 Invalid DNS Query`：非標準或損壞的 DNS 線纜格式請求報文（要求 `QR=0`、`OPCODE=0`、`QDCOUNT=1`、`QNAME <= 253` 字元）。
   - `404 Invalid Profile Key`：未匹配到有效的接入點令牌或配置檔案金鑰。
-  - `413 Payload Too Large`：Serverfull HTTP 處理器拒絕超過 64 KB 的 DoH `POST` 請求體。
+  - `413 Payload Too Large`：Serverfull HTTP 處理器拒絕超過 `65,535` 位元組（`MAX_DOH_BODY_BYTES`）的 DoH `POST` 請求體（普通 JSON/API 請求體上限為 `2 MB`）。
   - `502 Upstream Resolution Failed` / `500 Internal Server Error`：流水線或資料庫異常時會先嚐試通過 `FAIL_OPEN_UPSTREAM` 完成應急解析後再決定是否返回錯誤。
 
 ```bash
@@ -41,8 +41,8 @@ curl -fsSL "https://dns.example.com/setup.sh?key=<accessKey>"
 
 在獨立部署的 Serverfull 模式下，除 HTTP / DoH 服務外還會監聽以下原生 DNS 網路埠：
 
-- **DNS-over-TLS（DoT，RFC 7858）**：使用 ALPN `dot` 協議並要求配置泛域名證書（`*.domain`）。支援從 TLS SNI 中提取 `5–12` 位字母數字金鑰（例如 `<accessKey>.dns.example.com`）以繫結對應配置檔案或接入點；直接連線基礎域名時回退至 `resolveDefaultProfile`（`SERVERFULL_DEFAULT_PROFILE_KEY` / `DEFAULT_PROFILE_KEY` / `FAIL_OPEN_UPSTREAM`）。
-- **傳統 UDP DNS（RFC 1035 / RFC 6891）**：原生 UDP 監聽器，內建單 IP 令牌桶限流（突發容量 `120` 包、速率 `60/s`），統一通過 `resolveDefaultProfile` 解析請求。
+- **DNS-over-TLS（DoT，RFC 7858）**：使用 ALPN `dot` 協議並要求配置泛域名證書（`*.domain`）。支援從 TLS SNI 中提取 `5–12` 位字母數字金鑰（例如 `<accessKey>.dns.example.com`）以繫結對應配置檔案或接入點；未攜帶 SNI 金鑰的裸基礎域名或無效金鑰連線會直接斷開，不會回退至預設配置檔案。
+- **傳統 UDP 與 TCP DNS（RFC 1035 / RFC 6891 / RFC 7766）**：在 `--dns-port`（預設 `53`）同時監聽 UDP（`udp.ts`）與帶長度字首的 TCP（`tcp.ts`）請求，內建單 IP 令牌桶限流（突發容量 `120` 包、速率 `60/s`），統一通過 `resolveDefaultProfile` 解析請求。
 
 ---
 
@@ -51,11 +51,12 @@ curl -fsSL "https://dns.example.com/setup.sh?key=<accessKey>"
 ### Bearer Token 與 Refresh Cookie
 
 - **公開介面**無需攜帶 `Authorization` 請求頭：
-  - `GET /api/auth/config`、`GET /api/auth/check-username`
+  - `GET /api/auth/config`、`GET /api/auth/check-username`、`POST /api/auth/check-invite-code`
   - `POST /api/auth/signup`、`POST /api/auth/prelogin`、`POST /api/auth/login`
   - `POST /api/auth/refresh`、`POST /api/auth/logout`
   - `GET|POST /api/auth/unlock-session`（在鎖屏處理器內部直接校驗 `Authorization: Bearer <accessToken>`）
   - `POST /api/auth/forgot-password/init`、`POST /api/auth/forgot-password/verify`、`POST /api/auth/forgot-password/reset`
+  - `POST /api/auth/find-username/options`、`POST /api/auth/find-username/verify`
   - `GET /api/clientinfo`、`GET /api/substitute`、`GET /api/resolve`、`GET /api/geoip`、`GET /api/icon/:domain`、`GET /api/presets/*`
 - **受保護介面**必須在請求頭中攜帶 `Authorization: Bearer <accessToken>`。令牌缺失或無效時返回 `401 Unauthorized`。
 - **重新整理流程**：`POST /api/auth/login` 與 `POST /api/auth/signup` 會下發 `HttpOnly` 的 `refresh_token` Cookie，客戶端隨後可呼叫 `POST /api/auth/refresh` 換取新的 Access Token。
@@ -118,18 +119,21 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 | 方法 | 路徑 | 許可權 | 說明 |
 | --- | --- | --- | --- |
 | `GET` | `/api/auth/config` | Public | 返回公開認證配置（是否開放註冊、Turnstile Site Key、執行模式標識等）。 |
-| `GET` | `/api/auth/check-username?username=...` | Public | 註冊前檢查使用者名稱是否可用及密碼策略元資訊。 |
+| `GET` | `/api/auth/check-username?username=...` | Public | 檢查使用者名稱是否已註冊，僅返回 `{ exists: boolean }`。 |
+| `POST` | `/api/auth/check-invite-code` | Public | 註冊前預校驗邀請碼有效性（`{ inviteCode }` -> `{ valid: true }`，按 IP 限流）。 |
 | `POST` | `/api/auth/signup` | Public | 註冊新賬戶並簽發 Access / Refresh Token。 |
 | `POST` | `/api/auth/prelogin` | Public | 查詢目標使用者的登入方式（Passkey、MFA、無密碼登入狀態等）。 |
 | `POST` | `/api/auth/login` | Public | 使用密碼、Passkey 斷言或 TOTP / MFA 完成登入並寫入會話 Cookie。 |
 | `POST` | `/api/auth/refresh` | Cookie + CSRF | 輪換 `refresh_token` Cookie 並返回新的短期 Access Token。 |
 | `POST` | `/api/auth/logout` | Cookie + CSRF | 登出當前會話並清理認證 Cookie。 |
-| `GET` | `/api/auth/unlock-session` | Bearer | 獲取當前會話鎖定狀態及可用解鎖方式（PIN / Passkey / 密碼）。 |
-| `POST` | `/api/auth/unlock-session` | Bearer | 使用 PIN、Passkey 或密碼解鎖已暫停的會話。 |
+| `GET` | `/api/auth/unlock-session` | Bearer | 下發 5 分鐘有效期的 PIN 解鎖挑戰（`{ nonce, legacy, userId, username }`）。 |
+| `POST` | `/api/auth/unlock-session` | Bearer | 提交客戶端 PIN 雜湊與 `nonce` 解鎖已暫停會話（`{ pinHash, nonce }`）。 |
 | `POST` | `/api/auth/lock-session` | Bearer + CSRF | 將當前會話標記為鎖定（Paused）狀態。 |
 | `POST` | `/api/auth/forgot-password/init` | Public | 初始化找回密碼流程。 |
 | `POST` | `/api/auth/forgot-password/verify` | Public | 校驗找回密碼恢復金鑰或挑戰資訊。 |
 | `POST` | `/api/auth/forgot-password/reset` | Public | 完成密碼重置並更新相關憑據狀態。 |
+| `POST` | `/api/auth/find-username/options` | Public | 檢查 Turnstile/速率限制並下發用於找回使用者名稱的 WebAuthn Passkey 挑戰選項。 |
+| `POST` | `/api/auth/find-username/verify` | Public | 驗證 Passkey 斷言並返回該憑據關聯的匹配使用者名稱列表。 |
 
 ---
 
@@ -137,7 +141,7 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 
 | 方法 | 路徑 | 許可權 | 說明 |
 | --- | --- | --- | --- |
-| `GET` | `/api/clientinfo` | Public | 返回探測到的客戶端 IP、網路資訊與演示模式標記（`isDemoMode`、`demoDomain`）；當 `DEMO_MODE=true` 時統一返回來自 `demoConfig` 的脫敏資料。 |
+| `GET` | `/api/clientinfo` | Public | 返回探測到的客戶端 IP 與 GeoIP / ASN 網路資訊；僅在 `DEMO_MODE=true` 時返回來自 `demoConfig` 的脫敏資料及 `isDemoMode`、`demoDomain` 欄位。 |
 | `GET` | `/api/substitute` | Public | 返回輔助域名 IPv4/IPv6 探測結果（`DEMO_MODE=true` 時返回 `demoConfig` 標準演示 IP）。 |
 | `GET` | `/api/presets/upstreams` | Public | 獲取內建上游 DoH/DoT 解析器預設列表。 |
 | `GET` | `/api/presets/filters` | Public | 獲取預設過濾規則列表 URL 與分類。 |
@@ -172,7 +176,7 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 | `POST` | `/api/account/migrate-password` | Bearer + CSRF | 遷移或升級密碼雜湊版本。 |
 | `POST` | `/api/account/pin` | Bearer + CSRF | 設定或更新會話快速鎖屏 PIN 碼。 |
 | `DELETE` | `/api/account/pin` | Bearer + CSRF | 移除會話鎖屏 PIN 碼。 |
-| `POST` | `/api/account/recovery-keys/rotate` | Bearer + CSRF | 輪換並生成新的一次性恢復金鑰，舊金鑰隨即失效。 |
+| `POST` | `/api/account/recovery-keys/rotate` | Bearer + CSRF | 通過 Passkey 或原恢復金鑰二次認證後，輪換生成單個新恢復金鑰（返回 `{ success: true, recovery_key }`）。 |
 | `GET` | `/api/account/totp/setup` | Bearer | 生成 TOTP 金鑰及 `otpauth://` 配置 URI。 |
 | `POST` | `/api/account/totp/confirm` | Bearer + CSRF | 校驗動態驗證碼並正式啟用 TOTP。 |
 | `POST` | `/api/account/totp/test` | Bearer + CSRF | 測試當前輸入的 TOTP 驗證碼是否有效。 |
@@ -196,13 +200,13 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 | `PATCH` | `/api/account/user-lists/:id` | Bearer + CSRF | 更新使用者級過濾列表狀態（如啟用 / 停用）。 |
 | `DELETE` | `/api/account/user-lists/:id` | Bearer + CSRF | 刪除使用者級過濾列表。 |
 | `GET` | `/api/account/e2ee/status` | Bearer | 查詢賬戶級 E2EE 狀態與金鑰封裝情況。 |
-| `GET` | `/api/account/e2ee/wrapped-key` | Bearer | 獲取使用密碼 / Passkey PRF 封裝的資料加密金鑰（DEK）。 |
-| `GET` | `/api/account/e2ee/recovery-wrapped-key` | Bearer | 獲取使用恢復金鑰封裝的 DEK。 |
+| `GET` | `/api/account/e2ee/wrapped-key` | Bearer | 獲取通過 Passkey PRF 封裝的 ML-KEM-768 私鑰（`?passkey_id=...`，未指定或未命中時回退至同用戶其他金鑰）。 |
+| `GET` | `/api/account/e2ee/recovery-wrapped-key` | Bearer | 獲取由恢復金鑰封裝的私鑰副本。 |
 | `POST` | `/api/account/e2ee/init` | Bearer + CSRF | 初始化賬戶 E2EE 封裝金鑰。 |
-| `POST` | `/api/account/e2ee/wrap` | Bearer + CSRF | 追加儲存 DEK 的新封裝副本（例如繫結新 Passkey PRF 時）。 |
-| `POST` | `/api/account/e2ee/wrap-recovery` | Bearer + CSRF | 儲存由恢復金鑰封裝的 DEK 副本。 |
+| `POST` | `/api/account/e2ee/wrap` | Bearer + CSRF | 追加儲存 Passkey PRF 封裝的新私鑰副本。 |
+| `POST` | `/api/account/e2ee/wrap-recovery` | Bearer + CSRF | 儲存由恢復金鑰封裝的私鑰副本。 |
 | `POST` | `/api/account/e2ee/enable` | Bearer + CSRF | 在賬戶上啟用 E2EE 加密模式。 |
-| `DELETE` | `/api/account/e2ee` | Bearer + CSRF | 停用賬戶 E2EE（傳入 `?purge=true` 可一併清理密文資料）。 |
+| `DELETE` | `/api/account/e2ee` | Bearer + CSRF | 停用賬戶 E2EE（傳入 `?purge=true` 可徹底清理金鑰記錄；`/api/account/e2ee/keys` 為等價別名）。 |
 
 ---
 
@@ -228,8 +232,8 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 | 方法 | 路徑 | 許可權 | 說明 |
 | --- | --- | --- | --- |
 | `GET` | `/api/access_points` | Bearer | 列出當前使用者擁有的所有接入點及其當前繫結的 `profile_id`（未繫結為 `null`）。 |
-| `POST` | `/api/access_points` | Bearer + CSRF | 建立新的使用者級接入點（`{ "name": "...", "profile_id"?: string \| null }`），可選初始繫結 Profile。 |
-| `PATCH` | `/api/access_points/:apId` | Bearer + CSRF | 重新命名接入點或動態切換/解綁 `profile_id`（`string \| null`），並立即清理 L1/L2、Cluster 與 DO 快取。 |
+| `POST` | `/api/access_points` | Bearer + CSRF | 建立新的使用者級接入點（`{ "name": "...", "profile_id"?: string \| null, "device_type"?: string }`），可選初始繫結 Profile。 |
+| `PATCH` | `/api/access_points/:apId` | Bearer + CSRF | 重新命名接入點、修改 `device_type` 或動態切換/解綁 `profile_id`（`string \| null`），並立即清理 L1/L2、Cluster 與 DO 快取。 |
 | `POST` | `/api/access_points/:apId/rotate_token` | Bearer + CSRF | 輪換接入點 DoH Token 並吊銷舊令牌快取。 |
 | `DELETE` | `/api/access_points/:apId` | Bearer + CSRF | 永久刪除使用者擁有的接入點並清理對應快取。 |
 
@@ -242,6 +246,7 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 | `GET` | `/api/profiles/:id/rules` | Bearer | 列出配置檔案的放行、攔截與重寫規則。 |
 | `POST` | `/api/profiles/:id/rules` | Bearer + CSRF | 新增單條規則或批次匯入多條規則。 |
 | `PUT` | `/api/profiles/:id/rules` | Bearer + CSRF | 覆蓋或更新配置檔案下的自定義規則。 |
+| `PATCH` | `/api/profiles/:id/rules` | Bearer + CSRF | 單獨（`{ id, enabled }`）或批次啟停（`{ ids, enabled }`，單次最多 2,000 條）自定義規則。 |
 | `DELETE` | `/api/profiles/:id/rules` | Bearer + CSRF | 刪除一條或多條自定義規則。 |
 
 ### 過濾列表
@@ -284,7 +289,7 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 | `GET` | `/api/profiles/:id/e2ee/wrapped-key` | Bearer | 獲取該配置檔案已封裝的加密金鑰。 |
 | `POST` | `/api/profiles/:id/e2ee/init` | Bearer + CSRF | 初始化配置檔案級 E2EE 金鑰。 |
 | `POST` | `/api/profiles/:id/e2ee/wrap` | Bearer + CSRF | 更新或追加配置檔案金鑰封裝副本。 |
-| `DELETE` | `/api/profiles/:id/e2ee` | Bearer + CSRF | 停用配置檔案級 E2EE。 |
+| `DELETE` | `/api/profiles/:id/e2ee` | Bearer + CSRF | 停用配置檔案級 E2EE（`/api/profiles/:id/e2ee/keys` 為等價別名）。 |
 
 ---
 
@@ -297,10 +302,21 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 | `GET` | `/api/admin/users` | Admin | 列出所有已註冊使用者及其配額使用情況。 |
 | `POST` | `/api/admin/users` | Admin + CSRF | 以管理員身份建立新使用者賬戶。 |
 | `DELETE` | `/api/admin/users/:id` | Admin + CSRF | 刪除指定使用者賬戶及其名下資源。 |
+| `GET` | `/api/admin/invite-codes` | Admin | 列出註冊邀請碼、已用次數與過期時間。 |
+| `POST` | `/api/admin/invite-codes` | Admin + CSRF | 建立支援設定 `max_uses` 與可選 `expires_at` 的註冊邀請碼。 |
+| `DELETE` | `/api/admin/invite-codes/:id` | Admin + CSRF | 吊銷並刪除指定註冊邀請碼。 |
 | `GET` | `/api/admin/settings` | Admin | 獲取全域性系統設定（Turnstile、註冊開關、配額限制等）。 |
 | `PATCH` | `/api/admin/settings` | Admin + CSRF | 更新全域性系統設定。 |
-| `GET` | `/api/admin/database` | Admin | 檢查資料庫驅動型別、遷移狀態、Schema 就緒情況及執行模式（`serverfull` 或 Worker）。 |
+| `GET` | `/api/admin/database` | Admin | 返回 `databaseService`、`isTurso`、`configured`、遷移狀態統計與 Serverfull `snapshotOverview`。 |
 | `POST` | `/api/admin/database/migrate` | Admin + CSRF | 執行待處理的資料庫 Schema 遷移。 |
+| `GET` | `/api/admin/database/snapshots` | Admin | 查詢 Serverfull File SQLite 磁碟空間統計、快照列表、保留策略及當前捕獲進度。 |
+| `POST` | `/api/admin/database/snapshots` | Admin + CSRF | 非同步觸發一次 `VACUUM INTO` + Zstd 壓縮快照捕獲（`202 Accepted`）。 |
+| `POST` | `/api/admin/database/snapshots/abort` | Admin + CSRF | 中止正在進行中的快照捕獲任務。 |
+| `POST` | `/api/admin/database/snapshots/:filename/ticket` | Admin + CSRF | 簽發有效期 4 小時的簽名下載票據 URL（`snapshot_download` JWT）。 |
+| `GET` | `/api/admin/database/snapshots/:filename/download?ticket=...` | 簽名票據 | 流式下載 `.zst` 快照檔案，支援 HTTP `Range` 分片傳輸（`206` / `416`）。 |
+| `DELETE` | `/api/admin/database/snapshots[/:filename]` | Admin + CSRF | 按路徑檔名或請求體 `filenames` 陣列刪除資料庫快照。 |
+| `GET` | `/api/admin/runtime` | Admin | 獲取 Serverfull 執行時資訊、當前版本、釋出通道（`latest` / `alpha` / `canary`）與更新可用狀態。 |
+| `POST` | `/api/admin/runtime/restart` | Admin + CSRF | 排程 Serverfull 守護程序優雅重啟（`202 Accepted`；演示模式停用）。 |
 | `GET` | `/api/admin/distribute-filter` | Admin | 列出當前生效的系統級下發過濾列表。 |
 | `POST` | `/api/admin/distribute-filter` | Admin + CSRF | 下發系統級過濾列表至全域性配置（標記為 `System`）。 |
 | `DELETE` | `/api/admin/distribute-filter` | Admin + CSRF | 撤銷已下發的系統級過濾列表。 |

@@ -40,7 +40,7 @@ Cloudflare D1 is Cloudflare's native serverless SQL database built on SQLite, co
 
 ### Best For
 * Standalone serverless DoH deployments running entirely on Cloudflare infrastructure;
-* Zero-maintenance high availability out-of-the-box;
+* Managed database operations without provisioning or patching host servers;
 * Environments relying solely on Cloudflare Workers and standard free tier quotas.
 
 ### Setup & Configuration
@@ -148,8 +148,8 @@ TURSO_AUTH_TOKEN=eyJhbGciOiJFZERTQTEw...your_token
 Restart your service or binary:
 ```bash
 sudo systemctl restart dns-worker
-# or
-dns-worker start
+# or run in the foreground
+dns-worker
 ```
 
 :::tip[Automatic Schema Migrations & Single Source of Truth (SSOT)]
@@ -195,18 +195,19 @@ SERVERFULL_DB_PATH=/var/lib/dns-worker/dns_worker.sqlite
 ```
 
 #### 2. Docker Container Persistent Volume
-When running in Docker, mount the database directory to maintain state across container restarts:
+When running in Docker, mount the database directory to maintain state across container restarts (the container image defaults to `80` / `443` via `SERVERFULL_HTTP_PORT` / `SERVERFULL_HTTPS_PORT`, or set them to `10080` / `10443`):
 ```bash
 docker run -d \
   --name dns-worker \
   --restart unless-stopped \
   -p 53:53/udp \
+  -p 53:53/tcp \
   -p 853:853/tcp \
-  -p 10080:10080/tcp \
-  -p 10443:10443/tcp \
+  -p 80:80/tcp \
+  -p 443:443/tcp \
   -v /var/lib/dns-worker:/var/lib/dns-worker \
   -v /etc/dns-worker:/etc/dns-worker \
-  ghcr.io/oppidi/dns-worker:latest
+  hugokoo/dns-worker:latest
 ```
 
 #### 3. Backup and Disaster Recovery

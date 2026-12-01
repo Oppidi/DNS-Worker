@@ -45,7 +45,7 @@ To balance engineering rigor with development agility, every guideline in this d
 ### 1.2 Minimally Invasive Modifications <Badge text="Recommended" variant="tip" />
 
 * **Rationale**: In human-AI collaborative workflows, restricting the blast radius of changes preserves existing tested code, minimizes regression risk, and keeps `git blame` histories clean.
-* **Good Practice**: When adding features like admin list revocation, extend [`src/models/list.ts`](file:///d:/Coding/OriginalProject/DNS-Worker/src/models/list.ts) with `revokeSystemList` and wire the API endpoint, keeping existing query methods and schemas intact.
+* **Good Practice**: When adding features like admin list revocation, extend `src/models/list/system.ts` with `revokeSystemList` and wire the API endpoint, keeping existing query methods and schemas intact.
 * **Anti-Pattern**: Reformatting or renaming unrelated functions across hundreds of lines while fixing an isolated bug.
 
 ### 1.3 Modularity & Single Responsibility <Badge text="Recommended" variant="tip" />
@@ -71,7 +71,7 @@ To balance engineering rigor with development agility, every guideline in this d
 ### 1.5 Single Source of Truth <Badge text="Strict" variant="danger" />
 
 * **Rationale**: Every piece of business state, configuration constant, type definition, error code, or validation rule in the system must have a single authoritative definition (Single Source of Truth). Duplicating constants, enums, or validation logic across multiple modules, frontend/backend boundaries, or configuration files is strictly prohibited, as partial updates lead to state divergence, inconsistent validation, or silent data corruption.
-* **Good**: Define shared enums, error codes, schema validation rules, or system constants in a single shared module (e.g., `src/shared/` or core type definition files) and import them consistently across backend, frontend, and tests.
+* **Good**: Define shared enums, error codes, schema validation rules, or system constants in a single shared module (e.g., `src/constants/` or `src/types.ts`) and import them consistently across backend, frontend, and tests.
 * **Bad**: Hardcoding the same password length limits, retention day options, or permission role lists separately in both backend API handlers and frontend form components, then updating only one of them later.
 
 ---
@@ -117,7 +117,14 @@ To balance engineering rigor with development agility, every guideline in this d
 * **Good Practice**:
   * Variables & Functions: `camelCase` (e.g., `listFetcher`, `parseHttpDateToUnix`).
   * Classes, Types, Components: `PascalCase` (e.g., `ListModel`, `ListsTable`, `SingleListSyncResult`).
-  * Constants & Enums: `UPPER_SNAKE_CASE` (e.g., `DEFAULT_MAX_SYNC_DOMAINS`, `APP_VERSION`).
+  * Constants & Enums: `UPPER_SNAKE_CASE` (e.g., `DEFAULT_ACCESS_TOKEN_EXPIRATION_MINUTES`, `APP_VERSION`).
+* **Anti-Pattern**:
+  ```typescript
+  const default_max_sync_domains = 100000;
+  class list_model {
+    async Get_List_By_Id(ID: number) { ... }
+  }
+  ```
 
 ### 2.4 Defensive Programming for External Inputs <Badge text="Recommended" variant="tip" />
 
@@ -193,6 +200,7 @@ flowchart LR
     headers["If-Modified-Since"] = new Date(list.last_modified * 1000).toUTCString();
   }
   ```
+* **Anti-Pattern**: Storing raw `res.headers.get("Last-Modified")` strings in SQLite and repeatedly parsing `new Date(row.last_modified).getTime()` across downstream code.
 
 ### 3.3 Deferred Formatting in UI Presentation Layer <Badge text="Recommended" variant="tip" />
 
@@ -202,6 +210,7 @@ flowchart LR
   // Presentation layer formats with user-selected timezone
   <span>{formatDateTime(list.last_synced_at * 1000, user.timezone)}</span>
   ```
+* **Anti-Pattern**: Returning pre-formatted locale strings from backend APIs (e.g., `"2026-11-08 11:45:00"`), breaking UI timezone conversion and localization.
 
 ---
 
@@ -251,25 +260,36 @@ Because schemas must run across Cloudflare D1, Turso libSQL, and standalone SQLi
     return new Response("Invalid or forbidden destination URL", { status: 400 });
   }
   ```
+* **Anti-Pattern**:
+  ```typescript
+  // Anti-pattern: Fetching arbitrary http/https URLs without DNS/private-IP verification
+  if (targetUrl.startsWith("http")) {
+    await fetch(targetUrl);
+  }
+  ```
 
-### 5.2 Prefer HTTP/3 for DoH, with HTTP/2 as the Recommended Minimum <Badge text="Strict" variant="danger" />
+### 5.2 Prefer HTTP/3 & HTTP/2 for DoH Without Silent Downgrades <Badge text="Strict" variant="danger" />
 
 * **Rationale**:
-  * **HTTP/3 is the Preferred Protocol**: Built upon UDP/QUIC, HTTP/3 (DoH3 / RFC 9114) delivers 0-RTT handshakes, completely eliminates transport-layer head-of-line blocking, and provides native resilience against packet loss on mobile networks. The system and standalone daemons should prioritize and advertise HTTP/3.
-  * **HTTP/2 is the Recommended Minimum (RFC 8484 §5.2)**: RFC 8484 §5.2 states that "HTTP/2 [RFC7540] is the minimum RECOMMENDED version of HTTP for use with DoH", and that earlier versions "are capable of conveying the semantic requirements of DoH but may result in very poor performance". HTTP/1.1 is therefore permitted, and some DoH clients (routers and embedded resolvers) only speak HTTP/1.1.
-  * **No Silent Downgrades & Transparent Diagnostics**: Incoming DoH requests meeting `MIN_HTTP_VERSION` (default: `1.1`) are served with `Alt-Svc` (`h3`, `h2`) and HTTP/1.x `Upgrade` guidance headers so HTTP/1.1-only clients keep working while supporting clients upgrade automatically; versions below `MIN_HTTP_VERSION` return `HTTP 505` with upgrade hints. If an upstream DoH query fails, the actual upstream error must be surfaced transparently without silent downgrades to unencrypted protocols.
+  * **HTTP/3 Signaling via `Alt-Svc`**: Built on UDP/QUIC, HTTP/3 (DoH3 / RFC 9114) avoids transport head-of-line blocking and handles packet loss well on mobile networks. Cloudflare Edge handles HTTP/3 natively, and standalone Serverfull listeners advertise `Alt-Svc` (`h3`, `h2`) guidance headers.
+  * **HTTP/2 as the Recommended Minimum (RFC 8484 §5.2)**: RFC 8484 §5.2 designates HTTP/2 as the minimum recommended version for DoH while still permitting earlier versions where compatibility requires. Outbound/upstream DoH requests (`src/pipeline/resolver/transport.ts`) strictly enforce HTTP/2+.
+  * **Configurable Inbound Policy & Transparent Diagnostics**: Inbound DoH checks `MIN_HTTP_VERSION` (default: `1.1`; supports `1.0`, `1.1`, `2`, `3`). Valid HTTP/1.x responses attach `Alt-Svc` and `Upgrade` guidance headers, while requests below `MIN_HTTP_VERSION` return `HTTP 505` with upgrade hints. Upstream DoH failures are reported transparently without silent fallback to plaintext UDP.
 * **Good Practice**:
   ```typescript
-  // Advertise HTTP/3 and HTTP/2 upgrade via Alt-Svc (plus Upgrade on HTTP/1.x responses)
-  res.setHeader('Alt-Svc', `h3=":${port}"; ma=86400, h3-29=":${port}"; ma=86400, h2=":${port}"; ma=86400`);
+  // Use the shared Web Fetch header helper (`src/lib/httpVersion.ts`)
+  const headers = new Headers({ "Content-Type": "application/dns-message" });
+  applyHttpUpgradeGuidanceHeaders(headers, httpVersion, { isServerfull, httpsPort });
+  return new Response(wireBytes, { status: 200, headers });
   ```
 * **Anti-Pattern**:
-  * Defaulting solely to HTTP/2 without advertising or prioritizing HTTP/3;
-  * Silently downgrading failed DoH queries to plain UDP without user knowledge or diagnostic feedback.
+  * Serving HTTP/1.x DoH responses without `Alt-Svc` / `Upgrade` guidance headers;
+  * Silently downgrading failed DoH queries to plaintext UDP without operator configuration or diagnostic visibility.
 
 ### 5.3 Post-Quantum Zero-Knowledge E2EE for Audit Logs <Badge text="Recommended" variant="tip" />
 
-* **Rationale**: DNS logs reveal sensitive browsing behavior. Using ML-KEM-768 post-quantum key encapsulation with AES-256-GCM envelope encryption ensures the server stores only ciphertext; private keys reside solely in user Passkeys / Web Crypto.
+* **Rationale**: DNS logs reveal sensitive browsing behavior. Using ML-KEM-768 post-quantum key encapsulation with AES-256-GCM envelope encryption ensures the server stores only ciphertext; private keys reside solely in client-side WebAuthn / recovery-key-wrapped memory.
+* **Good Practice**: Encapsulate hourly DEKs under the active ML-KEM-768 public key (`kem_keys`) and persist log ciphertext in `logs.encrypted_payload`.
+* **Anti-Pattern**: Writing plaintext queried domains and client IPs directly into log tables when E2EE is active.
 
 ---
 
@@ -278,7 +298,7 @@ Because schemas must run across Cloudflare D1, Turso libSQL, and standalone SQLi
 ### 6.1 Automated Verification for Core Changes <Badge text="Recommended" variant="tip" />
 
 * **Rationale**: DNS resolution, Bloom filter chunking, cryptography, and RBAC isolation have cascading effects. Changes must be accompanied by automated unit and integration tests.
-* **Good Practice**: When implementing admin list distribution and user retention, write [`test/test_distribute_filter.ts`](file:///d:/Coding/OriginalProject/DNS-Worker/test/test_distribute_filter.ts) covering happy paths, privilege boundaries, and idempotency.
+* **Good Practice**: When implementing admin list distribution and user retention, maintain `test/test_distribute_filter.ts` covering happy paths, privilege boundaries, and idempotency.
 
 ### 6.2 Full Baseline Verification Before Merging <Badge text="Recommended" variant="tip" />
 
@@ -297,3 +317,4 @@ Because schemas must run across Cloudflare D1, Turso libSQL, and standalone SQLi
 ### 6.3 Performance Profiling for Critical Paths <Badge text="Reference" variant="note" />
 
 * **Rationale**: High QPS DNS throughput amplifies small memory allocations or GC pauses. Profile hot paths (Bloom filter checks, LRU cache) under load.
+* **Good Practice**: Run throughput benchmarks (`npm run test:perf`) and monitor GC pauses / memory ceilings when tuning Bloom filter or cache hot paths.

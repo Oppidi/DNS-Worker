@@ -3,24 +3,24 @@ title: 獨立伺服器 / VPS 部署指南
 description: 在 Linux / macOS / Windows 物理機或 VPS 上使用 Node.js / Bun 獨立部署 DNS Worker，原生監聽 UDP 53、DoT 853、HTTP 10080 與 HTTPS 10443。
 ---
 
-**DNS Worker** 可脫離 Cloudflare Workers，在 Linux、Windows 或 macOS 主機上作為 Serverfull 獨立守護程序執行，提供經典 UDP `53`、DoT `853` 與 DoH / Web 控制台（`10080` / `10443`）。
+**DNS Worker** 可脫離 Cloudflare Workers，在 Linux、Windows 或 macOS 主機上作為 Serverfull 獨立守護程序執行，提供經典 UDP/TCP `53`、DoT `853` 與 DoH / Web 控制台（`10080` / `10443`）。
 
 ## 系統要求
 - **執行時 (Node.js / Bun)**：
   - **Node.js**：`>= 22.5.0`（推薦首選，活躍 LTS 版本原生內建 `node:sqlite`）
-  - **Bun**：`>= 1.4.0`（實驗性支援，需具備 `node:sqlite` 相容層）
+  - **Bun**：`>= 1.4.0`（原生支援，單 Worker 預設 `--runtime auto --workers 1` 下優先選用，內建 `node:sqlite` 相容層）
 - **記憶體**：最低 256MB，推薦 512MB 以上
 - **埠要求**：
-  - UDP 53（傳統 DNS，可選）
-  - TCP 853（DoT，可選，需萬用字元證書）
+  - UDP/TCP 53（傳統 DNS，可選）
+  - TCP 853（DoT RFC 7858，可選，需萬用字元證書；DDR 同時通告 DoQ 相容引數）
   - TCP 10080（HTTP Web 面板 & DoH）
   - TCP 10443（HTTPS Web 面板 & DoH，可選，需證書）
 
 ---
 
-## CLI 模式 (NPM，推薦)
+## CLI 模式 (npm，推薦)
 
-獨立執行 DNS Worker，該模式直接執行在宿主機作業系統上，不僅具備最佳的 I/O 吞吐效能與極低記憶體開銷，而且自帶跨平臺系統服務管理器，可一鍵完成守護程序註冊、開機自啟與配置管理。
+通過 npm 獨立執行 DNS Worker 直接執行在宿主機作業系統上，具備低記憶體佔用與原生網路 I/O 能力，並自帶跨平臺系統服務管理器，可便捷完成守護程序註冊、開機自啟與配置管理。
 
 ### 1. 全域性安裝與快速啟動
 
@@ -37,7 +37,7 @@ dns-worker config init
 dns-worker
 ```
 
-或者無需全域性安裝，直接通過 `npx` 極速試用執行：
+或者無需全域性安裝，直接通過 `npx` 試用執行：
 
 ```bash
 npx dns-worker
@@ -47,18 +47,23 @@ npx dns-worker
 
 ### 2. 常用管理命令
 
-DNS Worker CLI 內建了完善的運維管理指令：
+DNS Worker CLI 內建了常用運維管理指令：
 
 ```bash
 # 查看服务运行时状态与数据库健康度
 dns-worker status
 
-# 查看或初始化配置文件路径
+# 查看、初始化、编辑器打开或补全同步配置文件
 dns-worker config show
 dns-worker config init
+dns-worker config edit
+dns-worker config sync
 
 # 查看当前活跃的 ECH 密钥配置与外层 SNI 域名
 dns-worker ech
+
+# 选择运行时引擎或多 Worker 并发进程数
+dns-worker --runtime auto --workers 2
 
 # 恢复默认 .env 配置并清空数据库（出厂重置）
 dns-worker reset
@@ -93,15 +98,23 @@ dns-worker reset
 DNS Worker 在獨立執行時自動維護標準持久化儲存目錄：
 
 - **Linux**：
-  - 配置目錄：`/etc/dns-worker/`（配置檔案：`/etc/dns-worker/.env`）
-  - 資料目錄：`/var/lib/dns-worker/`（SQLite 檔案：`/var/lib/dns-worker/dns_worker.sqlite`）
+  - 配置目錄：`/etc/dns-worker/.env`（非 root 使用者無寫許可權時自動回退至 `~/.config/dns-worker/.env`）
+  - 資料目錄：`/var/lib/dns-worker/dns_worker.sqlite`（非 root 使用者無寫許可權時自動回退至 `~/.local/share/dns-worker/dns_worker.sqlite`）
+- **macOS**：
+  - 配置與資料目錄：`~/Library/Application Support/DNS-Worker/`（`.env` 與 `dns_worker.sqlite`）
 - **Windows**：
   - 配置與資料目錄：`%ProgramData%\DNS-Worker\`（如 `C:\ProgramData\DNS-Worker\.env`）
 
-您可以使用 CLI 快速管理配置：
+啟動時，DNS Worker 僅載入**唯一一個最高優先順序生效的 `.env` 檔案**（按 `--db` 同級 `.env` -> 當前工作目錄 `./.env` -> 平臺預設路徑順序匹配），並在版本升級後自動按配置塊補全缺失的新模板欄位，不會覆蓋現有配置值。您可以通過 CLI 管理配置：
 ```bash
-# 查看当前活跃的路径
+# 查看当前生效的配置路径与 Loaded Config Files 摘要
 dns-worker config show
+
+# 使用系统默认编辑器（$VISUAL / $EDITOR / nano / vi / notepad）打开生效配置文件
+dns-worker config edit
+
+# 手动补全缺失配置块，或使用 --dry-run 预览待追加项
+dns-worker config sync --dry-run
 
 # 生成标准默认 .env 模板
 dns-worker config init
@@ -111,36 +124,37 @@ dns-worker config init
 
 ## 容器化部署 (Docker，Beta)
 
-DNS Worker 提供官方容器映象構建流程，基於 **Bun LTS** (`oven/bun:1-slim`) 最小化執行基底，具備極低記憶體佔用與毫秒級冷啟動特性。
+DNS Worker 提供官方容器映象構建流程，基於 **Bun LTS** (`oven/bun:1-slim`) 輕量基底映象構建，映象體積精簡。
 
-### Docker 極速執行
+### Docker 執行示例
 
-以後臺分離模式執行容器，直接對映 443 埠並掛載持久化資料、配置與 TLS 證書卷：
+以後臺分離模式執行容器，對映埠並掛載持久化資料、配置與 TLS 證書卷：
 
 ```bash
 docker run -d \
   --name dns-worker \
   --restart unless-stopped \
   -p 53:53/udp \
+  -p 53:53/tcp \
   -p 853:853/tcp \
   -p 80:80/tcp \
   -p 443:443/tcp \
   -v dns_worker_data:/var/lib/dns-worker \
   -v dns_worker_config:/etc/dns-worker \
-  -v /etc/letsencrypt:/etc/ssl/dns-worker:ro \
+  -v /etc/letsencrypt/live/dns.example.com:/etc/ssl/dns-worker:ro \
   hugokoo/dns-worker:latest
 ```
 
 > [!TIP]
-> **HTTPS 自動重定向**：生產環境中不建議直接通過純 HTTP 埠訪問。當在 `/etc/ssl/dns-worker` 掛載 TLS 證書（或配置 `SERVERFULL_TLS_CERT_PATH`）後，DNS Worker 將自動啟用 443 埠的 HTTPS 服務，並且 **所有訪問 80 埠的純 HTTP 請求將自動 301/307 跳轉至 HTTPS**。
+> **HTTPS 自動重定向與證書目錄提示**：生產環境中不建議直接通過純 HTTP 埠訪問。當將 `fullchain.pem` 與 `privkey.pem` 直接掛載到 `/etc/ssl/dns-worker`（或若掛載整個 `/etc/letsencrypt` 目錄時，通過 `SERVERFULL_TLS_CERT_PATH` 與 `SERVERFULL_TLS_KEY_PATH` 顯式指向 `live/<domain>/` 下的檔案）後，DNS Worker 將自動啟用 443 埠的 HTTPS 服務，並將 80 埠 HTTP 請求重定向至 HTTPS（`301`/`307`）。由於 Certbot 的 `live/<domain>/privkey.pem` 通常是指向 `archive/` 的符號連結，若掛載整棵目錄請改為 `-v /etc/letsencrypt:/etc/letsencrypt:ro` 並顯式配置 `SERVERFULL_TLS_*_PATH`。
 
 ### 埠與資料卷對映規範
 
 - **網路埠**：
-  - `53:53/udp`：經典 UDP DNS（RFC 1035）
-  - `853:853/tcp`：加密 DoT（RFC 7858，相容 DoQ）
+  - `53:53/udp` 與 `53:53/tcp`：經典 DNS（RFC 1035）
+  - `853:853/tcp`：加密 DoT（RFC 7858；DDR 同時通告 DoQ/DoT 相容引數）
   - `80:80/tcp`：HTTP Web 控制台（配置證書後自動跳轉至 HTTPS 443）
-  - `443:443/tcp`：HTTPS Web 控制台與 DoH 解析介面（主要/推薦訪問方式）
+  - `443:443/tcp`：HTTPS Web 控制台與 DoH 解析介面
 - **持久化資料卷**：
   - `/var/lib/dns-worker`：儲存 SQLite 資料庫檔案（`dns_worker.sqlite`）與自動持久化的 JWT 金鑰
   - `/etc/dns-worker`：掛載宿主機目錄以提供自定義 `.env` 配置檔案
@@ -179,7 +193,7 @@ FAIL_OPEN_UPSTREAM=tls://no-ads-malware-typo.freedns.controld.com
 # 配额、保留策略与内存 DNS 缓存上限
 MAX_PROFILES_PER_USER=10
 MAX_ACCESS_POINTS_PER_PROFILE=100
-MAX_LOG_RETENTION_DAYS=30
+MAX_LOG_RETENTION_DAYS=360
 DNS_CACHE_SIZE=20000
 
 # 演示模式开关（环境变量名须保持全大写）
@@ -200,7 +214,7 @@ DEMO_DOMAIN=dns.worker.domain
 
 ### 方案 1：Caddy 反向代理配置 (推薦首選)
 
-Caddy 原生支援全自動申請和續期 Let's Encrypt / ZeroSSL 證書，預設在 UDP 443 埠啟用優先的 HTTP/3 (QUIC) 極速解析通道，並向下相容 HTTP/2。配置極其簡潔，編輯 `/etc/caddy/Caddyfile`：
+Caddy 原生支援自動申請和續期 Let's Encrypt / ZeroSSL 證書，並在 UDP 443 埠開啟 HTTP/3 (QUIC) 支援，同時相容 HTTP/2。配置簡潔，編輯 `/etc/caddy/Caddyfile`：
 
 ```caddy
 dns.example.com {
@@ -284,8 +298,8 @@ dns-worker reset --force
 ```
 
 該操作將會：
-1. 將 `.env` 配置檔案重置恢復為內建預設模板。
-2. 徹底清空 SQLite 資料庫，並從第 1 項遷移起重新初始化所有空資料表。
+1. 將 `/etc/dns-worker/.env`（若當前工作目錄存在 `./.env` 亦會一併處理）恢復為內建預設模板。
+2. 清空 SQLite 資料庫，並從第 1 項遷移起重新初始化所有空資料表。
 
 ---
 

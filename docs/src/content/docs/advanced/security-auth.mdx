@@ -26,8 +26,10 @@ sequenceDiagram
     participant Browser as Browser Client
     participant Server as DNS Worker Server
 
-    Browser->>Server: POST /api/auth/login (Password + Nonce)
-    Note over Server: PBKDF2-HMAC-SHA256 Verification
+    Browser->>Server: POST /api/auth/prelogin (Username)
+    Server-->>Browser: serverSalt + Challenge Nonce
+    Browser->>Server: POST /api/auth/login (PBKDF2 / HMAC-SHA256 Challenge + Nonce)
+    Note over Server: Verifies HMAC challenge (v2) or server PBKDF2 (v1)
     Server-->>Browser: Access Token (Memory) + Refresh Token (Cookie)
     Browser->>Server: Authenticated RPC (Authorization: Bearer)
     Browser->>Server: POST /api/auth/refresh (RTR Grace Window)
@@ -50,22 +52,22 @@ Configure your master security keys, Passkeys, and Post-Quantum E2EE directly in
 
 <Image src={mfaImg} alt="Account Settings: Multi-Factor Authentication, Passkeys and E2EE" format="webp" />
 
-Sensitive data at rest — including client session tokens and private query logs — is protected using two-tier envelope encryption:
+Sensitive server-side MFA credentials at rest—specifically **TOTP secrets (`totp_secret`) and TOTP recovery keys (`totp_recovery_keys`)**—are protected using two-tier envelope encryption (`src/utils/envelope.ts`) *(while DNS query logs use client-key PQC E2EE)*:
 
 ```mermaid
 flowchart TD
-    KEK["Key Encryption Key (KEK_v1 / KEK_v2)<br/>(Stored securely in environment variables or secrets)"]
-    DEK["Data Encryption Key (DEK)<br/>(Generated per log batch or session record)"]
-    PAYLOAD["Sensitive Data / Payload"]
+    KEK["Key Encryption Key (KEK_v1 / KEK_v2)<br/>(Stored in environment variables or secrets)"]
+    DEK["Per-Record DEK<br/>(Derived / wrapped per encrypted MFA field)"]
+    PAYLOAD["MFA TOTP Secrets & Recovery Keys"]
 
-    KEK -->|"Encrypts / Decrypts"| DEK
+    KEK -->|"Wraps / Unwraps"| DEK
     DEK -->|"Encrypts / Decrypts"| PAYLOAD
 ```
 
 ### Versioned Key Rotation Without Downtime
-1. The server loads the latest key version (`KEK_v2`) for all newly written data.
-2. Older records encrypted with `KEK_v1` or legacy `JWT_SECRET` (v0) remain transparently decryptable.
-3. As records are updated or maintenance cycles execute, data is re-encrypted with the active KEK version in flight.
+1. The server loads the highest configured key version (`KEK_v2`, etc.) for all newly written encrypted MFA fields.
+2. Older records encrypted with `KEK_v1` or `JWT_SECRET` (v0 fallback) remain decryptable.
+3. Re-encrypting or rotating credentials transparently upgrades them to the active KEK version without downtime.
 
 ---
 
@@ -75,7 +77,7 @@ Configure these variables in `.env` (Serverfull) or as Cloudflare Workers Secret
 
 ### `JWT_SECRET`
 - **Type**: `string` (minimum 32 characters)
-- **Role**: Root secret for legacy token signing and KEK_v0 envelope fallback.
+- **Role**: Primary secret used to sign Access JWTs, and serves as the legacy `v0` fallback when no `KEK_v1+` secret is set.
 - **Security Requirement**: Must be cryptographically randomized. Never use predictable strings.
 - **Generation**:
   ```bash
@@ -84,7 +86,7 @@ Configure these variables in `.env` (Serverfull) or as Cloudflare Workers Secret
 
 ### `KEK_v1`, `KEK_v2`, ...
 - **Type**: `string` (minimum 32 characters)
-- **Role**: Versioned Key Encryption Keys for envelope encryption.
+- **Role**: Versioned Key Encryption Keys for server-side MFA envelope encryption.
 - **Usage**:
   ```ini
   KEK_v1=c3VwZXJzZWNyZXRrZXl2MWV4YW1wbGUxMjM0NTY3ODk=
@@ -92,17 +94,8 @@ Configure these variables in `.env` (Serverfull) or as Cloudflare Workers Secret
   ```
   The system automatically detects the highest numbered version (`v2`) as the active encryption key while retaining older versions for decryption.
 
-### `SERVERFULL_API_KEY`
-- **Type**: `string`
-- **Role**: Bearer API token for programmatic administration and Cloudflare Worker to Serverfull RPC.
-- **Header**: `Authorization: Bearer <SERVERFULL_API_KEY>`.
-
-### `ADMIN_PASSWORD`
-- **Type**: `string`
-- **Role**: Initial administrator password for the Web Dashboard on first deployment. Once created, credentials are stored securely in the database.
-
 ### `ACCESS_TOKEN_EXPIRATION_MINUTES`
-- **Type**: `number` (default: `10`)
+- **Type**: `number` (configured as `1` in `wrangler.toml` and `.env.serverfull`; falls back to `10` in code when unset)
 - **Role**: Access JWT lifetime in minutes.
 
 ### `SESSION_ABSOLUTE_MAX_MINUTES` / `OPTIONAL_SESSION_ABSOLUTE_MAX_DAYS`

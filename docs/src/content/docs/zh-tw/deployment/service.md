@@ -8,7 +8,7 @@ description: 使用 dns-worker service 子命令在 Linux systemd（最小許可
 | 平臺 | 服務後端 | 預設執行許可權 | 特權埠（53 / 853）機制 | 配置與日誌位置 |
 | :--- | :--- | :--- | :--- | :--- |
 | **Linux** | `systemd` 服務 | 呼叫 `sudo` 的非 root 使用者 | 通過 `CAP_NET_BIND_SERVICE` 授予繫結許可權 | `/etc/dns-worker/.env` · `journalctl` |
-| **Windows** | Windows 計劃任務 (`schtasks`) | 系統管理員許可權控制台 | 計劃任務系統許可權執行 | 預設 `.env` 目錄 · 計劃任務事件 |
+| **Windows** | Windows 計劃任務 (`schtasks`) | 系統管理員許可權控制台 | 計劃任務系統許可權執行 | `%ProgramData%\DNS-Worker\.env` · `service.log` |
 
 ## Linux systemd 服務
 
@@ -29,6 +29,9 @@ sudo dns-worker service install --user root
 ### 2. 常用管理命令
 
 ```bash
+# 启动服务
+sudo dns-worker service start
+
 # 查看服务实时状态
 sudo dns-worker service status
 

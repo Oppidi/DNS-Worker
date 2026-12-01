@@ -3,7 +3,7 @@ title: DNS Worker Documentation
 description: DNS Worker is a privacy-focused Protective DNS (domain-blocking system) supporting Adblock/Hosts filtering, DoH/DoT/DoQ, Cloudflare Workers Edge, and standalone Serverfull deployment.
 template: splash
 hero:
-  tagline: Protective DNS Domain Blocking · Multi-Format Filter Engine · Full-Stack Encrypted DNS · Local-First 0ms Analytics · Post-Quantum E2EE Logs
+  tagline: Protective DNS Domain Blocking · Multi-Format Filter Engine · Encrypted DNS · Local-First OPFS Analytics · Post-Quantum E2EE Logs
   image:
     file: ../../assets/logo.svg
   actions:
@@ -15,7 +15,7 @@ hero:
       link: https://github.com/Oppidi/DNS-Worker
       icon: external
       variant: secondary
-    - text: Demonstrate
+    - text: Live Demo
       link: https://obex.pages.dev/
       icon: external
       variant: secondary
@@ -28,10 +28,10 @@ import { Card, CardGrid } from '@astrojs/starlight/components';
     Evaluates hundreds of thousands of ad, telemetry, phishing, and malware rules at the DNS resolution layer using a Dual-State Prefix-Encoded Bloom Filter and pattern pool within tight memory budgets.
   </Card>
   <Card title="Custom Rules & Access Point Isolation" icon="list-format">
-    Subscribe to public filter feeds (OISD, AdGuard, HaGeZi, StevenBlack), add local allow/block/rewrite overrides, and switch per-device Profiles dynamically via Access Point tokens.
+    Subscribe to public filter feeds (OISD, AdGuard, StevenBlack), add local allow/block/rewrite overrides, and switch per-device Profiles dynamically via Access Point tokens.
   </Card>
-  <Card title="Full-Stack DNS Protocols" icon="setting">
-    Supports Classic UDP 53, DoT 853 (with TLS SNI routing), DoH (RFC 8484 over HTTP/2 & HTTP/3), DoQ (RFC 9250), and ECH / DDR (RFC 9460).
+  <Card title="DNS Protocol Coverage" icon="setting">
+    Supports Classic UDP/TCP 53, DoT 853 (with TLS SNI routing), DoH (RFC 8484 over HTTP/1.1, HTTP/2 & Alt-Svc HTTP/3 guidance), and ECH / DDR (RFC 9460 SVCB signaling).
   </Card>
   <Card title="Dual Runtime Deployment" icon="rocket">
     Runs serverless on Cloudflare Workers & D1 across 300+ global edge PoPs, or standalone (Serverfull) on your own Linux/Windows host with Node.js/Bun and SQLite.
@@ -40,7 +40,7 @@ import { Card, CardGrid } from '@astrojs/starlight/components';
     Powered by NIST FIPS 203 **P256-MLKEM768** hybrid lattice cryptography and WebAuthn Passkeys so encrypted query logs can only be decrypted on authorized client devices.
   </Card>
   <Card title="Local-First Analytics (OPFS)" icon="laptop">
-    Runs in-browser SQLite (WASM + OPFS) inside a Web Worker for instant 0ms log filtering and chart aggregation while minimizing server database reads.
+    Runs in-browser SQLite (WASM + OPFS) inside a Web Worker for client-side log filtering and chart aggregation while minimizing server database reads.
   </Card>
 </CardGrid>
 
@@ -53,7 +53,7 @@ import { Card, CardGrid } from '@astrojs/starlight/components';
 - **Ad & Telemetry Filtering**: Blocks banner ads, trackers, and OS diagnostic telemetry across routers, phones, tablets, and smart TVs without client extensions.
 - **Threat Interception**: Stops malware distribution hosts, ransomware callbacks, phishing domains, cryptominers, and botnet C2 domains at the DNS layer.
 - **Compact Bloom Filter Architecture**: Separates exact domain and `||` wildcard subdomain matching while maintaining low memory usage even inside 128 MB edge isolates.
-- **Flexible Rule Governance**: Supports preset public blocklists (OISD Big, AdGuard Base, HaGeZi Multi PRO++, StevenBlack Hosts) alongside custom exact/wildcard/regex rules and DNS rewrites.
+- **Flexible Rule Governance**: Supports preset public blocklists (OISD Big, OISD NSFW, AdGuard Base, StevenBlack Hosts), custom exact/wildcard rules, external regex rules, and DNS rewrites.
 - **Real-Time Query Inspection**: Shows permitted, blocked, and rewritten queries with per-domain list checking and a detailed audit drawer.
 
 👉 [Explore Domain Filtering & Threat Blocklists](/DNS-Worker/filtering/rules/)

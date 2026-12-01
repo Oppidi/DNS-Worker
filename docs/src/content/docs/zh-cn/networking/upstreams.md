@@ -20,38 +20,40 @@ flowchart TD
     subgraph Engine["DNS Worker 解析引擎"]
         direction TB
         E1["域名规则评估与本地黑白名单匹配"]
-        E2["高速缓存与 ECS 客户端子网注入"]
-        E3["多路复用上游调度器"]
+        E2["缓存与 ECS 客户端子网注入"]
+        E3["上游传输协议分发器"]
         E1 --- E2 --- E3
     end
 
-    U_DOQ["DoQ / QUIC 上游<br/>(RFC 9250 - quic://)"]
-    U_DOH["DoH + ECH 上游<br/>(RFC 8484 / RFC 9460)"]
-    U_DOT["DoT / TLS 上游<br/>(RFC 7858 - tls://)"]
+    U_TCP["TCP DNS 上游<br/>(RFC 1035 - tcp:// / 裸 IP:端口)"]
+    U_DOH["DoH / HTTP 上游<br/>(RFC 8484 - https:// / http://)"]
+    U_DOT["DoT / TLS 上游<br/>(RFC 7858 - tls:// / dot://)"]
 
-    CLIENT -->|"DoH / DoT / UDP"| Engine
-    Engine --> U_DOQ
+    CLIENT -->|"DoH / DoT / UDP / TCP"| Engine
+    Engine --> U_TCP
     Engine --> U_DOH
     Engine --> U_DOT
 ```
 
 ### 支持的上游 URI 协议格式
-在 Web 控制台或环境变量中配置自定义上游时，支持如下协议前缀：
+在 Web 控制台或 Profile 配置接口（`src/api/profiles/core.ts`）中配置自定义上游时，允许以下协议格式：
 
-- **经典 UDP / TCP**：`udp://1.1.1.1:53` 或直接填 IP `1.1.1.1`
-- **DNS over TLS (DoT)**：`tls://dns.quad9.net` 或 `tls://1.0.0.1:853`
-- **DNS over HTTPS (DoH)**：`https://cloudflare-dns.com/dns-query`
-- **DNS over QUIC (DoQ)**：`quic://dns.adguard-dns.com` 或 `doq://9.9.9.9:853`
+- **DNS over HTTPS (DoH / HTTP)**：`https://cloudflare-dns.com/dns-query` 或 `http://...`
+- **DNS over TLS (DoT)**：`tls://dns.quad9.net`、`dot://dns.quad9.net` 或 `tls://1.0.0.1:853`
+- **经典 TCP / 裸 IP**：`tcp://1.1.1.1:53`、裸主机/IP `1.1.1.1` / `8.8.8.8:53` 或 `udp://1.1.1.1:53`（底层统一通过 `queryTcp` TCP 帧传输，以确保 Workers 无原生出站 UDP 套接字环境下的行为一致）
+- **DNS Stamps**：`sdns://...`
+
+*（注：内部传输层会将历史遗留的 `quic://` / `doq://` 前缀映射为 `tls://` DoT 处理，但 Profile 保存校验接口仅接受上述白名单前缀。）*
 
 ---
 
-## 2. ECH (Encrypted Client Hello) 隐私防嗅探
+## 2. ECH（Encrypted Client Hello）客户端响应注入
 
-在使用 DoH 或 HTTPS 向上游发起解析时，传统 TLS 握手会在明文中暴露 **SNI (服务器名称指示)**，使中间运营商或网络监听者仍能探知您的解析去向。
+当客户端查询 Cloudflare 代理域名对应的 **HTTPS（Type 65）** 或 **SVCB（Type 64）** 记录时，DNS Worker 可执行 **Best-Effort ECH 响应注入（`src/pipeline/resolver/ech.ts`）**：
+- 若目标域名解析结果命中 Cloudflare IP 段且上游返回的 HTTPS/SVCB 记录未携带 ECHConfig，DNS Worker 会为其合成包含指定前置掩护域名（默认 `cloudflare-ech.com`）的 `ECHConfig` 参数，使支持 ECH 的浏览器客户端在与目标站点握手时能够加密外层 SNI。
+- 在 Serverfull 模式下，当客户端请求 DDR（`_dns.resolver.arpa` SVCB）记录时，也会动态返回服务端协议 ALPN（`h2`、`doq`、`dot`）及 ECH 配置。
 
-DNS Worker 原生集成 **RFC 9460 / RFC 8484 加密客户端 Hello (ECH)** 技术：
-- 外发 DoH 请求会根据目标服务发布的 HTTPS/SVCB 记录自动加密内层 SNI。
-- 开启后，中间网络观察者仅能看到用于伪装的公共前置域名（如 `cloudflare-ech.com`），无法获知真实的递归上游目标。
+*（注：DNS Worker 本身向外发起上游 DoH 递归查询时使用标准 `fetch` 或 HTTP/2 TLS 会话，不走上游 ECH 封装。）*
 
 ---
 
@@ -71,12 +73,12 @@ DNS Worker 原生集成 **RFC 9460 / RFC 8484 加密客户端 Hello (ECH)** 技�
 | 网络参数 | Serverless (`wrangler.toml`) | Serverfull (`.env.serverfull`) | 架构差异与设计逻辑 |
 | :--- | :--- | :--- | :--- |
 | **监听网卡绑定** | 不适用（Cloudflare Anycast 托管） | `SERVERFULL_HOST=0.0.0.0` | Serverfull 需直接监听物理主机网卡接口。 |
-| **UDP DNS 端口** | 边缘环境原生不支持直接监听 | `SERVERFULL_UDP_PORT=53` | Serverfull 绑定系统原生 UDP 53 端口。 |
+| **UDP 与 TCP DNS 端口** | 边缘环境原生不支持直接监听 | `SERVERFULL_UDP_PORT=53` | Serverfull 绑定系统原生 UDP 与 TCP 53 端口。 |
 | **DoT 监听端口** | 边缘环境原生不支持直接监听 | `SERVERFULL_DOT_PORT=853` | Serverfull 绑定系统原生 TLS 853 端口。 |
 | **Web 仪表盘 / DoH (HTTP)** | 不适用 | `SERVERFULL_HTTP_PORT=10080` | 本地内网反向代理 / 面板 HTTP 端口。 |
 | **Web 仪表盘 / DoH (HTTPS)** | 不适用（由 Cloudflare CDN 443 托管） | `SERVERFULL_HTTPS_PORT=10443` | 载入 TLS 证书后直连暴露的加密 HTTPS 端口。 |
-| **DoT 对外基准域名** | 不适用 | `SERVERFULL_DOT_DOMAIN=dns.example.com` | Serverfull 用于 Android 私密 DNS 与 SNI 路由匹配。 |
-| **ECH 混淆模式** | `PRESET_ECH_FRONTING_DOMAINS`（JSON 数组） | `SERVERFULL_ECH_ENABLED=true` | Serverfull 动态合成 RFC 9460 HTTPS/SVCB ECH 响应。 |
+| **DoT 对外基准域名** | 不适用 | `SERVERFULL_DOT_DOMAIN`（默认留空，示例 `dns.example.com`） | Serverfull 用于 Android 私密 DNS 与 SNI 路由匹配。 |
+| **ECH 模式** | `PRESET_ECH_FRONTING_DOMAINS`（JSON 数组） | `SERVERFULL_ECH_ENABLED=true` 与 `PRESET_ECH_FRONTING_DOMAINS` | 为 Cloudflare 代理域名动态合成 RFC 9460 HTTPS/SVCB ECH 响应。 |
 | **紧急兜底上游** | `FAIL_OPEN_UPSTREAM` | `FAIL_OPEN_UPSTREAM` | 两者一致（`tls://no-ads-malware-typo.freedns.controld.com`）。 |
 
 ---
@@ -89,27 +91,27 @@ DNS Worker 原生集成 **RFC 9460 / RFC 8484 加密客户端 Hello (ECH)** 技�
 - **支持模式**：Serverless 与 Serverfull
 - **默认值 (`wrangler.toml`)**：`tls://no-ads-malware-typo.freedns.controld.com`
 - **默认值 (`.env.serverfull`)**：`tls://no-ads-malware-typo.freedns.controld.com`
-- **说明**：当所有常规上游解析池超时或遭遇致命故障时的紧急回退解析器。支持 HTTPS (DoH)、DoT (`tls://`)、TCP (`tcp://`) 及 DNS Stamps (`sdns://`)。
+- **说明**：当上游超时、发生连接故障或接入点未绑定配置（`profile_id = null`）时的紧急回退解析器。支持 HTTPS/HTTP (DoH)、DoT (`tls://`、`dot://`)、TCP (`tcp://`) 及 DNS Stamps (`sdns://`)。
 
 #### `PRESET_UPSTREAMS`
 - **支持模式**：Serverless 与 Serverfull
 - **格式 (`wrangler.toml`)**：包含 `label` 与 `url` 对象的 JSON 数组 TOML 多行文本。
-- **格式 (`.env.serverfull`)**：单行或多行 JSON 字符串。
-- **默认值**：涵盖 Cloudflare Security、Quad9 ECS、AdGuard 以及 Google DNS 的高可用集群。
+- **格式 (`.env.serverfull`)**：单行或 `"""..."""` 多行 JSON 字符串。
+- **默认值**：包含 Cloudflare（Security / Families / 标准）、Quad9 与 Quad9 ECS、ControlD（Free & Uncensored）、AdGuard（默认与家庭版）以及 Google DNS。
 
 ---
 
 ### ECH (Encrypted Client Hello) 变量
 
-#### `PRESET_ECH_FRONTING_DOMAINS` *(仅 Serverless)*
+#### `PRESET_ECH_FRONTING_DOMAINS` *(Serverless 与 Serverfull 均支持)*
 - **类型**：JSON 字符串数组
 - **默认值**：`["cloudflare-ech.com", "crypto.cloudflare.com", "one.one.one.one", "www.cloudflare.com", "encryptedsni.com", "cdnjs.com"]`
-- **说明**：Cloudflare Worker 向外发起递归请求时用于伪装外层 SNI 的候选掩护域名池。
+- **说明**：为 Web 控制台 `BestEffortEchCard` 提供可选的前置掩护域名列表，用于为 Cloudflare 代理的目标域名合成客户端 HTTPS/SVCB ECHConfig 参数。
 
 #### `SERVERFULL_ECH_ENABLED` 与 `SERVERFULL_ECH_FRONTING_DOMAIN` *(仅 Serverfull)*
 - **类型**：`boolean` 与 `string`
 - **默认值**：`SERVERFULL_ECH_ENABLED=true`，`SERVERFULL_ECH_FRONTING_DOMAIN=cloudflare-ech.com`
-- **说明**：控制 Serverfull 守护进程是否在客户端查询 HTTPS/SVCB 及 DDR 时动态注入 ECHConfig 参数，并定义外层握手伪装域名。
+- **说明**：控制 Serverfull 守护进程是否在客户端查询 HTTPS/SVCB 及 DDR 时动态注入 ECHConfig 参数，并定义默认的掩护前置域名回退值。
 
 ---
 
@@ -119,9 +121,9 @@ DNS Worker 原生集成 **RFC 9460 / RFC 8484 加密客户端 Hello (ECH)** 技�
 - **默认值**：`0.0.0.0`
 - **说明**：监听的本地 IP 接口。若配置 Nginx/Caddy 反向代理可设为 `127.0.0.1`。
 
-#### `SERVERFULL_UDP_PORT`（或 `SERVERFULL_PORT`）
+#### `SERVERFULL_UDP_PORT`（或 `DNS_PORT`）
 - **默认值**：`53`
-- **说明**：RFC 1035 UDP DNS 端口。监听需 root 或 `CAP_NET_BIND_SERVICE` 权限。
+- **说明**：RFC 1035 经典 DNS 端口（UDP 与 TCP 共用此端口）。Linux 下监听 53 端口需 root 或 `CAP_NET_BIND_SERVICE` 权限。
 
 #### `SERVERFULL_DOT_PORT`
 - **默认值**：`853`
@@ -132,5 +134,5 @@ DNS Worker 原生集成 **RFC 9460 / RFC 8484 加密客户端 Hello (ECH)** 技�
 - **说明**：Web 控制台及 DoH 解析端口。当通过 `SERVERFULL_TLS_CERT_PATH` 与 `SERVERFULL_TLS_KEY_PATH` 载入证书后，HTTPS 端口自动启用。
 
 #### `SERVERFULL_DOT_DOMAIN`
-- **默认值**：`dns.example.com`
-- **说明**：DoT 及安卓私密 DNS 基准域名。需配置通配符解析记录（`*.your.domain`）及对应的有效 TLS 证书。
+- **默认值**：空字符串 `""`（`.env.serverfull` 中默认注释，示例值为 `dns.example.com`）
+- **说明**：DoT 及安卓私密 DNS 基准域名。启用时需配置通配符解析记录（`*.your.domain`）及对应的有效通配符 TLS 证书。

@@ -45,7 +45,7 @@ DNS Worker 作为兼顾 Cloudflare Workers 边缘计算（Serverless）与独立
 ### 1.2 极简侵入式修改 <Badge text="推荐" variant="tip" />
 
 * **制定理由**：在多人协作与人机协同（AI 编程助手）开发中，严格控制每次变更的代码修改半径，能最大程度保护已有验证逻辑不受波及，极大减少非必要的大范围回归风险，并确保 `git blame` 历史追溯清晰可靠。
-* **正例**：在新增“下发规则撤回”特性时，仅在 [`src/models/list.ts`](file:///d:/Coding/OriginalProject/DNS-Worker/src/models/list.ts) 增补 `revokeSystemList` 并在对应 API 路由中添加分支，保持既有函数命名习惯与字段定义不变。
+* **正例**：在新增“下发规则撤回”特性时，仅在 `src/models/list/system.ts` 增补 `revokeSystemList` 并在对应 API 路由中添加分支，保持既有函数命名习惯与字段定义不变。
 * **反例**：在修复一个列表加载小缺陷时，顺手对整个视图组件的数百行无关联代码做重新缩进、变量重命名或重写样式，导致审查时无法快速定位关键改动。
 
 ### 1.3 模块化与单一职责 <Badge text="推荐" variant="tip" />
@@ -71,7 +71,7 @@ DNS Worker 作为兼顾 Cloudflare Workers 边缘计算（Serverless）与独立
 ### 1.5 单一事实来源 <Badge text="严格" variant="danger" />
 
 * **制定理由**：系统中的任何业务状态、配置常量、类型定义、错误码或校验规则只能存在唯一权威定义（Single Source of Truth）。严禁在多个模块、前后端或配置文件中复制粘贴同一份常量、枚举或校验逻辑，防止修改一处后因遗漏同步而导致状态分裂、校验不一致或隐性数据损坏。
-* **正例**：将共享枚举、错误码、Schema 校验规则或系统常量统一定义在共享模块（如 `src/shared/` 或核心类型定义文件）中，前后端与测试统一导入引用。
+* **正例**：将共享枚举、错误码、Schema 校验规则或系统常量统一定义在共享模块（如 `src/constants/` 或 `src/types.ts`）中，前后端与测试统一导入引用。
 * **反例**：在后端 API 路由与前端表单组件中各自硬编码一份相同的密码长度限制、保留天数选项或权限角色列表，后续调整时只修改了其中一处。
 
 ---
@@ -121,7 +121,7 @@ DNS Worker 作为兼顾 Cloudflare Workers 边缘计算（Serverless）与独立
 * **正例**：
   * **变量与普通函数**：采用 `camelCase`（如 `listFetcher`、`parseHttpDateToUnix`）。
   * **类、接口、类型、React 组件**：采用 `PascalCase`（如 `ListModel`、`ListsTable`、`SingleListSyncResult`）。
-  * **全局常量与枚举**：采用 `UPPER_SNAKE_CASE`（如 `DEFAULT_MAX_SYNC_DOMAINS`、`APP_VERSION`）。
+  * **全局常量与枚举**：采用 `UPPER_SNAKE_CASE`（如 `DEFAULT_ACCESS_TOKEN_EXPIRATION_MINUTES`、`APP_VERSION`）。
 * **反例**：
   ```typescript
   const default_max_sync_domains = 100000;
@@ -230,7 +230,7 @@ flowchart LR
 
 ### 4.2 SQLite 表结构变更采用临时表替换模式 <Badge text="推荐" variant="tip" />
 
-* **制定理由**：SQLite / Cloudflare D1 针对 `ALTER TABLE` 的原生支持有限（例如早期不支持直接变更列类型、移除主键或修改外键约束）。通过 SQLite 官方推荐的标准模式“创建目标新表 -> 数据清洗迁移 -> 删除旧表 -> 重命名新表”，能够保证结构变更 100% 安全且跨引擎兼容。
+* **制定理由**：SQLite / Cloudflare D1 针对 `ALTER TABLE` 的原生支持有限（例如早期不支持直接变更列类型、移除主键或修改外键约束）。通过 SQLite 官方推荐的标准模式“创建目标新表 -> 数据清洗迁移 -> 删除旧表 -> 重命名新表”，能够保证结构变更可预期且跨引擎兼容。
 * **正例**：
   ```sql
   -- migrations/0066_standardize_last_modified_timestamp.sql
@@ -273,26 +273,28 @@ flowchart LR
   }
   ```
 
-### 5.2 DoH 协议优先 HTTP/3，推荐最低 HTTP/2 版本 <Badge text="严格" variant="danger" />
+### 5.2 DoH 协议引导 HTTP/3 与 HTTP/2，禁止静默降级 <Badge text="严格" variant="danger" />
 
 * **制定理由**：
-  * **HTTP/3 为首选优先协议**：基于 UDP/QUIC 的 HTTP/3（DoH3 / RFC 9114）具备 0-RTT 极速握手连接、彻底消除传输层队头阻塞以及原生抵抗移动弱网丢包抖动的能力，是保护性 DNS 与高并发解析的最佳传输协议。系统与服务端应尽量使用并优先引导客户端协商 HTTP/3。
-  * **HTTP/2 为推荐的最低版本 (RFC 8484 §5.2)**：RFC 8484 第 5.2 节规定“HTTP/2 [RFC7540] is the minimum RECOMMENDED version of HTTP for use with DoH”，并指出更早的 HTTP 版本“能够满足 DoH 的语义要求，但性能可能很差”。因此 HTTP/1.1 是允许的，部分 DoH 客户端（路由器与嵌入式解析器）仅支持 HTTP/1.1。
-  * **可配置下限、升级引导与禁止静默降级**：入站 DoH 版本下限由环境变量 `MIN_HTTP_VERSION`（默认 `1.1`，支持 `1.0`、`1.1`、`2`、`3`）控制；允许的 HTTP/1.x 响应同步附带 `Alt-Svc`（`h3`、`h2`）与 `Upgrade` 协议升级引导头，低于下限则返回 `HTTP 505` 并提示升级。同时，外部或上游 DoH 请求失败时必须如实暴露具体错误原因与状态码，杜绝未经用户显式配置的私自降级或静默回退。
+  * **HTTP/3 引导支持**：基于 UDP/QUIC 的 HTTP/3（DoH3 / RFC 9114）可减少队头阻塞并适应弱网丢包；Cloudflare 边缘节点原生支持 HTTP/3，Serverfull 监听端通过 `Alt-Svc` 响应头向支持客户端声明 `h3` / `h2` 升级选项。
+  * **HTTP/2 为推荐的最低版本 (RFC 8484 §5.2)**：RFC 8484 第 5.2 节推荐 DoH 最低使用 HTTP/2，同时允许部分仅支持 HTTP/1.1 的路由器与嵌入式解析器继续接入。出站上游 DoH 请求（`src/pipeline/resolver/transport.ts`）则强制要求 HTTP/2+。
+  * **可配置下限、升级引导与禁止静默降级**：入站 DoH 版本下限由环境变量 `MIN_HTTP_VERSION`（默认 `1.1`，支持 `1.0`、`1.1`、`2`、`3`）控制；允许的 HTTP/1.x 响应同步附带 `Alt-Svc` 与 `Upgrade` 引导头，低于下限则返回 `HTTP 505` 并提示升级。上游 DoH 请求失败时须如实暴露错误状态码，禁止私自降级为明文 UDP。
 * **正例**：
   ```typescript
-  // 宣告 HTTP/3 与 HTTP/2 Alt-Svc 支持，引导客户端自动升级（HTTP/1.x 同时附带 Upgrade 头）
-  res.setHeader('Alt-Svc', `h3=":${port}"; ma=86400, h3-29=":${port}"; ma=86400, h2=":${port}"; ma=86400`);
+  // 使用统一的 Web Fetch 响应头辅助函数 (`src/lib/httpVersion.ts`)
+  const headers = new Headers({ "Content-Type": "application/dns-message" });
+  applyHttpUpgradeGuidanceHeaders(headers, httpVersion, { isServerfull, httpsPort });
+  return new Response(wireBytes, { status: 200, headers });
   ```
 * **反例**：
-  * 仅支持或默认停留在 HTTP/2，未宣告或未优先考虑 HTTP/3；
+  * 对 HTTP/1.x DoH 响应未附加 `Alt-Svc` 或 `Upgrade` 协议升级引导头；
   * 在 DoH 解析遇到错误时，未回显失败原因而是私自静默降级为明文 UDP。
 
 ### 5.3 零知识后量子密文日志隔离 <Badge text="推荐" variant="tip" />
 
-* **制定理由**：DNS 查询日志高度敏感（直接反映用户的网络行为与物理轨迹）。利用 ML-KEM-768 后量子密钥协商与 AES-256-GCM 信封加密，服务端仅存储密文，解密私钥仅存在于客户端 Passkey / 浏览器 Web Crypto 中，实现真正的端到端零知识数据隔离。
-* **正例**：服务端在写入日志时使用用户的激活 KEM 公钥封装 DEK 并加密数据，落库 `encrypted_query` 字段。
-* **反例**：将明文查询域名、客户端真实 IP 裸露写入日志表，导致被提权攻击者一键拖库窃取全部用户隐私。
+* **制定理由**：DNS 查询日志高度敏感（直接反映用户的网络行为）。利用 ML-KEM-768 后量子密钥协商与 AES-256-GCM 加密，服务端仅存储密文，解密私钥仅存在于客户端 Passkey / 恢复密钥解包后的浏览器内存中。
+* **正例**：服务端在写入日志时使用用户激活的 ML-KEM-768 公钥封装小时级 DEK（登记至 `kem_keys` 表），并将加密后的日志载荷落库 `logs.encrypted_payload` 字段。
+* **反例**：在启用 E2EE 后仍将明文查询域名与客户端真实 IP 直接写入日志表。
 
 ---
 
@@ -300,8 +302,8 @@ flowchart LR
 
 ### 6.1 核心数据与安全变更必须配齐自动化测试 <Badge text="推荐" variant="tip" />
 
-* **制定理由**：DNS 递归解析、Bloom 过滤器合成、加解密逻辑以及管理员多租户隔离具有高度级联影响，纯手动验证不仅耗时且极易遗漏越权攻击和边界条件。每次引入新特性必须同步编写自动化单元/集成测试。
-* **正例**：新增“下发规则撤回与保留”功能时，编写 [`test/test_distribute_filter.ts`](file:///d:/Coding/OriginalProject/DNS-Worker/test/test_distribute_filter.ts) 完整覆盖普通用户保留、管理员全局撤回、已保留规则不被撤回等所有关键断言。
+* **制定理由**：DNS 递归解析、Bloom 过滤器合成、加解密逻辑以及管理员多租户隔离具有级联影响，纯手动验证耗时且易遗漏边界条件。每次引入新特性必须同步编写自动化单元/集成测试。
+* **正例**：新增“下发规则撤回与保留”功能时，在 `test/test_distribute_filter.ts` 中覆盖普通用户保留、管理员全局撤回及已保留规则不被误撤回等断言。
 * **反例**：新增跨表事务或权限边界后，仅靠人工打开网页点击一下就合并代码。
 
 ### 6.2 提测与发布前全量基线校验 <Badge text="推荐" variant="tip" />
@@ -322,4 +324,4 @@ flowchart LR
 ### 6.3 性能敏感路径压测与内存泄漏检测 <Badge text="参考" variant="note" />
 
 * **制定理由**：DNS 服务通常承受高 QPS 吞吐，内存泄漏或微小的时间开销放大都会导致常驻守护进程 OOM 或延迟飙升。
-* **正例**：在优化 Bloom 过滤器或 LRU 缓存时，运行高并发压力测试，监控 GC 频次与内存占用曲线。
+* **正例**：在优化 Bloom 过滤器或 LRU 缓存时，运行并发基准测试（`npm run test:perf`），监控 GC 频次与内存占用。
