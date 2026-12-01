@@ -14,7 +14,7 @@ import {
   parseEnvTemplateBlocks,
   syncMissingEnvFields,
 } from '../src/serverfull/defaults';
-import { loadEnvFiles } from '../src/serverfull/envLoader';
+import { loadEnvFiles, parseDotEnv } from '../src/serverfull/envLoader';
 import { parseEditorCommand } from '../src/serverfull/commands/configCmd';
 
 async function runTests(): Promise<void> {
@@ -34,7 +34,19 @@ async function runTests(): Promise<void> {
     assert.strictEqual(keys.includes('DEMO_DOMAIN'), true);
 
     const upstreamBlock = blocks.find((b) => b.key === 'PRESET_UPSTREAMS');
-    assert.ok(upstreamBlock && upstreamBlock.rawBlock.includes('"""') && upstreamBlock.rawBlock.includes('cloudflare-dns.com'));
+    assert.ok(upstreamBlock && upstreamBlock.rawBlock.includes('"""'));
+    const parsedBlock = parseDotEnv(upstreamBlock.rawBlock);
+    const upstreamEntries = JSON.parse(parsedBlock.PRESET_UPSTREAMS || '[]') as Array<{ url: string }>;
+    assert.ok(
+      upstreamEntries.some((entry) => {
+        try {
+          return new URL(entry.url).hostname === 'cloudflare-dns.com';
+        } catch {
+          return false;
+        }
+      }),
+      'Parsed PRESET_UPSTREAMS block should contain cloudflare-dns.com hostname'
+    );
     assert.strictEqual(upstreamBlock.rawBlock.startsWith('# ---'), false, 'Section header should not attach to block');
     console.log(`   ✓ Parsed ${blocks.length} template blocks cleanly.`);
   }
