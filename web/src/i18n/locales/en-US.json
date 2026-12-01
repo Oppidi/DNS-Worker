@@ -57,7 +57,11 @@
     "system": "System",
     "created": "Created",
     "renameProfile": "Rename Profile",
-    "modeDemo": "Demo Mode"
+    "modeDemo": "Demo Mode",
+    "menu": "Menu",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "error": "Error"
   },
   "nav": {
     "setup": "Setup",
@@ -461,7 +465,15 @@
     "disableSelected": "Disable ({{count}})",
     "enableBulkSuccess": "Enabled {{count}} rules",
     "disableBulkSuccess": "Disabled {{count}} rules",
-    "toggleBulkFailed": "Failed to update rule status"
+    "toggleBulkFailed": "Failed to update rule status",
+    "selectedCount": "{{count}} selected",
+    "clearSelection": "Clear selection",
+    "deleteSelected": "Delete ({{count}})",
+    "confirmDeleteBulk": "Are you sure you want to delete the {{count}} selected rules?",
+    "selectAll": "Select all",
+    "selectRow": "Select rule",
+    "deleteBulkSuccess": "Deleted {{count}} rules",
+    "deleteBulkFailed": "Failed to bulk delete rules"
   },
   "analytics": {
     "customRange": "Custom Range",
@@ -576,7 +588,8 @@
     "exportSuccess": "Logs exported successfully",
     "exportError": "Failed to export logs",
     "e2eeLockedExportWarning": "Some logs are encrypted and currently locked; the exported file may contain encrypted placeholders.",
-    "scrollToTop": "Top"
+    "scrollToTop": "Top",
+    "decryptionFailed": "[Decryption Failed]"
   },
   "filtering": {
     "title": "External Lists",
@@ -896,7 +909,8 @@
       "resetKeypairRecoveryNotice": "Confirming will prompt you to enter your current Recovery Key to generate and encrypt the new keypair.",
       "resetAndInitPasskeySuccess": "Keypair successfully reset and re-encrypted with your Passkey!",
       "resetSuccessEnterRecovery": "Old keys purged. Please initialize a new keypair with your Recovery Key.",
-      "resetFailed": "Failed to reset keypair"
+      "resetFailed": "Failed to reset keypair",
+      "allPasskeysEnrolled": "All passkeys are already linked to end-to-end encryption."
     },
     "jwtSecretWarningTitle": "Security Notice: Weak JWT Secret",
     "jwtSecretWarningDesc": "The current JWT_SECRET is shorter than 32 characters, which introduces potential security risks. Please configure the KEK_v1 environment variable before rotating JWT_SECRET to ensure existing envelope-encrypted TOTP and recovery keys remain decryptable.",
@@ -955,6 +969,7 @@
       "enterCode": "Verify with your authenticator code:",
       "enterCodeHint": "Enter the 6-digit code to confirm the key was scanned correctly.",
       "activate": "Activate TOTP",
+      "verifyToEnableTitle": "Verify Identity to Enable TOTP",
       "skipPassword": "Passwordless login — hide password field at login (TOTP only)",
       "disable": "Disable Authenticator App (TOTP)",
       "disableTitle": "Disable Authenticator App (TOTP)",
@@ -1065,7 +1080,11 @@
       "testThis": "Test this passkey",
       "testSuccess": "Passkey verified successfully: {{name}}",
       "testCancelled": "Passkey verification cancelled",
-      "testFailed": "Passkey verification failed"
+      "testFailed": "Passkey verification failed",
+      "kindSynced": "Synced Passkey",
+      "kindPlatform": "Device Biometric",
+      "kindHardware": "Hardware Key",
+      "verifyToAddTitle": "Verify Identity to Add Passkey"
     },
     "mfaNone": "None",
     "resetUserPassword": "Reset Password",
@@ -1230,7 +1249,16 @@
     "addPassword": "Add Password",
     "addPasswordBtn": "Add Password",
     "addPasswordWithPasskey": "Verify with Passkey & Add Password",
-    "passwordAddedSuccess": "Password added successfully!"
+    "passwordAddedSuccess": "Password added successfully!",
+    "webmcp": {
+      "title": "WebMCP Browser AI Interface",
+      "browserUnsupported": "navigator.modelContext not supported in this browser",
+      "enabledBadge": "Enabled ({{count}} active tools)",
+      "disabledBadge": "Disabled locally",
+      "description": "Allows WebMCP-capable browser AI agents to invoke DNS Worker diagnostic and rule-tuning tools under your unlocked session and human confirmation (HITL) controls.",
+      "unsupportedHint": "navigator.modelContext was not detected (experimental browser API, e.g. enable #enable-webmcp-testing in Chrome). Your preference is saved locally and other console features are unaffected.",
+      "activeToolsLabel": "Active tools in current session:"
+    }
   },
   "intro": {
     "item1Title": "DNS Worker Protective DNS",
@@ -1398,7 +1426,11 @@
       "channelLatestVersion": "Channel Latest Version",
       "otherChannelBadge": "Different Channel",
       "channelSwitchHint": "Currently running on the {{current}} channel. Run the command below on the host if you want to switch to {{target}}.",
-      "sudoToggle": "Use sudo"
+      "sudoToggle": "Use sudo",
+      "configSectionTitle": "Configuration Editing & Inspection Commands",
+      "configEditGuide": "Run the commands below in your host terminal to edit the active environment configuration file (e.g. /etc/dns-worker/.env) with your default editor; click Restart in the upper right after saving to apply changes.",
+      "configEditLabel": "Edit:",
+      "configShowLabel": "Path:"
     }
   },
   "migrationAlert": {

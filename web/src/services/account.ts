@@ -24,7 +24,7 @@ export interface RotateRecoveryKeyResponse {
   recovery_key: string;
 }
 
-export interface TotpConfirmPayload {
+export interface TotpConfirmPayload extends VerifyIdentityPayload {
   secret: string;
   totpTokenHash: string;
   salt: string;
@@ -111,7 +111,7 @@ export async function clearLogs(): Promise<void> {
 
 export async function setupTotp(): Promise<{ secret: string; uri: string }> {
   const res = await fetch("/api/account/totp/setup");
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new ApiError(res.status, await res.text());
   return res.json();
 }
 
@@ -121,17 +121,18 @@ export async function confirmTotp(payload: TotpConfirmPayload): Promise<{ recove
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new ApiError(res.status, await res.text());
   return res.json();
 }
 
-export async function disableTotp(password: string): Promise<void> {
+export async function disableTotp(payload: VerifyIdentityPayload | string): Promise<void> {
+  const bodyPayload: VerifyIdentityPayload = typeof payload === "string" ? { password: payload } : payload;
   const res = await fetch("/api/account/totp", {
     method: "DELETE",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ password })
+    body: JSON.stringify(bodyPayload)
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new ApiError(res.status, await res.text());
 }
 
 export async function updateTotpSettings(

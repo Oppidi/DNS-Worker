@@ -68,6 +68,8 @@ export async function handleTotpAndMfaRequest(
         secret: string;
         totpTokenHash: string;
         salt?: string;
+        reauthTotpTokenHash?: string;
+        reauthTotpSalt?: string;
       };
       const { secret, totpTokenHash, salt } = body;
       if (!secret || !totpTokenHash) return new Response("Missing secret or token", { status: 400 });
@@ -83,9 +85,19 @@ export async function handleTotpAndMfaRequest(
 
       const passkeyModel = new PasskeyModel(env.DB);
       const existingPasskeys = await passkeyModel.listByUser(user.id);
-      // Prevent silent TOTP overwrite or passwordless downgrade without step-up reauthentication
+      // Prevent silent TOTP overwrite or passwordless downgrade without step-up reauthentication.
+      // Isolate step-up credentials so the new TOTP confirmation `totpTokenHash` never collides with existing TOTP reauth.
       if (dbUser.totp_enabled || existingPasskeys.length > 0 || dbUser.has_password !== 0) {
-        const authResult = await verifyUserReauth(dbUser, body, env, request, { sessionId: user.sessionId });
+        const reauthPayload: ReauthPayload = {
+          password: body.password,
+          oldPassword: body.oldPassword,
+          passkeyAssertion: body.passkeyAssertion,
+          recoveryKey: body.recoveryKey,
+          ...(dbUser.totp_enabled && body.reauthTotpTokenHash
+            ? { totpTokenHash: body.reauthTotpTokenHash, totpSalt: body.reauthTotpSalt }
+            : {})
+        };
+        const authResult = await verifyUserReauth(dbUser, reauthPayload, env, request, { sessionId: user.sessionId });
         if (!authResult.success) {
           await activityLog.record(user.id, "totp_verify_fail", clientIp, userAgent, { flow: "totp_reenroll", reason: authResult.reason }, sessionHash);
           return new Response(authResult.error || "Re-authentication required to configure TOTP", { status: 403 });
@@ -104,9 +116,9 @@ export async function handleTotpAndMfaRequest(
       );
 
       await userModel.updateTOTP(user.id, normalizedSecret, storedItems as any);
-      // Only enable passwordless mode when the account has no password;
-      // preserve existing totp_skip_password preference on password-enabled accounts.
-      if (dbUser.has_password === 0) {
+      // Enable passwordless mode when the account has no password, and preserve
+      // existing totp_skip_password preference on password-enabled accounts.
+      if (dbUser.has_password === 0 || dbUser.totp_skip_password) {
         await userModel.updateTOTPSettings(user.id, true);
       }
       await activityLog.record(user.id, "totp_setup", clientIp, userAgent, undefined, sessionHash);

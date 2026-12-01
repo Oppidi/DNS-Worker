@@ -57,7 +57,11 @@
     "system": "系統",
     "created": "建立時間",
     "renameProfile": "重新命名設定檔",
-    "modeDemo": "展示模式"
+    "modeDemo": "展示模式",
+    "menu": "選單",
+    "enabled": "已啟用",
+    "disabled": "已停用",
+    "error": "錯誤"
   },
   "nav": {
     "setup": "安裝",
@@ -461,7 +465,15 @@
     "disableSelected": "停用 ({{count}})",
     "enableBulkSuccess": "已啟用 {{count}} 條規則",
     "disableBulkSuccess": "已停用 {{count}} 條規則",
-    "toggleBulkFailed": "批次更新規則狀態失敗"
+    "toggleBulkFailed": "批次更新規則狀態失敗",
+    "selectedCount": "已選擇 {{count}} 項",
+    "clearSelection": "取消選擇",
+    "deleteSelected": "刪除 ({{count}})",
+    "confirmDeleteBulk": "確定要刪除選中的 {{count}} 條規則嗎？",
+    "selectAll": "全選",
+    "selectRow": "選擇規則",
+    "deleteBulkSuccess": "已刪除 {{count}} 條規則",
+    "deleteBulkFailed": "批次刪除規則失敗"
   },
   "analytics": {
     "customRange": "自訂時間範圍",
@@ -576,7 +588,8 @@
     "exportSuccess": "日誌匯出成功",
     "exportError": "日誌匯出失敗",
     "e2eeLockedExportWarning": "部分日誌處於加密狀態且未解鎖，匯出的資料可能包含未解密預留位置內容。",
-    "scrollToTop": "至頂"
+    "scrollToTop": "至頂",
+    "decryptionFailed": "[解密失敗]"
   },
   "filtering": {
     "title": "外部清單",
@@ -896,7 +909,8 @@
       "resetKeypairRecoveryNotice": "確認後將引導您輸入當前恢復金鑰以完成新金鑰對的生成與加密。",
       "resetAndInitPasskeySuccess": "金鑰對已成功重置並使用通行金鑰重新加密！",
       "resetSuccessEnterRecovery": "舊金鑰已清除，請使用恢復金鑰初始化新金鑰對。",
-      "resetFailed": "重置金鑰對失敗"
+      "resetFailed": "重置金鑰對失敗",
+      "allPasskeysEnrolled": "所有通行金鑰均已關聯至端到端加密。"
     },
     "jwtSecretWarningTitle": "安全提示：JWT 金鑰強度較弱",
     "jwtSecretWarningDesc": "目前 JWT_SECRET 長度小於 32 位元字元，存在潛在安全隱患。請先設定環境變數 KEK_v1 完成憑證信封加密遷移，然後再輪換 JWT_SECRET，以防止既有加密的 TOTP 或復原金鑰無法解密。",
@@ -955,6 +969,7 @@
       "enterCode": "請輸入驗證器代碼進行確認：",
       "enterCodeHint": "輸入 6 位驗證碼以確認密鑰已正確錄入。",
       "activate": "啟用數位驗證器",
+      "verifyToEnableTitle": "驗證身分以啟用數位驗證器",
       "skipPassword": "無密碼登入 — 登入時只顯示 TOTP 輸入框（隐藏密碼）",
       "disable": "停用數位驗證器",
       "disableTitle": "停用數位驗證器",
@@ -1065,7 +1080,11 @@
       "testThis": "測試此通行金鑰",
       "testSuccess": "通行金鑰驗證成功：{{name}}",
       "testCancelled": "通行金鑰驗證已取消",
-      "testFailed": "通行金鑰驗證失敗"
+      "testFailed": "通行金鑰驗證失敗",
+      "kindSynced": "雲端同步通行金鑰",
+      "kindPlatform": "裝置生物辨識",
+      "kindHardware": "硬體安全金鑰",
+      "verifyToAddTitle": "驗證身分以新增通行金鑰"
     },
     "mfaNone": "無",
     "resetUserPassword": "重設密碼",
@@ -1230,7 +1249,16 @@
     "addPassword": "增加密碼",
     "addPasswordBtn": "新增密碼",
     "addPasswordWithPasskey": "透過通行金鑰驗證並新增密碼",
-    "passwordAddedSuccess": "密碼新增成功！"
+    "passwordAddedSuccess": "密碼新增成功！",
+    "webmcp": {
+      "title": "WebMCP 瀏覽器 AI 介面",
+      "browserUnsupported": "目前瀏覽器不支援 navigator.modelContext",
+      "enabledBadge": "已啟用 ({{count}} 個啟用工具)",
+      "disabledBadge": "已在本地停用",
+      "description": "允許支援 WebMCP 的瀏覽器內建或擴充 AI 代理，在目前解鎖工作階段與人機確認（HITL）保護下呼叫 DNS Worker 診斷與規則調校工具。",
+      "unsupportedHint": "未偵測到 navigator.modelContext（實驗性瀏覽器標準，例如 Chrome 需啟用 #enable-webmcp-testing）。開關狀態仍會儲存在本地，主控台其餘功能不受影響。",
+      "activeToolsLabel": "目前工作階段已啟用工具："
+    }
   },
   "intro": {
     "item1Title": "DNS Worker 保護性 DNS",
@@ -1398,7 +1426,11 @@
       "channelLatestVersion": "通道最新版本",
       "otherChannelBadge": "非目前運行通道",
       "channelSwitchHint": "目前運行於 {{current}} 通道；如需切換至 {{target}} 通道，可於宿主機執行下方指令。",
-      "sudoToggle": "使用 sudo"
+      "sudoToggle": "使用 sudo",
+      "configSectionTitle": "設定檔編輯與檢查命令",
+      "configEditGuide": "在宿主機終端機執行下方命令，可使用預設編輯器直接修改目前生效的環境變數設定檔（如 /etc/dns-worker/.env）；修改儲存後點擊右上角重新啟動服務即可生效。",
+      "configEditLabel": "編輯:",
+      "configShowLabel": "路徑:"
     }
   },
   "migrationAlert": {

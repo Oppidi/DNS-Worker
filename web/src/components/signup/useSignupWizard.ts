@@ -225,18 +225,22 @@ export const useSignupWizard = ({
       const rawToken = totpSetupToken.replace(/\s/g, "");
       const salt = crypto.randomUUID();
       const hashHex = await hashTotpToken(rawToken, salt);
-
-      const data = await confirmTotp({
+      const confirmPayload: Parameters<typeof confirmTotp>[0] = {
         secret: totpSetupData.secret,
         totpTokenHash: hashHex,
         salt
-      });
+      };
+      if (!isPasswordlessSignup && password && username) {
+        confirmPayload.password = await hashPasswordClient(password, username);
+      }
+
+      const data = await confirmTotp(confirmPayload);
       if (data.recovery_keys && data.recovery_keys.length > 0) {
         setTotpRecoveryKeys(data.recovery_keys);
       }
       setSignupStep("recovery");
-    } catch (err: any) {
-      setTotpSetupError(err.message || t("common.errorNetwork"));
+    } catch (err: unknown) {
+      setTotpSetupError(formatApiErrorMessage(err, t));
     } finally {
       setTotpSetupLoading(false);
     }

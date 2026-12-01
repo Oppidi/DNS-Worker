@@ -1,11 +1,12 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { setupTotp, confirmTotp, disableTotp, updateTotpSettings } from "../../../services";
-import type { UserInfo } from "../../../services";
+import { setupTotp, confirmTotp, disableTotp, ApiError } from "../../../services";
+import type { UserInfo, VerifyIdentityPayload } from "../../../services";
 import { TOTPRecoveryKeys } from "./totp/TOTPRecoveryKeys";
 import { TOTPEnabledState } from "./totp/TOTPEnabledState";
 import { TOTPSetupForm } from "./totp/TOTPSetupForm";
-import { hashPasswordClient } from "../../../utils/auth";
+import { VerifyIdentityDialog } from "./VerifyIdentityDialog";
+import { hashTotpToken, formatApiErrorMessage } from "../../../utils/auth";
 
 export interface TOTPCardProps {
   user: UserInfo;
@@ -13,10 +14,12 @@ export interface TOTPCardProps {
   clientIp?: string;
 }
 
+type TotpVerifyAction = "confirm" | "disable" | null;
+
 /**
  * TOTPCard serves as the coordinator for TOTP Authenticator App settings.
- * It manages the setup, disable, recovery, and toggling logic, while delegating the rendering
- * to specialized state components (TOTPRecoveryKeys, TOTPEnabledState, TOTPSetupForm).
+ * It manages the setup, disable, recovery, and step-up re-authentication flows, while delegating
+ * rendering to specialized state components (TOTPRecoveryKeys, TOTPEnabledState, TOTPSetupForm).
  *
  * @param props - Component props containing user details and refresh callback.
  * @returns React elements representing the current state of TOTP.
@@ -35,59 +38,80 @@ export const TOTPCard: React.FC<TOTPCardProps> = ({ user, onRefresh }) => {
   const [setupError, setSetupError] = useState("");
   const [copied, setCopied] = useState(false);
 
-  // Disable flow state
+  // Disable confirmation dialog state
   const [disableDialogOpen, setDisableDialogOpen] = useState(false);
-  const [disablePassword, setDisablePassword] = useState("");
-  const [disableLoading, setDisableLoading] = useState(false);
-  const [disableError, setDisableError] = useState("");
+  const [verifyAction, setVerifyAction] = useState<TotpVerifyAction>(null);
 
-  // Settings
-  const [settingsLoading, setSettingsLoading] = useState(false);
-
-  const handleStartSetup = async () => {
+  const handleStartSetup = async (): Promise<void> => {
     setSetupLoading(true);
     setSetupError("");
     try {
       const data = await setupTotp();
       setSetupData(data);
-    } catch (e: any) {
-      setSetupError(e.message || t("common.errorNetwork"));
+    } catch (err: unknown) {
+      setSetupError(formatApiErrorMessage(err, t));
     } finally {
       setSetupLoading(false);
     }
   };
 
-  const handleConfirmSetup = async (e: React.FormEvent) => {
+  /**
+   * Submits the 6-digit TOTP confirmation token alongside optional step-up verification credentials.
+   */
+  const executeConfirmSetup = async (
+    rawToken: string,
+    reauthPayload?: VerifyIdentityPayload
+  ): Promise<void> => {
+    if (!setupData) return;
+    const salt = crypto.randomUUID();
+    const hashHex = await hashTotpToken(rawToken, salt);
+
+    const data = await confirmTotp({
+      secret: setupData.secret,
+      totpTokenHash: hashHex,
+      salt,
+      ...reauthPayload
+    });
+    setRecoveryKeys(data.recovery_keys);
+    setSetupData(null);
+    setSetupToken("");
+    onRefresh();
+  };
+
+  const handleConfirmSetup = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
     if (!setupData) return;
+
+    const rawToken = setupToken.replace(/\s/g, "");
+    if (!/^\d{6}$/.test(rawToken)) {
+      setSetupError(t("account.totp.invalidCode", "Please enter a 6-digit code"));
+      return;
+    }
+
+    // Backend enforces step-up re-authentication whenever password, passkey, or prior TOTP exists.
+    const requiresReauth = Boolean(
+      user.totp_enabled ||
+        (user.passkeys_count && user.passkeys_count > 0) ||
+        user.has_password !== false
+    );
+    if (requiresReauth) {
+      setSetupError("");
+      setVerifyAction("confirm");
+      return;
+    }
+
     setSetupLoading(true);
     setSetupError("");
     try {
-      const rawToken = setupToken.replace(/\s/g, "");
-      const salt = crypto.randomUUID();
-      const msgBuffer = new TextEncoder().encode(rawToken + salt);
-      const hashBuffer = await crypto.subtle.digest("SHA-256", msgBuffer);
-      const hashHex = Array.from(new Uint8Array(hashBuffer))
-        .map((b) => b.toString(16).padStart(2, "0"))
-        .join("");
-
-      const data = await confirmTotp({
-        secret: setupData.secret,
-        totpTokenHash: hashHex,
-        salt: salt
-      });
-      setRecoveryKeys(data.recovery_keys);
-      setSetupData(null);
-      setSetupToken("");
-      onRefresh();
-    } catch (err: any) {
-      setSetupError(err.message || t("common.errorNetwork"));
+      await executeConfirmSetup(rawToken);
+    } catch (err: unknown) {
+      setSetupError(formatApiErrorMessage(err, t));
     } finally {
       setSetupLoading(false);
     }
   };
 
-  const handleCopyRecoveryKeys = () => {
+  const handleCopyRecoveryKeys = (): void => {
     if (!recoveryKeys) return;
     navigator.clipboard.writeText(recoveryKeys.join("\n")).then(() => {
       setCopied(true);
@@ -95,39 +119,38 @@ export const TOTPCard: React.FC<TOTPCardProps> = ({ user, onRefresh }) => {
     });
   };
 
-  const handleDisable = async (e: React.SyntheticEvent) => {
-    e.preventDefault();
-    setDisableLoading(true);
-    setDisableError("");
-    try {
-      let passwordPayload = disablePassword;
-      if (user.password_version === 2) {
-        passwordPayload = await hashPasswordClient(disablePassword, user.username);
+  const handleConfirmDisableIntent = (): void => {
+    setDisableDialogOpen(false);
+    setVerifyAction("disable");
+  };
+
+  const handleVerifySubmit = async (reauthPayload: VerifyIdentityPayload): Promise<void> => {
+    if (verifyAction === "confirm") {
+      const rawToken = setupToken.replace(/\s/g, "");
+      try {
+        await executeConfirmSetup(rawToken, reauthPayload);
+        setVerifyAction(null);
+      } catch (err: unknown) {
+        // HTTP 400 indicates step-up reauth succeeded while the 6-digit TOTP token failed/expired.
+        // Return the user to the TOTP code form with the error instead of looping on re-authentication.
+        if (err instanceof ApiError && err.status === 400) {
+          setSetupError(formatApiErrorMessage(err, t));
+          setVerifyAction(null);
+          return;
+        }
+        throw err;
       }
-      await disableTotp(passwordPayload);
-      setDisableDialogOpen(false);
-      setDisablePassword("");
+      return;
+    }
+
+    if (verifyAction === "disable") {
+      await disableTotp(reauthPayload);
+      setVerifyAction(null);
       onRefresh();
-    } catch (err: any) {
-      setDisableError(err.message || t("common.errorNetwork"));
-    } finally {
-      setDisableLoading(false);
     }
   };
 
-  const handleToggleSkipPassword = async (val: boolean) => {
-    setSettingsLoading(true);
-    try {
-      await updateTotpSettings(val);
-      onRefresh();
-    } catch {
-      /* ignore */
-    } finally {
-      setSettingsLoading(false);
-    }
-  };
-
-  // Phase 1: show recovery keys after setup
+  // Show recovery keys immediately after TOTP activation
   if (recoveryKeys) {
     return (
       <TOTPRecoveryKeys
@@ -139,40 +162,48 @@ export const TOTPCard: React.FC<TOTPCardProps> = ({ user, onRefresh }) => {
     );
   }
 
-  // Phase 2: TOTP enabled — show settings
-  if (user.totp_enabled) {
-    return (
-      <TOTPEnabledState
-        user={user}
-        settingsLoading={settingsLoading}
-        onToggleSkipPassword={handleToggleSkipPassword}
-        disableDialogOpen={disableDialogOpen}
-        setDisableDialogOpen={setDisableDialogOpen}
-        disablePassword={disablePassword}
-        setDisablePassword={setDisablePassword}
-        disableError={disableError}
-        setDisableError={setDisableError}
-        disableLoading={disableLoading}
-        onDisable={handleDisable}
-      />
-    );
-  }
-
-  // Phase 3: TOTP not yet enabled — show setup or QR/confirm
   return (
-    <TOTPSetupForm
-      setupData={setupData}
-      setupToken={setupToken}
-      setSetupToken={setSetupToken}
-      setupError={setupError}
-      setupLoading={setupLoading}
-      onStartSetup={handleStartSetup}
-      onConfirmSetup={handleConfirmSetup}
-      onCancel={() => {
-        setSetupData(null);
-        setSetupToken("");
-        setSetupError("");
-      }}
-    />
+    <>
+      {user.totp_enabled ? (
+        <TOTPEnabledState
+          user={user}
+          disableDialogOpen={disableDialogOpen}
+          setDisableDialogOpen={setDisableDialogOpen}
+          onConfirmDisable={handleConfirmDisableIntent}
+        />
+      ) : (
+        <TOTPSetupForm
+          setupData={setupData}
+          setupToken={setupToken}
+          setSetupToken={setSetupToken}
+          setupError={setupError}
+          setupLoading={setupLoading}
+          onStartSetup={handleStartSetup}
+          onConfirmSetup={handleConfirmSetup}
+          onCancel={() => {
+            setSetupData(null);
+            setSetupToken("");
+            setSetupError("");
+          }}
+        />
+      )}
+
+      <VerifyIdentityDialog
+        isOpen={verifyAction !== null}
+        onClose={() => setVerifyAction(null)}
+        user={user}
+        allowedMethods={
+          verifyAction === "disable"
+            ? ["passkey", "totp", "recovery_key"]
+            : ["passkey", "password", "recovery_key"]
+        }
+        title={
+          verifyAction === "disable"
+            ? t("account.totp.disableTitle", "Disable Authenticator App (TOTP)")
+            : t("account.totp.verifyToEnableTitle", "Verify Identity to Enable TOTP")
+        }
+        onVerify={handleVerifySubmit}
+      />
+    </>
   );
 };

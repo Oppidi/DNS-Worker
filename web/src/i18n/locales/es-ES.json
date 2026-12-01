@@ -57,7 +57,11 @@
     "system": "Sistema",
     "created": "Creado",
     "renameProfile": "Renombrar perfil",
-    "modeDemo": "Modo Demo"
+    "modeDemo": "Modo Demo",
+    "menu": "Menú",
+    "enabled": "Activado",
+    "disabled": "Desactivado",
+    "error": "Error"
   },
   "nav": {
     "setup": "Instalación",
@@ -461,7 +465,15 @@
     "disableSelected": "Desactivar ({{count}})",
     "enableBulkSuccess": "Se activaron {{count}} reglas",
     "disableBulkSuccess": "Se desactivaron {{count}} reglas",
-    "toggleBulkFailed": "Error al actualizar el estado de las reglas"
+    "toggleBulkFailed": "Error al actualizar el estado de las reglas",
+    "selectedCount": "{{count}} seleccionadas",
+    "clearSelection": "Cancelar selección",
+    "deleteSelected": "Eliminar ({{count}})",
+    "confirmDeleteBulk": "¿Está seguro de que desea eliminar las {{count}} reglas seleccionadas?",
+    "selectAll": "Seleccionar todo",
+    "selectRow": "Seleccionar regla",
+    "deleteBulkSuccess": "Se eliminaron {{count}} reglas",
+    "deleteBulkFailed": "Error al eliminar reglas en lote"
   },
   "analytics": {
     "customRange": "Periodo personalizado",
@@ -576,7 +588,8 @@
     "exportSuccess": "Registros exportados con éxito",
     "exportError": "Error al exportar los registros",
     "e2eeLockedExportWarning": "Algunos registros están cifrados y actualmente bloqueados; el archivo exportado puede contener marcadores de posición cifrados.",
-    "scrollToTop": "Ir arriba"
+    "scrollToTop": "Ir arriba",
+    "decryptionFailed": "[Error al descifrar]"
   },
   "filtering": {
     "title": "Listas externas",
@@ -896,7 +909,8 @@
       "resetKeypairRecoveryNotice": "Al confirmar, se le solicitará que introduzca su clave de recuperación actual para generar y cifrar el nuevo par de claves.",
       "resetAndInitPasskeySuccess": "¡Par de claves restablecido con éxito y vuelto a cifrar con su Passkey!",
       "resetSuccessEnterRecovery": "Claves antiguas eliminadas. Inicialice un nuevo par de claves con su clave de recuperación.",
-      "resetFailed": "Error al restablecer el par de claves"
+      "resetFailed": "Error al restablecer el par de claves",
+      "allPasskeysEnrolled": "Todas las Passkeys ya están vinculadas al cifrado de extremo a extremo."
     },
     "jwtSecretWarningTitle": "Aviso de seguridad: Secreto JWT débil",
     "jwtSecretWarningDesc": "El JWT_SECRET actual tiene menos de 32 caracteres, lo que presenta riesgos potenciales de seguridad. Configure la variable de entorno KEK_v1 antes de rotar JWT_SECRET para garantizar que las claves TOTP y de recuperación cifradas por sobre sigan siendo descifrables.",
@@ -975,7 +989,8 @@
       "verificationCode": "Código de verificación de 6 dígitos",
       "verifyBtn": "Verificar ahora",
       "enterPassword": "Introduce tu contraseña para confirmar:",
-      "passwordPlaceholder": "Contraseña de la cuenta"
+      "passwordPlaceholder": "Contraseña de la cuenta",
+      "verifyToEnableTitle": "Verificar identidad para activar TOTP"
     },
     "activity": {
       "title": "Registro de actividad de la cuenta",
@@ -1065,7 +1080,11 @@
       "testThis": "Probar esta llave de paso",
       "testSuccess": "Llave de paso verificada con éxito: {{name}}",
       "testCancelled": "Verificación de llave de paso cancelada",
-      "testFailed": "Error al verificar la llave de paso"
+      "testFailed": "Error al verificar la llave de paso",
+      "kindSynced": "Passkey sincronizada",
+      "kindPlatform": "Biometría del dispositivo",
+      "kindHardware": "Llave de hardware",
+      "verifyToAddTitle": "Verificar identidad para añadir Passkey"
     },
     "mfaNone": "Ninguno",
     "resetUserPassword": "Restablecer contraseña",
@@ -1230,7 +1249,16 @@
     "addPassword": "Añadir contraseña",
     "addPasswordBtn": "Añadir contraseña",
     "addPasswordWithPasskey": "Verificar con Passkey y añadir",
-    "passwordAddedSuccess": "¡Contraseña añadida correctamente!"
+    "passwordAddedSuccess": "¡Contraseña añadida correctamente!",
+    "webmcp": {
+      "title": "Interfaz WebMCP para IA del navegador",
+      "browserUnsupported": "navigator.modelContext no es compatible con este navegador",
+      "enabledBadge": "Activado ({{count}} herramientas activas)",
+      "disabledBadge": "Desactivado localmente",
+      "description": "Permite a los agentes de IA compatibles con WebMCP invocar herramientas de diagnóstico y reglas de DNS Worker bajo su sesión desbloqueada y confirmación humana (HITL).",
+      "unsupportedHint": "No se detectó navigator.modelContext (API experimental del navegador; p. ej., active #enable-webmcp-testing en Chrome). Su preferencia se guarda localmente y las demás funciones no se ven afectadas.",
+      "activeToolsLabel": "Herramientas activas en la sesión actual:"
+    }
   },
   "intro": {
     "item1Title": "DNS Worker de protección",
@@ -1398,7 +1426,11 @@
       "channelLatestVersion": "Última versión del canal",
       "otherChannelBadge": "Otro canal",
       "channelSwitchHint": "Ejecutándose actualmente en el canal {{current}}. Ejecuta el siguiente comando en el host si deseas cambiar a {{target}}.",
-      "sudoToggle": "Usar sudo"
+      "sudoToggle": "Usar sudo",
+      "configSectionTitle": "Comandos para editar e inspeccionar la configuración",
+      "configEditGuide": "Ejecute los siguientes comandos en la terminal del host para editar el archivo de entorno activo (p. ej. /etc/dns-worker/.env) con su editor predeterminado; haga clic en Reiniciar arriba a la derecha tras guardar.",
+      "configEditLabel": "Editar:",
+      "configShowLabel": "Ruta:"
     }
   },
   "migrationAlert": {
