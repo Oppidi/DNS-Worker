@@ -58,7 +58,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "deepmerge": "^4.3.1",
-    "minimatch": "^11.0.1"
+    "minimatch": ">=11.0.7"
   },
   "allowScripts": {
     "esbuild@0.28.2": true
