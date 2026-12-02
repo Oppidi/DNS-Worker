@@ -54,6 +54,7 @@ interface UpdateProfileSettingsInput extends Record<string, unknown> {
   ecs_use_client_ip?: boolean;
   best_effort_ech_enabled?: boolean;
   best_effort_ech_fronting_domain?: string;
+  best_effort_ech_skip_existing?: boolean;
 }
 
 interface TogglePauseFilteringInput extends Record<string, unknown> {
@@ -186,6 +187,10 @@ export function createProfilesWebMcpTools(deps: ProfilesToolDeps): AppToolDefini
         ecs_use_client_ip: { type: "boolean", description: "Derive ECS prefix from client IP." },
         best_effort_ech_enabled: { type: "boolean", description: "Enable Best-Effort ECH mitigation." },
         best_effort_ech_fronting_domain: { type: "string", description: "Optional ECH fronting domain." },
+        best_effort_ech_skip_existing: {
+          type: "boolean",
+          description: "Skip rewriting Type 65/64 records that already contain an ECH config.",
+        },
       },
       additionalProperties: false,
     },
@@ -223,6 +228,7 @@ export function createProfilesWebMcpTools(deps: ProfilesToolDeps): AppToolDefini
         "ecs_use_client_ip",
         "best_effort_ech_enabled",
         "best_effort_ech_fronting_domain",
+        "best_effort_ech_skip_existing",
       ];
       if (!patchKeys.some((k) => raw[k] !== undefined)) {
         return { ok: false, error: "Provide at least one Profile field or setting to update." };
@@ -273,7 +279,13 @@ export function createProfilesWebMcpTools(deps: ProfilesToolDeps): AppToolDefini
         parsed.log_retention_days = raw.log_retention_days;
       }
 
-      for (const boolKey of ["skip_log_on_pass", "ecs_enabled", "ecs_use_client_ip", "best_effort_ech_enabled"] as const) {
+      for (const boolKey of [
+        "skip_log_on_pass",
+        "ecs_enabled",
+        "ecs_use_client_ip",
+        "best_effort_ech_enabled",
+        "best_effort_ech_skip_existing",
+      ] as const) {
         if (raw[boolKey] !== undefined) {
           if (typeof raw[boolKey] !== "boolean") {
             return { ok: false, error: `${boolKey} must be a boolean.` };
@@ -326,6 +338,11 @@ export function createProfilesWebMcpTools(deps: ProfilesToolDeps): AppToolDefini
             : currentSettings.best_effort_ech?.fronting_domain !== undefined
             ? { fronting_domain: currentSettings.best_effort_ech.fronting_domain }
             : {}),
+          ...(input.best_effort_ech_skip_existing !== undefined
+            ? { skip_existing: input.best_effort_ech_skip_existing }
+            : currentSettings.best_effort_ech?.skip_existing !== undefined
+            ? { skip_existing: currentSettings.best_effort_ech.skip_existing }
+            : {}),
         },
       };
 
@@ -349,6 +366,7 @@ export function createProfilesWebMcpTools(deps: ProfilesToolDeps): AppToolDefini
         input.ecs_use_client_ip,
         input.best_effort_ech_enabled,
         input.best_effort_ech_fronting_domain,
+        input.best_effort_ech_skip_existing,
       ].some((v) => v !== undefined);
 
       if (input.name && input.name !== profile.name) {

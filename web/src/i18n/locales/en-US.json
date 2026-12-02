@@ -768,6 +768,8 @@
     "echFrontingDesc": "Domain name visible in plaintext on the outer TLS handshake",
     "echFrontingCustomPlaceholder": "Enter custom fronting domain, e.g. crypto.cloudflare.com",
     "echPreferred": "Recommended",
+    "echSkipExisting": "Fill Missing ECH Only",
+    "echSkipExistingDesc": "When enabled, preserves upstream Type 65/64 records that already contain an ECH config without rewriting their outer SNI; injects ECH only for Cloudflare-proxied domains missing it.",
     "whatIsEch": "What is ECH (Encrypted Client Hello)?",
     "echHelpDesc": "ECH (Encrypted Client Hello) is a crucial TLS 1.3 privacy extension that fully encrypts the real Server Name Indication (Inner SNI), exposing only a fronting domain (Outer SNI) to network observers.",
     "echHelpBenefit1": "Prevents ISPs and eavesdroppers from inspecting the exact domain or subdomain you are visiting",

@@ -1,6 +1,92 @@
 import { DEFAULT_ECH_FRONTING_DOMAIN, CLOUDFLARE_DEFAULT_ECH_BASE64 } from "./constants";
 import { getActiveCfEchConfig } from "./sync";
 
+interface ParsedEchConfigV13 {
+  configId: number;
+  kemId: number;
+  publicKey: Uint8Array;
+  cipherSuites: Uint8Array;
+  maxNameLen: number;
+  publicName: string;
+  extensions: Uint8Array;
+}
+
+/**
+ * Parses a Base64-encoded RFC draft-13 (0xfe0d) ECHConfigList and extracts its primary entry.
+ * Returns null if the payload is malformed, truncated, or uses another version.
+ */
+function parseEchConfigV13(rawBase64: string): ParsedEchConfigV13 | null {
+  try {
+    const binary = atob(rawBase64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+
+    if (bytes.length < 16) return null;
+
+    // uint16 list_len: bytes[0..1]
+    // uint16 version: bytes[2..3] (0xfe0d)
+    const version = (bytes[2] << 8) | bytes[3];
+    if (version !== 0xfe0d) return null;
+
+    // ECHConfigContents:
+    // uint8 config_id: bytes[6]
+    // uint16 kem_id: bytes[7..8]
+    // uint16 pk_len: bytes[9..10]
+    const configId = bytes[6];
+    const kemId = (bytes[7] << 8) | bytes[8];
+    const pkLen = (bytes[9] << 8) | bytes[10];
+    const pkStart = 11;
+    const pkEnd = pkStart + pkLen;
+    if (pkEnd + 4 > bytes.length) return null;
+    const publicKey = bytes.slice(pkStart, pkEnd);
+
+    let offset = pkEnd;
+    const csLen = (bytes[offset] << 8) | bytes[offset + 1];
+    offset += 2;
+    if (offset + csLen + 2 > bytes.length) return null;
+    const cipherSuites = bytes.slice(offset, offset + csLen);
+    offset += csLen;
+
+    const maxNameLen = bytes[offset++];
+    const oldNameLen = bytes[offset++];
+    if (offset + oldNameLen + 2 > bytes.length) return null;
+    let publicName = "";
+    for (let i = 0; i < oldNameLen; i++) {
+      publicName += String.fromCharCode(bytes[offset + i]);
+    }
+    offset += oldNameLen;
+
+    const extLen = (bytes[offset] << 8) | bytes[offset + 1];
+    offset += 2;
+    if (offset + extLen > bytes.length) return null;
+    const extensions = bytes.slice(offset, offset + extLen);
+
+    return {
+      configId,
+      kemId,
+      publicKey,
+      cipherSuites,
+      maxNameLen,
+      publicName: publicName.trim().toLowerCase(),
+      extensions,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Extracts the plaintext outer SNI (`public_name`) from an RFC draft-13 ECHConfigList Base64 payload.
+ *
+ * @param rawBase64 - Base64-encoded ECHConfigList.
+ * @returns Normalized lowercase `public_name`, or null if unavailable.
+ */
+export function extractEchPublicName(rawBase64: string): string | null {
+  return parseEchConfigV13(rawBase64)?.publicName ?? null;
+}
+
 /**
  * Rebuilds an existing RFC draft-13 ECHConfigList by replacing its public_name (outer SNI)
  * with the specified fronting domain, keeping Cloudflare's exact public key, config_id, and cipher suites.
@@ -14,49 +100,14 @@ export function rebuildEchWithFronting(
   newFrontingDomain: string = DEFAULT_ECH_FRONTING_DOMAIN
 ): string {
   try {
-    const binary = atob(rawBase64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-
-    if (bytes.length < 16) return rawBase64;
-
-    // uint16 list_len: bytes[0..1]
-    // uint16 version: bytes[2..3] (0xfe0d)
-    const version = (bytes[2] << 8) | bytes[3];
-    if (version !== 0xfe0d) return rawBase64;
-
-    // ECHConfigContents:
-    // uint8 config_id: bytes[6]
-    // uint16 kem_id: bytes[7..8]
-    // uint16 pk_len: bytes[9..10]
-    const configId = bytes[6];
-    const kemId = (bytes[7] << 8) | bytes[8];
-    const pkLen = (bytes[9] << 8) | bytes[10];
-    const pkStart = 11;
-    const pkEnd = pkStart + pkLen;
-    if (pkEnd + 4 > bytes.length) return rawBase64;
-    const publicKey = bytes.slice(pkStart, pkEnd);
-
-    let offset = pkEnd;
-    const csLen = (bytes[offset] << 8) | bytes[offset + 1];
-    offset += 2;
-    if (offset + csLen + 2 > bytes.length) return rawBase64;
-    const cipherSuites = bytes.slice(offset, offset + csLen);
-    offset += csLen;
-
-    const maxNameLen = bytes[offset++];
-    const oldNameLen = bytes[offset++];
-    if (offset + oldNameLen + 2 > bytes.length) return rawBase64;
-    offset += oldNameLen;
-
-    const extLen = (bytes[offset] << 8) | bytes[offset + 1];
-    offset += 2;
-    if (offset + extLen > bytes.length) return rawBase64;
-    const extensions = bytes.slice(offset, offset + extLen);
+    const parsed = parseEchConfigV13(rawBase64);
+    if (!parsed) return rawBase64;
 
     const targetName = (newFrontingDomain || DEFAULT_ECH_FRONTING_DOMAIN).trim().toLowerCase();
+    if (parsed.publicName === targetName) {
+      return rawBase64;
+    }
+
     const nameBytes = new Uint8Array(targetName.length);
     for (let i = 0; i < targetName.length; i++) {
       nameBytes[i] = targetName.charCodeAt(i);
@@ -64,21 +115,21 @@ export function rebuildEchWithFronting(
 
     // Assemble new ECHConfigContents
     const contents: number[] = [
-      configId,
-      (kemId >> 8) & 0xff,
-      kemId & 0xff,
-      (pkLen >> 8) & 0xff,
-      pkLen & 0xff,
-      ...Array.from(publicKey),
-      (csLen >> 8) & 0xff,
-      csLen & 0xff,
-      ...Array.from(cipherSuites),
-      maxNameLen,
+      parsed.configId,
+      (parsed.kemId >> 8) & 0xff,
+      parsed.kemId & 0xff,
+      (parsed.publicKey.length >> 8) & 0xff,
+      parsed.publicKey.length & 0xff,
+      ...Array.from(parsed.publicKey),
+      (parsed.cipherSuites.length >> 8) & 0xff,
+      parsed.cipherSuites.length & 0xff,
+      ...Array.from(parsed.cipherSuites),
+      parsed.maxNameLen,
       nameBytes.length,
       ...Array.from(nameBytes),
-      (extLen >> 8) & 0xff,
-      extLen & 0xff,
-      ...Array.from(extensions)
+      (parsed.extensions.length >> 8) & 0xff,
+      parsed.extensions.length & 0xff,
+      ...Array.from(parsed.extensions)
     ];
 
     // ECHConfig

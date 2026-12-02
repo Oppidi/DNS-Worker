@@ -246,6 +246,22 @@ export async function handleProfilesCoreRequest(
       }
     }
 
+    if (newSettings.best_effort_ech !== undefined) {
+      const ech = newSettings.best_effort_ech;
+      if (typeof ech === 'boolean') {
+        newSettings.best_effort_ech = { enabled: ech, skip_existing: false };
+      } else if (!ech || typeof ech !== 'object' || Array.isArray(ech) || typeof ech.enabled !== 'boolean') {
+        return new Response("Invalid best_effort_ech configuration.", { status: 400 });
+      } else {
+        if (ech.fronting_domain !== undefined && typeof ech.fronting_domain !== 'string') {
+          return new Response("Invalid best_effort_ech.fronting_domain value.", { status: 400 });
+        }
+        if (ech.skip_existing !== undefined && typeof ech.skip_existing !== 'boolean') {
+          return new Response("Invalid best_effort_ech.skip_existing value.", { status: 400 });
+        }
+      }
+    }
+
     // 检查旧配置中的 log_retention_days 与 pause_filtering
     const oldProfile = await profileModel.getById(profileId);
     let oldDays = 30;
