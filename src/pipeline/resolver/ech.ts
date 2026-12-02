@@ -3,6 +3,8 @@ import { buildDNSQuery, buildResponse, parseDNSAnswer } from "../../utils/dns";
 import {
   isCloudflareIp,
   buildCloudflareEchConfig,
+  extractEchPublicName,
+  injectEchIntoHttpsPacket,
   DEFAULT_ECH_FRONTING_DOMAIN,
   ensureCloudflareIpRangesLoaded
 } from "../../utils/ech";
@@ -113,76 +115,123 @@ export async function processBestEffortEch(
 
     // 3. Best-Effort ECH Rewrite for Cloudflare-fronted domains
     if (isEchActive) {
+      const skipExisting =
+        typeof settings.best_effort_ech === "object" &&
+        Boolean(settings.best_effort_ech?.skip_existing);
+
+      const frontingDomain = (
+        context.env.SERVERFULL_ECH_FRONTING_DOMAIN ||
+        (typeof settings.best_effort_ech === "object" && settings.best_effort_ech?.fronting_domain) ||
+        DEFAULT_ECH_FRONTING_DOMAIN
+      ).trim().toLowerCase();
+
+      const serviceAnswers = parsedAnswers.filter(
+        (a) => (a.type === "HTTPS" || a.type === "SVCB") && /^[1-9]\d*\s/.test(a.data)
+      );
+
+      // Fast path: if upstream already provides ServiceMode HTTPS/SVCB records and every record satisfies
+      // either skip_existing or already carries the target fronting public_name, pass upstream response through.
+      if (serviceAnswers.length > 0) {
+        const allHaveEch = serviceAnswers.every((a) => /\bech=([A-Za-z0-9+/=]+)/.test(a.data));
+        if (allHaveEch) {
+          if (skipExisting) {
+            return { answer, parsedAnswers, effectiveReason };
+          }
+          const allMatchFronting = serviceAnswers.every((a) => {
+            const match = a.data.match(/\bech=([A-Za-z0-9+/=]+)/);
+            return Boolean(match && extractEchPublicName(match[1]) === frontingDomain);
+          });
+          if (allMatchFronting) {
+            return { answer, parsedAnswers, effectiveReason };
+          }
+        }
+      }
+
       await ensureCloudflareIpRangesLoaded(context.env.DB);
       const existingIpv4s: string[] = [];
       const existingIpv6s: string[] = [];
       let existingEch: string | undefined;
 
-    for (const a of parsedAnswers) {
-      const v4Match = a.data.match(/ipv4hint=([^\s]+)/);
-      if (v4Match) existingIpv4s.push(...v4Match[1].split(","));
+      for (const a of parsedAnswers) {
+        const v4Match = a.data.match(/ipv4hint=([^\s]+)/);
+        if (v4Match) existingIpv4s.push(...v4Match[1].split(","));
 
-      const v6Match = a.data.match(/ipv6hint=([^\s]+)/);
-      if (v6Match) existingIpv6s.push(...v6Match[1].split(","));
+        const v6Match = a.data.match(/ipv6hint=([^\s]+)/);
+        if (v6Match) existingIpv6s.push(...v6Match[1].split(","));
 
-      const echMatch = a.data.match(/ech=([A-Za-z0-9+/=]+)/);
-      if (echMatch) {
-        existingEch = echMatch[1];
+        const echMatch = a.data.match(/\bech=([A-Za-z0-9+/=]+)/);
+        if (echMatch) {
+          existingEch = echMatch[1];
+        }
       }
-    }
 
-    let isCf = existingIpv4s.some(isCloudflareIp) || existingIpv6s.some(isCloudflareIp);
+      let isCf = existingIpv4s.some(isCloudflareIp) || existingIpv6s.some(isCloudflareIp);
 
-    // If existing hints do not confirm Cloudflare proxying, probe A records
-    if (!isCf) {
-      try {
-        const aQueryRaw = buildDNSQuery(query.name, "A");
-        const aRes = await probeResolver(
-          request,
-          { name: query.name, type: "A", raw: aQueryRaw },
-          context,
-          settings,
-          "PASS"
-        );
-        if (aRes.answer && aRes.answer.length > 0) {
-          const aAnswers = parseDNSAnswer(aRes.answer);
-          for (const ans of aAnswers) {
-            if (ans.type === "A") {
-              existingIpv4s.push(ans.data);
-              if (isCloudflareIp(ans.data)) isCf = true;
+      // If existing hints do not confirm Cloudflare proxying, probe A records
+      if (!isCf) {
+        try {
+          const aQueryRaw = buildDNSQuery(query.name, "A");
+          const aRes = await probeResolver(
+            request,
+            { name: query.name, type: "A", raw: aQueryRaw },
+            context,
+            settings,
+            "PASS"
+          );
+          if (aRes.answer && aRes.answer.length > 0) {
+            const aAnswers = parseDNSAnswer(aRes.answer);
+            for (const ans of aAnswers) {
+              if (ans.type === "A") {
+                existingIpv4s.push(ans.data);
+                if (isCloudflareIp(ans.data)) isCf = true;
+              }
             }
           }
+        } catch (e) {
+          console.warn("Failed to probe A records for ECH check:", e);
         }
-      } catch (e) {
-        console.warn("Failed to probe A records for ECH check:", e);
+      }
+
+      if (isCf) {
+        if (serviceAnswers.length > 0) {
+          const patched = injectEchIntoHttpsPacket(initialAnswer, (recordExistingEch) => {
+            if (recordExistingEch) {
+              if (skipExisting) return null;
+              if (extractEchPublicName(recordExistingEch) === frontingDomain) return null;
+            }
+            return buildCloudflareEchConfig(frontingDomain, recordExistingEch);
+          });
+
+          if (patched) {
+            if (patched.modified) {
+              answer = patched.packet;
+              parsedAnswers = parseDNSAnswer(answer);
+              effectiveReason = "ECH Rewritten";
+            }
+            return { answer, parsedAnswers, effectiveReason };
+          }
+        }
+
+        // Fallback synthesis when upstream returned NODATA / empty answer for Cloudflare-fronted domain
+        const echConfigBase64 = buildCloudflareEchConfig(frontingDomain, existingEch);
+        const targetType =
+          query.type === "SVCB" || query.type === "TYPE64" ? "SVCB" : "HTTPS";
+
+        const params: string[] = ["alpn=h3,h2"];
+        if (existingIpv4s.length > 0) {
+          params.push(`ipv4hint=${Array.from(new Set(existingIpv4s)).join(",")}`);
+        }
+        params.push(`ech=${echConfigBase64}`);
+        if (existingIpv6s.length > 0) {
+          params.push(`ipv6hint=${Array.from(new Set(existingIpv6s)).join(",")}`);
+        }
+
+        const rdataValue = `1 . ${params.join(" ")}`;
+        answer = buildResponse(query.raw, targetType, rdataValue, 300, 0);
+        parsedAnswers = parseDNSAnswer(answer);
+        effectiveReason = "ECH Rewritten";
       }
     }
-
-    if (isCf) {
-      const frontingDomain =
-        context.env.SERVERFULL_ECH_FRONTING_DOMAIN ||
-        (typeof settings.best_effort_ech === "object" && settings.best_effort_ech?.fronting_domain) ||
-        DEFAULT_ECH_FRONTING_DOMAIN;
-
-      const echConfigBase64 = buildCloudflareEchConfig(frontingDomain, existingEch);
-      const targetType =
-        query.type === "SVCB" || query.type === "TYPE64" ? "SVCB" : "HTTPS";
-
-      const params: string[] = ["alpn=h3,h2"];
-      if (existingIpv4s.length > 0) {
-        params.push(`ipv4hint=${Array.from(new Set(existingIpv4s)).join(",")}`);
-      }
-      params.push(`ech=${echConfigBase64}`);
-      if (existingIpv6s.length > 0) {
-        params.push(`ipv6hint=${Array.from(new Set(existingIpv6s)).join(",")}`);
-      }
-
-      const rdataValue = `1 . ${params.join(" ")}`;
-      answer = buildResponse(query.raw, targetType, rdataValue, 300, 0);
-      parsedAnswers = parseDNSAnswer(answer);
-      effectiveReason = "ECH Rewritten";
-    }
-  }
 }
 
   return { answer, parsedAnswers, effectiveReason };

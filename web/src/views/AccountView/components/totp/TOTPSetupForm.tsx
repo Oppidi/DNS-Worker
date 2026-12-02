@@ -132,6 +132,7 @@ export const TOTPSetupForm: React.FC<TOTPSetupFormProps> = ({
                 value={setupToken}
                 onChange={setSetupToken}
                 disabled={setupLoading}
+                autoFocus
               />
             </FormGroup>
             <div className="flex gap-2">

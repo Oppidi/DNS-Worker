@@ -29,19 +29,43 @@ export const DigitInput = forwardRef<DigitInputRef, DigitInputProps>(({
 
   useImperativeHandle(ref, () => ({
     focus: () => {
-      inputsRef.current[0]?.focus();
+      const target = inputsRef.current[0];
+      if (target && !disabled) {
+        target.focus();
+        target.select();
+      }
     }
   }));
 
   // Initialize or update the refs array size when length changes
   useEffect(() => {
     inputsRef.current = inputsRef.current.slice(0, length);
-    if (autoFocus) {
-      setTimeout(() => {
-        inputsRef.current[0]?.focus();
-      }, 50);
+    if (!autoFocus || disabled) {
+      return;
     }
-  }, [length, autoFocus]);
+
+    const focusTimer = window.setTimeout(() => {
+      const target = inputsRef.current[0];
+      if (target && !disabled) {
+        target.focus();
+        target.select();
+      }
+    }, 80);
+
+    return () => {
+      window.clearTimeout(focusTimer);
+    };
+  }, [length, autoFocus, disabled]);
+
+  /**
+   * Selects the digit inside an input cell on focus or click so typing
+   * replaces the current character cleanly even with `maxLength={1}`.
+   */
+  const handleSelectCell = (
+    e: React.FocusEvent<HTMLInputElement> | React.MouseEvent<HTMLInputElement>
+  ): void => {
+    e.currentTarget.select();
+  };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>, index: number) => {
     const val = e.target.value;
@@ -124,6 +148,8 @@ export const DigitInput = forwardRef<DigitInputRef, DigitInputProps>(({
           disabled={disabled}
           onChange={(e) => handleChange(e, index)}
           onKeyDown={(e) => handleKeyDown(e, index)}
+          onFocus={handleSelectCell}
+          onClick={handleSelectCell}
           onPaste={handlePaste}
           autoComplete="one-time-code"
           className={`w-10 h-12 text-center text-xl font-bold rounded-lg border-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 ${

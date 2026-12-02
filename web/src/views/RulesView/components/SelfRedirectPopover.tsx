@@ -1,56 +1,145 @@
-import React from "react";
-import { Button, Intent, PopoverNext, Tag } from "@blueprintjs/core";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Button,
+  Dialog,
+  DialogBody,
+  DialogFooter,
+  FormGroup,
+  InputGroup,
+  Intent,
+  Menu,
+  MenuItem,
+  PopoverNext,
+  Tag,
+} from "@blueprintjs/core";
+import { Globe } from "lucide-react";
 import type { TFunction } from "i18next";
 
 export interface SelfRedirectPopoverProps {
   isOpen: boolean;
   onInteraction: (nextOpenState: boolean) => void;
-  onApply: () => void;
+  onApply: (targetCname?: string) => void;
+  substituteDomain: string;
   t: TFunction;
 }
 
 /**
- * Interactive popover tag offering to prefill a self-redirect CNAME rule
- * pointing at the current dashboard host.
+ * Trigger tag and modal dialog offering to prefill a self-redirect CNAME rule
+ * for Cloudflare-proxied dashboard domains, prefilled with `SUBSTITUTE_DOMAIN`
+ * and selectable or editable by the user.
  */
 export const SelfRedirectPopover: React.FC<SelfRedirectPopoverProps> = ({
   isOpen,
   onInteraction,
   onApply,
+  substituteDomain,
   t,
-}) => (
-  <PopoverNext
-    isOpen={isOpen}
-    onInteraction={onInteraction}
-    placement="bottom-end"
-    portalClassName="z-20000"
-    content={
-      <div className="p-4 w-72 sm:w-80 space-y-3 text-sm">
-        <p className="text-xs text-gray-700 dark:text-gray-300 leading-relaxed m-0">
-          {t(
-            "rules.addSelfRedirectPrompt",
-            "是否增加指向本站的 CNAME 规则，用于地区网络优化（中国大陆用户推荐）？"
-          )}
-        </p>
-        <div className="flex justify-end gap-2 pt-1">
-          <Button
-            size="small"
-            variant="minimal"
-            text={t("common.no", "否")}
-            onClick={() => onInteraction(false)}
+}) => {
+  const defaultTarget = substituteDomain || "www.wto.org";
+  const [targetDomain, setTargetDomain] = useState<string>(defaultTarget);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setTargetDomain(defaultTarget);
+    const timer = window.setTimeout(() => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, defaultTarget]);
+
+  const targetMenu = (
+    <Menu className="min-w-72">
+      <MenuItem
+        text={defaultTarget}
+        className="font-mono text-xs"
+        onClick={() => setTargetDomain(defaultTarget)}
+      />
+    </Menu>
+  );
+
+  const handleConfirm = (e: React.FormEvent): void => {
+    e.preventDefault();
+    const cleaned = targetDomain.trim();
+    if (!cleaned) return;
+    onApply(cleaned);
+  };
+
+  return (
+    <>
+      <Tag
+        minimal
+        interactive
+        intent={Intent.PRIMARY}
+        className="cursor-pointer select-none font-medium"
+        onClick={() => onInteraction(true)}
+      >
+        {t("rules.addSelfRedirectTag", "增加本站重定向？")}
+      </Tag>
+
+      <Dialog
+        isOpen={isOpen}
+        onClose={() => onInteraction(false)}
+        title={t("rules.selfRedirectDialogTitle", "增加本站重定向")}
+        icon={<Globe size={18} />}
+        style={{ width: "480px", maxWidth: "95vw" }}
+      >
+        <form onSubmit={handleConfirm}>
+          <DialogBody className="space-y-4">
+            <p className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed m-0">
+              {t(
+                "rules.addSelfRedirectPrompt",
+                "是否增加指向本站的 CNAME 规则，用于地区网络优化（中国大陆用户推荐）？"
+              )}
+            </p>
+
+            <FormGroup
+              label={t("rules.selfRedirectTargetLabel", "目标 CNAME 域名")}
+              className="mb-0"
+            >
+              <InputGroup
+                fill
+                inputRef={inputRef}
+                placeholder={defaultTarget}
+                value={targetDomain}
+                onChange={(e) => setTargetDomain(e.target.value)}
+                onFocus={(e) => e.currentTarget.select()}
+                className="font-mono text-sm"
+                rightElement={
+                  <PopoverNext
+                    content={targetMenu}
+                    placement="bottom-end"
+                    animation="minimal"
+                    arrow={false}
+                    portalClassName="z-20000"
+                  >
+                    <Button variant="minimal" icon="chevron-down" />
+                  </PopoverNext>
+                }
+              />
+            </FormGroup>
+          </DialogBody>
+
+          <DialogFooter
+            actions={
+              <>
+                <Button
+                  type="button"
+                  text={t("common.cancel", "取消")}
+                  onClick={() => onInteraction(false)}
+                />
+                <Button
+                  type="submit"
+                  intent={Intent.PRIMARY}
+                  text={t("common.confirm", "确认")}
+                  disabled={!targetDomain.trim()}
+                />
+              </>
+            }
           />
-          <Button
-            size="small"
-            intent={Intent.PRIMARY}
-            text={t("common.yes", "是")}
-            onClick={onApply}
-          />
-        </div>
-      </div>
-    }
-  >
-    <Tag minimal interactive intent={Intent.PRIMARY} className="cursor-pointer select-none font-medium">
-      {t("rules.addSelfRedirectTag", "增加本站重定向？")}
-    </Tag>
-  </PopoverNext>
-);
+        </form>
+      </Dialog>
+    </>
+  );
+};

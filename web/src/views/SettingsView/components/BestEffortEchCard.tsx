@@ -60,12 +60,17 @@ export const BestEffortEchCard: React.FC<BestEffortEchCardProps> = ({ settings, 
     ? settings.best_effort_ech.fronting_domain
     : "cloudflare-ech.com";
 
+  const skipExisting =
+    typeof settings.best_effort_ech === "object" &&
+    Boolean(settings.best_effort_ech?.skip_existing);
+
   const handleToggle = (checked: boolean) => {
     setSettings({
       ...settings,
       best_effort_ech: {
         enabled: checked,
         fronting_domain: currentFronting || "cloudflare-ech.com",
+        skip_existing: skipExisting,
       },
     });
   };
@@ -76,6 +81,18 @@ export const BestEffortEchCard: React.FC<BestEffortEchCardProps> = ({ settings, 
       best_effort_ech: {
         enabled: isEnabled,
         fronting_domain: domain,
+        skip_existing: skipExisting,
+      },
+    });
+  };
+
+  const handleSkipExistingToggle = (checked: boolean) => {
+    setSettings({
+      ...settings,
+      best_effort_ech: {
+        enabled: isEnabled,
+        fronting_domain: currentFronting || "cloudflare-ech.com",
+        skip_existing: checked,
       },
     });
   };
@@ -144,7 +161,7 @@ export const BestEffortEchCard: React.FC<BestEffortEchCardProps> = ({ settings, 
         <p className="text-xs opacity-60 leading-relaxed">
           {t(
             "settings.echDesc",
-            "针对由 Cloudflare 代理的域名，当查询 HTTPS (Type 65) 或 SVCB (Type 64) 记录且上游未配置 ECH 时，自动重写注入 ECH 参数以保护 SNI 隐私。"
+            "针对由 Cloudflare 代理的域名，当查询 HTTPS (Type 65) 或 SVCB (Type 64) 记录时，自动重写注入 ECH 参数与表层 SNI 以保护访问隐私。"
           )}
         </p>
 
@@ -172,6 +189,20 @@ export const BestEffortEchCard: React.FC<BestEffortEchCardProps> = ({ settings, 
                 }
               />
             </FormGroup>
+
+            <div className="pt-1">
+              <Switch
+                label={t("settings.echSkipExisting", "仅缺失补全")}
+                checked={skipExisting}
+                onChange={(e) => handleSkipExistingToggle(e.currentTarget.checked)}
+              />
+              <p className="text-xs opacity-60 leading-relaxed pl-1">
+                {t(
+                  "settings.echSkipExistingDesc",
+                  "开启后，若上游 Type 65/64 应答已包含 ECH 配置则直接透传原记录，不再改写其表层 SNI；仅对缺失 ECH 的 Cloudflare 代理域名注入参数。"
+                )}
+              </p>
+            </div>
           </div>
         )}
       </div>

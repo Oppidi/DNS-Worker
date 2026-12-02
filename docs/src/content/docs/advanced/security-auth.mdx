@@ -54,11 +54,14 @@ Configure your master security keys, Passkeys, and Post-Quantum E2EE directly in
 
 Sensitive server-side MFA credentials at rest—specifically **TOTP secrets (`totp_secret`) and TOTP recovery keys (`totp_recovery_keys`)**—are protected using two-tier envelope encryption (`src/utils/envelope.ts`) *(while DNS query logs use client-key PQC E2EE)*:
 
+- **KEK Derivation**: Uses **HKDF-SHA256** from `KEK_v<N>` with version-scoped `info` binding to derive 256-bit AES-GCM wrapping keys (retaining legacy `SHA-256` KEK derivation and `v0/default` fallback to `JWT_SECRET` for historical records).
+- **Per-Record DEK & AAD Binding**: Generates a fresh 256-bit DEK and 96-bit (12-byte) IV per field, encrypting both payload and wrapped DEK with **AES-256-GCM** and binding `${userId}:totp_secret` / `${userId}:totp_recovery_keys` as Additional Authenticated Data (AAD) to prevent cross-account or cross-column ciphertext substitution.
+
 ```mermaid
 flowchart TD
-    KEK["Key Encryption Key (KEK_v1 / KEK_v2)<br/>(Stored in environment variables or secrets)"]
-    DEK["Per-Record DEK<br/>(Derived / wrapped per encrypted MFA field)"]
-    PAYLOAD["MFA TOTP Secrets & Recovery Keys"]
+    KEK["Key Encryption Key (KEK_v1 / KEK_v2)<br/>(HKDF-SHA256 derived from env vars / secrets)"]
+    DEK["Per-Record DEK<br/>(256-bit CSPRNG key wrapped with AES-256-GCM)"]
+    PAYLOAD["MFA TOTP Secrets & Recovery Keys<br/>(AES-256-GCM + AAD context bound)"]
 
     KEK -->|"Wraps / Unwraps"| DEK
     DEK -->|"Encrypts / Decrypts"| PAYLOAD
@@ -66,12 +69,47 @@ flowchart TD
 
 ### Versioned Key Rotation Without Downtime
 1. The server loads the highest configured key version (`KEK_v2`, etc.) for all newly written encrypted MFA fields.
-2. Older records encrypted with `KEK_v1` or `JWT_SECRET` (v0 fallback) remain decryptable.
-3. Re-encrypting or rotating credentials transparently upgrades them to the active KEK version without downtime.
+2. Older records encrypted with `KEK_v1` or `JWT_SECRET` (`v0` fallback) remain decryptable.
+3. On read or credential rotation, records are transparently re-wrapped under the active KEK version without downtime.
 
 ---
 
-## 3. Security Environment Variables Reference
+## 3. Cryptographic Algorithms & Primitives Reference
+
+This section summarizes the cryptographic primitives, key derivation parameters, and random credential schemes implemented across DNS Worker's frontend, backend, storage, and transport layers.
+
+### 3.1 Passwords, PINs & Recovery Keys
+
+| Credential / Purpose | Algorithms & Parameters | Security Behavior |
+| :--- | :--- | :--- |
+| **Password Client Preprocessing (v2)** | **PBKDF2-HMAC-SHA256** (600,000 iterations, 256-bit, lowercase `username` salt)<br />Login Proof: secondary **PBKDF2-HMAC-SHA256** (100,000 iterations, `serverSalt`) + **HMAC-SHA256** over single-use `nonce` | Inputs are NFC-normalized per NIST SP 800-63B-4; v2 logins transmit an ephemeral challenge response rather than plaintext passwords or static hashes |
+| **Password Server Storage & Verification** | **PBKDF2-HMAC-SHA256** (100,000 iterations, 256-bit, 16-byte CSPRNG salt) | Salt and digest are stored concatenated in Base64 and compared in constant time; passwordless accounts generate a 64-character CSPRNG placeholder before hashing |
+| **Leaked Password k-Anonymity Check** | **SHA-1** (first 5 hex characters computed locally) | Queries the Have I Been Pwned Range API during registration and password changes using only the 5-char SHA-1 prefix |
+| **Lock Screen PIN (4 digits)** | Setup: **PBKDF2-HMAC-SHA256** (600,000 iterations, 256-bit, lowercase `userId` salt)<br />Unlock: **PBKDF2-HMAC-SHA256** (10,000 iterations, 256-bit, lowercase `nonce` salt) | Server stores the client-derived `pin_hash` and verifies unlocks via Nonce challenge-response and constant-time comparison; legacy SHA-256+Salt / PBKDF2 PINs migrate automatically on unlock |
+| **30-Digit Recovery Key** | Format: 5 groups of 6 digits (5 CSPRNG digits + 1 **Modulo 11** check digit)<br />Storage: **SHA-256** hex digest + Envelope Encryption | Normalized (stripped/uppercased) and hashed with SHA-256 before envelope-encrypted storage; single-use rotation invalidates the consumed key immediately upon login |
+
+### 3.2 MFA, Session Tokens & Randomness
+
+| Component / Purpose | Algorithms & Parameters | Security Behavior |
+| :--- | :--- | :--- |
+| **TOTP (RFC 6238)** | **HMAC-SHA1** (20-byte / 160-bit CSPRNG secret Base32-encoded, 30s period, 6-digit truncation)<br />Transport Hash: **SHA-256** (`token + uuidSalt`) | Tolerates ±1 time step with a 90-second single-use anti-replay cache; clients can submit `SHA-256(token + salt)` instead of plaintext digits |
+| **WebAuthn / Passkeys** | **ES256** (COSE `-7`: ECDSA P-256 + SHA-256 with DER-to-P1363 conversion)<br />**RS256** (COSE `-257`: RSASSA-PKCS1-v1_5 + SHA-256)<br />RP ID / ClientData Digest: **SHA-256** | Verifies `rpIdHash`, `challenge`, HTTPS `origin`, UP/UV flags, and strictly monotonic `signCount`; requests the WebAuthn **PRF** extension for client E2EE key unwrapping |
+| **Access Token JWT** | Key Derivation: **SHA-256** (`${JWT_SECRET}:DNS_WORKER_JWT_KEY_SALT_v1` → 256-bit raw key)<br />Signature: **HMAC-SHA512 (`HS512`)** | Rejects unset or preset placeholder secrets and enforces `exp` claim expiration |
+| **Audit Session Hash** | **PBKDF2-HMAC-SHA256** (100 iterations, 256-bit, `userId` deterministic salt) | Produces pseudonymized `sessionHash` values for activity log correlation without storing raw session IDs |
+| **Random Tokens & Sharding** | Access Keys: unbiased `crypto.getRandomValues` sampling over **z-base-32**<br />Session IDs / Nonces / CSRF: Web Crypto CSPRNG<br />DO Routing: 32-bit **FNV-1a** (non-cryptographic hash) | z-base-32 bitmasking (`0x1f`) eliminates modulo bias; `AccessKeyRegistry` Durable Objects partition keys deterministically across 16 shards via FNV-1a |
+
+### 3.3 DNS Log End-to-End Encryption (E2EE) & Transport
+
+| Layer | Algorithms & Parameters | Security Behavior |
+| :--- | :--- | :--- |
+| **Post-Quantum Hybrid E2EE (Standard)** | KEM: **P256-MLKEM768** (ECDH P-256 + NIST FIPS 203 ML-KEM-768; 1249B PK / 1153B ciphertext / 32B shared secret & seed)<br />DEK KDF: **HKDF-SHA256** (`info: "obex-pqc-dek-v2"` → 256-bit AES-GCM)<br />Cipher: **AES-256-GCM** (12-byte random IV) | Ephemeral DEKs live only in Worker isolate memory and rotate hourly while only `kem_ct` is persisted; see [Post-Quantum Zero-Knowledge E2EE](/DNS-Worker/advanced/pqc-e2ee/) |
+| **Classic Log E2EE (Compatibility)** | **ECDH P-256** (per-entry ephemeral keypair) + **AES-256-GCM** (256-bit, 12-byte IV) | Retains decryption compatibility for historical ECDH P-256 encrypted log records |
+| **Client Key Wrapping** | Passkey: **WebAuthn PRF** extension (32-byte account/profile salt) + **AES-256-GCM**<br />Recovery Key: **PBKDF2-HMAC-SHA256** (100,000 iterations, 16-byte random salt) + **AES-256-GCM** | Key generation, unwrapping, and log decryption run inside an isolated Web Worker (`e2eeCrypto.worker.ts`) with explicit buffer zeroization |
+| **Transport & ECH** | DoH (HTTPS) and DoT (TLS; Serverfull validates PEM cert/key files and wildcard SAN coverage via `node:crypto.X509Certificate`)<br />Best-Effort ECH: **RFC draft-13 (`0xfe0d`)** `ECHConfigList` rewriting | Rewrites outer `public_name` SNI fronting while preserving upstream KEM keys and cipher suites |
+
+---
+
+## 4. Security Environment Variables Reference
 
 Configure these variables in `.env` (Serverfull) or as Cloudflare Workers Secrets (`wrangler secret put <NAME>`).
 

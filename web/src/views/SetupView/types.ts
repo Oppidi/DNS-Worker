@@ -19,6 +19,7 @@ export interface ClientInfo {
   dotDomain?: string;
   isServerfull?: boolean;
   mode?: "serverfull" | "cloudflare";
+  isCloudflareDomain?: boolean;
   isDemoMode?: boolean;
   demoDomain?: string;
 }

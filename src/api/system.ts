@@ -1,4 +1,5 @@
 import { Env } from '../types';
+import { ensureCloudflareIpRangesLoaded, isCloudflareIp } from '../utils/ech';
 import { getPresetEchFrontingDomains } from '../utils/ech/constants';
 import { fetchGeoIP } from '../utils/geoip';
 import { isPublicInternetIP } from '../utils/validator';
@@ -16,6 +17,95 @@ import {
   getDemoSubstitutePayload,
   isDemoMode,
 } from '../lib/demoConfig';
+
+const DOH_RESOLVERS = [
+  'https://cloudflare-dns.com/dns-query',
+  'https://1.1.1.1/dns-query'
+] as const;
+
+const cfDomainCache = new Map<string, { value: boolean; expiresAt: number }>();
+const CF_DOMAIN_CACHE_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * Resolves A or AAAA records for a domain via upstream DNS-over-HTTPS JSON endpoints.
+ */
+async function resolvePublicDnsRecords(domain: string, type: 'A' | 'AAAA'): Promise<string[]> {
+  const typeNum = type === 'A' ? 1 : 28;
+  for (const server of DOH_RESOLVERS) {
+    try {
+      const res = await fetch(`${server}?name=${encodeURIComponent(domain)}&type=${type}`, {
+        headers: { Accept: 'application/dns-json' },
+        signal: AbortSignal.timeout(3000)
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { Answer?: Array<{ type: number; data: string }> };
+        if (Array.isArray(data?.Answer) && data.Answer.length > 0) {
+          const records = data.Answer
+            .filter((ans) => ans.type === typeNum && typeof ans.data === 'string')
+            .map((ans) => ans.data.trim())
+            .filter(Boolean);
+          if (records.length > 0) {
+            return records;
+          }
+        }
+      }
+    } catch {
+      // Continue to next DoH resolver
+    }
+  }
+  return [];
+}
+
+function isIpOrLocalHostname(hostname: string): boolean {
+  const clean = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!clean || clean === 'localhost' || clean.endsWith('.local')) return true;
+  if (/^(\d{1,3}\.){3}\d{1,3}$/.test(clean)) return true;
+  if (clean.includes(':')) return true;
+  return false;
+}
+
+/**
+ * Determines whether the current dashboard hostname is proxied behind Cloudflare CDN edge IPs.
+ */
+async function isCloudflareProxiedHost(hostname: string, request: Request, env: Env): Promise<boolean> {
+  const cleanHost = hostname.trim().toLowerCase();
+  if (isIpOrLocalHostname(cleanHost)) {
+    return false;
+  }
+
+  const now = Date.now();
+  const cached = cfDomainCache.get(cleanHost);
+  if (cached && cached.expiresAt > now) {
+    return cached.value;
+  }
+
+  let isCf = false;
+  try {
+    await ensureCloudflareIpRangesLoaded(env.DB);
+    const [v4, v6] = await Promise.all([
+      resolvePublicDnsRecords(cleanHost, 'A'),
+      resolvePublicDnsRecords(cleanHost, 'AAAA')
+    ]);
+    const allIps = [...v4, ...v6];
+    if (allIps.length > 0) {
+      isCf = allIps.some((ip) => isCloudflareIp(ip));
+    } else {
+      // Fallback when outbound DNS is unreachable on Cloudflare Workers edge
+      const cf = (request as { cf?: unknown }).cf;
+      isCf = !detectServerfullMode(env) && Boolean(cf) && request.headers.has('cf-ray');
+    }
+  } catch {
+    const cf = (request as { cf?: unknown }).cf;
+    isCf = !detectServerfullMode(env) && Boolean(cf) && request.headers.has('cf-ray');
+  }
+
+  if (cfDomainCache.size >= 200) {
+    const oldestKey = cfDomainCache.keys().next().value;
+    if (oldestKey !== undefined) cfDomainCache.delete(oldestKey);
+  }
+  cfDomainCache.set(cleanHost, { value: isCf, expiresAt: now + CF_DOMAIN_CACHE_TTL_MS });
+  return isCf;
+}
 
 /**
  * Handles system/utility routes like /api/clientinfo and /api/substitute
@@ -130,6 +220,8 @@ export async function handleSystemRequest(request: Request, env: Env): Promise<R
       }
     }
 
+    const isCloudflareDomain = await isCloudflareProxiedHost(url.hostname, request, env);
+
     return new Response(JSON.stringify({
       ip: clientIp,
       country: country || "UNKNOWN",
@@ -143,7 +235,8 @@ export async function handleSystemRequest(request: Request, env: Env): Promise<R
       substituteDomain: env.SUBSTITUTE_DOMAIN || DEFAULT_SUBSTITUTE_DOMAIN,
       dotDomain: env.SERVERFULL_DOT_DOMAIN || env.DOT_DOMAIN || null,
       isServerfull,
-      mode: isServerfull ? 'serverfull' : 'cloudflare'
+      mode: isServerfull ? 'serverfull' : 'cloudflare',
+      isCloudflareDomain
     }), { headers: { 'Content-Type': 'application/json' } });
   }
 
@@ -158,40 +251,13 @@ export async function handleSystemRequest(request: Request, env: Env): Promise<R
     let substituteDomainIp: string | null = null;
     let substituteDomainIpv6: string | null = null;
 
-    const resolveRecord = async (type: 'A' | 'AAAA'): Promise<string | null> => {
-      const dnsServers = [
-        'https://cloudflare-dns.com/dns-query',
-        'https://1.1.1.1/dns-query'
-      ];
-      for (const server of dnsServers) {
-        try {
-          const res = await fetch(`${server}?name=${subDomain}&type=${type}`, {
-            headers: { 'Accept': 'application/dns-json' },
-            signal: AbortSignal.timeout(3000)
-          });
-          if (res.ok) {
-            const data = await res.json() as any;
-            if (data?.Answer?.length > 0) {
-              const record = data.Answer.find((a: any) => a.type === (type === 'A' ? 1 : 28));
-              if (record?.data) {
-                return record.data;
-              }
-            }
-          }
-        } catch (e) {
-          console.error(`[Substitute Resolve] Failed resolving ${type} via ${server}:`, e);
-        }
-      }
-      return null;
-    };
-
     try {
-      const [ip, ipv6] = await Promise.all([
-        resolveRecord('A'),
-        resolveRecord('AAAA')
+      const [ipv4s, ipv6s] = await Promise.all([
+        resolvePublicDnsRecords(subDomain, 'A'),
+        resolvePublicDnsRecords(subDomain, 'AAAA')
       ]);
-      substituteDomainIp = ip;
-      substituteDomainIpv6 = ipv6;
+      substituteDomainIp = ipv4s[0] ?? null;
+      substituteDomainIpv6 = ipv6s[0] ?? null;
     } catch (e) {
       console.error('[Substitute API] Error resolving substitute domain:', e);
     }
@@ -301,7 +367,7 @@ export async function handleSystemRequest(request: Request, env: Env): Promise<R
 
   if (url.pathname === '/api/resolve') {
     if (isDemoMode(env)) {
-      return new Response(JSON.stringify(getDemoResolvePayload()), {
+      return new Response(JSON.stringify(getDemoResolvePayload(detectServerfullMode(env))), {
         headers: { 'Content-Type': 'application/json' }
       });
     }
@@ -314,59 +380,41 @@ export async function handleSystemRequest(request: Request, env: Env): Promise<R
       });
     }
 
+    await ensureCloudflareIpRangesLoaded(env.DB);
+
     // Direct IPv4 check
     if (/^(\d{1,3}\.){3}\d{1,3}$/.test(domain)) {
-      return new Response(JSON.stringify({ ipv4: [domain], ipv6: [] }), {
+      return new Response(JSON.stringify({ ipv4: [domain], ipv6: [], isCloudflare: isCloudflareIp(domain) }), {
         headers: { 'Content-Type': 'application/json' }
       });
     }
 
     // Direct IPv6 check
     if (/^([0-9a-fA-F]{0,4}:){1,7}[0-9a-fA-F]{0,4}$/.test(domain)) {
-      return new Response(JSON.stringify({ ipv4: [], ipv6: [domain] }), {
+      return new Response(JSON.stringify({ ipv4: [], ipv6: [domain], isCloudflare: isCloudflareIp(domain) }), {
         headers: { 'Content-Type': 'application/json' }
       });
     }
 
-    const resolveDoH = async (type: 'A' | 'AAAA'): Promise<string[]> => {
-      const servers = ['https://cloudflare-dns.com/dns-query', 'https://1.1.1.1/dns-query'];
-      for (const s of servers) {
-        try {
-          const res = await fetch(`${s}?name=${encodeURIComponent(domain)}&type=${type}`, {
-            headers: { Accept: 'application/dns-json' },
-            signal: AbortSignal.timeout(3000)
-          });
-          if (res.ok) {
-            const data = (await res.json()) as { Answer?: Array<{ type: number; data: string }> };
-            if (Array.isArray(data?.Answer) && data.Answer.length > 0) {
-              const typeNum = type === 'A' ? 1 : 28;
-              return data.Answer
-                .filter((ans) => ans.type === typeNum && typeof ans.data === 'string')
-                .map((ans) => ans.data);
-            }
-          }
-        } catch {
-          // Continue to next server
-        }
-      }
-      return [];
-    };
-
     try {
       const [ipv4, ipv6] = await Promise.all([
-        resolveDoH('A'),
-        resolveDoH('AAAA')
+        resolvePublicDnsRecords(domain, 'A'),
+        resolvePublicDnsRecords(domain, 'AAAA')
       ]);
+      const publicV4 = ipv4.filter((ip) => isPublicInternetIP(ip));
+      const publicV6 = ipv6.filter((ip) => isPublicInternetIP(ip));
+      const isCloudflare = publicV4.some((ip) => isCloudflareIp(ip)) || publicV6.some((ip) => isCloudflareIp(ip));
 
       return new Response(JSON.stringify({
-        ipv4: ipv4.filter((ip) => isPublicInternetIP(ip)),
-        ipv6: ipv6.filter((ip) => isPublicInternetIP(ip)),
+        ipv4: publicV4,
+        ipv6: publicV6,
+        isCloudflare,
       }), {
         headers: { 'Content-Type': 'application/json' }
       });
     } catch (e) {
       console.error('DNS resolve failed:', e);
-      return new Response(JSON.stringify({ ipv4: [], ipv6: [], error: 'Internal server error' }), {
+      return new Response(JSON.stringify({ ipv4: [], ipv6: [], isCloudflare: false, error: 'Internal server error' }), {
         status: 500,
         headers: { 'Content-Type': 'application/json' }
       });

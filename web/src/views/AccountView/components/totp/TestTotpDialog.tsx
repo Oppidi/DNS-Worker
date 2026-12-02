@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Dialog,
   Button,
@@ -29,14 +29,32 @@ export const TestTotpDialog: React.FC<TestTotpDialogProps> = ({
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string>("");
   const [success, setSuccess] = useState<boolean>(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const focusTotpInput = (): void => {
+    const target = inputRef.current;
+    if (target && !target.disabled) {
+      target.focus();
+      target.select();
+    }
+  };
 
   useEffect(() => {
-    if (isOpen) {
-      setToken("");
-      setError("");
-      setSuccess(false);
-      setLoading(false);
+    if (!isOpen) {
+      return;
     }
+    setToken("");
+    setError("");
+    setSuccess(false);
+    setLoading(false);
+
+    const focusTimer = window.setTimeout(() => {
+      focusTotpInput();
+    }, 80);
+
+    return () => {
+      window.clearTimeout(focusTimer);
+    };
   }, [isOpen]);
 
   const handleTest = async (codeToTest?: string): Promise<void> => {
@@ -73,6 +91,7 @@ export const TestTotpDialog: React.FC<TestTotpDialogProps> = ({
     <Dialog
       isOpen={isOpen}
       onClose={onClose}
+      onOpened={focusTotpInput}
       title={t("account.totp.testTitle", "Test Authenticator App (TOTP)")}
       icon={<KeyRound size={18} />}
     >
@@ -117,8 +136,11 @@ export const TestTotpDialog: React.FC<TestTotpDialogProps> = ({
           >
             <InputGroup
               id="test-totp-input"
+              inputRef={inputRef}
               value={token}
               onChange={handleChange}
+              onFocus={(e) => e.currentTarget.select()}
+              onClick={(e) => e.currentTarget.select()}
               placeholder="123456"
               maxLength={6}
               autoFocus

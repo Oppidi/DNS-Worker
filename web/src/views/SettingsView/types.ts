@@ -36,6 +36,7 @@ export interface ProfileSettings {
   best_effort_ech?: {
     enabled: boolean;
     fronting_domain?: string;
+    skip_existing?: boolean;
   };
   ttl_override?: TtlOverrideSettings;
   pause_filtering?: PauseFilteringSettings;

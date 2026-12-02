@@ -49,11 +49,12 @@ export const RulesView: React.FC<RulesViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-            {!manager.loading && !manager.hasSelfRedirect && (
+            {!manager.loading && !manager.hasSelfRedirect && manager.isCloudflareDomain && (
               <SelfRedirectPopover
                 isOpen={manager.isPromptOpen}
                 onInteraction={manager.setIsPromptOpen}
                 onApply={manager.handleApplySelfRedirect}
+                substituteDomain={manager.substituteDomain}
                 t={t}
               />
             )}

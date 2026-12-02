@@ -54,11 +54,14 @@ sequenceDiagram
 
 服務端落盤的多因素認證（MFA）敏感憑據——即 **TOTP 金鑰（`totp_secret`）與 TOTP 恢復碼（`totp_recovery_keys`）**——採用兩層信封加密機制（`src/utils/envelope.ts`）保護*（DNS 查詢日誌則使用由客戶端持有私鑰的 PQC E2EE 端到端加密）*：
 
+- **KEK 金鑰派生**：使用 **HKDF-SHA256** 從環境變數 `KEK_v<N>` 派生帶版本上下文的 256-bit AES-GCM 金鑰（相容歷史 `SHA-256` 派生及 `v0/default` 回退至 `JWT_SECRET`）。
+- **DEK 與上下文繫結加密**：每條加密記錄動態生成隨機 256-bit DEK 與 96-bit（12 位元組）IV，分別採用 **AES-256-GCM** 加密明文與包裹 DEK，並傳入 `${userId}:totp_secret` / `${userId}:totp_recovery_keys` 作為附加認證資料（AAD）防止跨賬號/跨欄位密文替換。
+
 ```mermaid
 flowchart TD
-    KEK["密钥加密密钥 (KEK_v1 / KEK_v2)<br/>(保存在安全环境变量或 Cloudflare Secrets 中)"]
-    DEK["单记录数据加密密钥 (DEK)<br/>(为每条加密 MFA 字段独立派生 / 封装)"]
-    PAYLOAD["MFA TOTP 密钥与恢复码"]
+    KEK["密钥加密密钥 (KEK_v1 / KEK_v2)<br/>(HKDF-SHA256 派生，保存在环境变量或 Secrets 中)"]
+    DEK["单记录数据加密密钥 (DEK)<br/>(256-bit CSPRNG 随机生成，AES-256-GCM 包裹)"]
+    PAYLOAD["MFA TOTP 密钥与恢复码<br/>(AES-256-GCM + AAD 绑定加密)"]
 
     KEK -->|"封装 / 解封"| DEK
     DEK -->|"加密 / 解密"| PAYLOAD
@@ -67,11 +70,46 @@ flowchart TD
 ### 無感平滑金鑰輪換
 1. 服務端自動載入最高版本的金鑰（如 `KEK_v2`）加密所有新寫入的 MFA 憑據欄位。
 2. 歷史老資料仍可使用舊版 `KEK_v1` 或 `JWT_SECRET`（`v0` 相容回退）正常解密。
-3. 當重新配置或輪換憑據時，記錄會自動使用當前活躍版本的 KEK 重加密儲存，無需停機遷移。
+3. 當讀取或輪換憑據時，記錄會自動使用當前活躍版本的 KEK 重加密包裹 DEK 並寫回，無需停機遷移。
 
 ---
 
-## 3. 安全環境變數速查
+## 3. 密碼學演算法與憑據規範總覽
+
+以下按功能域彙總 **DNS Worker** 前後端及持久化層實際採用的密碼原語、金鑰派生引數與隨機令牌機制：
+
+### 3.1 口令、PIN 碼與應急恢復金鑰
+
+| 憑據 / 用途 | 演算法與關鍵引數 | 安全機制說明 |
+| :--- | :--- | :--- |
+| **主密碼客戶端預處理（v2）** | **PBKDF2-HMAC-SHA256**（600,000 次迭代，256-bit，鹽為小寫使用者名稱）<br />登入證明：二次 **PBKDF2-HMAC-SHA256**（100,000 次迭代，`serverSalt`）+ **HMAC-SHA256**（對一次性 `nonce` 簽名） | 先按 NIST SP 800-63B-4 做 NFC 規範化；登入 `v2` 流程傳輸一次性挑戰響應證明，不傳明文密碼或長期靜態雜湊 |
+| **主密碼服務端儲存與校驗** | **PBKDF2-HMAC-SHA256**（100,000 次迭代，256-bit，16 位元組 CSPRNG 隨機鹽） | 鹽與摘要拼接後 Base64 儲存，採用恆定時間位元組比較校驗；無密碼賬號生成 64 字元 CSPRNG 佔位串後再雜湊 |
+| **密碼洩露 k-匿名檢查** | **SHA-1**（本地截斷前 5 位 hex 字首） | 註冊與改密前本地計算 SHA-1 字首並查詢 Have I Been Pwned Range API，僅傳送前 5 位雜湊字首 |
+| **鎖屏 PIN 碼（4 位數字）** | 設定：**PBKDF2-HMAC-SHA256**（600,000 次迭代，256-bit，小寫 `userId` 作鹽）<br />解鎖：**PBKDF2-HMAC-SHA256**（10,000 次迭代，256-bit，小寫 `nonce` 作鹽） | 解鎖採用 Nonce 挑戰-響應 + 恆定時間比對；相容舊版 Base64 SHA-256+Salt / PBKDF2 並在驗證成功時自動升級 |
+| **30 位應急恢復金鑰** | 格式：5 組 6 位數字（前 5 位 `crypto.getRandomValues`，第 6 位 **Modulo 11** 校驗位）<br />儲存：**SHA-256** 不可逆摘要 + 服務端信封加密 | 規範化去分隔符與空白並轉大寫後計算 SHA-256 存庫；用於登入恢復後立即單次輪換並使舊金鑰失效 |
+
+### 3.2 多因素認證（MFA）、令牌與會話安全
+
+| 元件 / 用途 | 演算法與關鍵引數 | 安全機制說明 |
+| :--- | :--- | :--- |
+| **TOTP 動態口令（RFC 6238）** | **HMAC-SHA1**（20 位元組 / 160-bit CSPRNG 金鑰 Base32 編碼，30 秒步長，6 位動態截斷）<br />傳輸雜湊：**SHA-256**（`token + uuidSalt`） | 允許 ±1 個時間步長並記錄 90 秒單次防重放鍵；客戶端提交可先做加鹽 SHA-256 雜湊傳輸 |
+| **WebAuthn / Passkey** | **ES256**（COSE `-7`：ECDSA P-256 + SHA-256，支援 DER 轉 IEEE P1363）<br />**RS256**（COSE `-257`：RSASSA-PKCS1-v1_5 + SHA-256）<br />RP ID / ClientData 摘要：**SHA-256** | 校驗 `rpIdHash`、`challenge`、`origin`、HTTPS、UP/UV 標誌與單調遞增 `signCount`，並啟用 **PRF 擴充套件**用於客戶端 E2EE 金鑰解封 |
+| **JWT 訪問令牌** | 金鑰派生：**SHA-256**（`${JWT_SECRET}:DNS_WORKER_JWT_KEY_SALT_v1` → 256-bit）<br />簽名演算法：**HMAC-SHA512（HS512）** | 拒絕預設佔位金鑰與空金鑰，驗證簽名及 `exp` 過期時間 |
+| **會話審計脫敏雜湊** | **PBKDF2-HMAC-SHA256**（100 次迭代，256-bit，`userId` 作確定性鹽） | 生成 `sessionHash` 用於活動日誌去標識化關聯，避免日誌直接記錄明文 Session ID |
+| **隨機憑據與路由分片** | Access Key：`crypto.getRandomValues` 無偏取樣 **z-base-32** 字元集<br />Session ID / Nonce / CSRF：Web Crypto CSPRNG<br />DO 分片路由：32-bit **FNV-1a**（非密碼學雜湊） | z-base-32 掩碼 `0x1f` 消除取模偏差；`AccessKeyRegistry` Durable Object 通過 FNV-1a 均勻分片至 16 個例項 |
+
+### 3.3 日誌端到端加密（E2EE）與傳輸保護
+
+| 層級 | 演算法與關鍵引數 | 安全機制說明 |
+| :--- | :--- | :--- |
+| **後量子混合 E2EE（當前標準）** | KEM：**P256-MLKEM768**（ECDH P-256 + NIST FIPS 203 ML-KEM-768；1249B 公鑰 / 1153B 密文 / 32B 共享秘密與私鑰種子）<br />DEK 派生：**HKDF-SHA256**（`info: "obex-pqc-dek-v2"` → 256-bit AES-GCM）<br />日誌密文：**AES-256-GCM**（12 位元組隨機 IV） | DEK 僅駐留 Worker Isolate 記憶體並每小時輪換，資料庫僅存 `kem_ct`；更多細節見 [後量子零知識 E2EE](/DNS-Worker/zh-tw/advanced/pqc-e2ee/) |
+| **經典日誌 E2EE（相容模式）** | **ECDH P-256**（每條日誌生成臨時金鑰對）+ **AES-256-GCM**（256-bit，12 位元組 IV） | 相容早期未升級為混合格密碼的 ECDH P-256 加密日誌條目 |
+| **客戶端私鑰包裹（Key Wrapping）** | Passkey 模式：**WebAuthn PRF** 擴充套件（32 位元組賬戶/Profile 鹽匯出 KEK）+ **AES-256-GCM**<br />恢復金鑰模式：**PBKDF2-HMAC-SHA256**（100,000 次迭代，16 位元組隨機鹽）+ **AES-256-GCM** | 在獨立 Web Worker（`e2eeCrypto.worker.ts`）內執行解封與解密，關鍵緩衝區使用後執行記憶體清零 |
+| **傳輸安全與 ECH** | DoH（HTTPS）與 DoT（TLS；Serverfull 使用 `node:crypto` `X509Certificate` 校驗證書及萬用字元域名）<br />Best-Effort ECH：**RFC draft-13（`0xfe0d`）** `ECHConfigList` 外層 `public_name` 重寫 | 在保留上游 KEM 公鑰與加密套件引數的前提下重寫外層 SNI 域名前置域 |
+
+---
+
+## 4. 安全環境變數速查
 
 在 `.env`（Serverfull 模式）中配置，或在 Cloudflare Workers 中通過 `wrangler secret put <NAME>` 設定。
 

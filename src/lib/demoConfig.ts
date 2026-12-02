@@ -22,6 +22,7 @@ export interface DemoClientInfoPayload extends DemoClientInfoDefaults {
   dotDomain: string;
   isServerfull: boolean;
   mode: "serverfull" | "cloudflare";
+  isCloudflareDomain: boolean;
   isDemoMode: true;
   demoDomain: string;
 }
@@ -82,6 +83,7 @@ export function buildDemoClientInfoPayload(
     dotDomain: demoDomain,
     isServerfull: options.isServerfull,
     mode: options.isServerfull ? "serverfull" : "cloudflare",
+    isCloudflareDomain: !options.isServerfull,
     isDemoMode: true,
     demoDomain,
   };
@@ -118,9 +120,14 @@ export function getDemoGeoIpPayload(ip?: string): DemoGeoIpPayload {
 /**
  * Builds the canonical `/api/resolve` response object for Demo Mode from `DEMO_SUBSTITUTE_IPS`.
  */
-export function getDemoResolvePayload(): { ipv4: string[]; ipv6: string[] } {
+export function getDemoResolvePayload(isServerfull: boolean = false): {
+  ipv4: string[];
+  ipv6: string[];
+  isCloudflare: boolean;
+} {
   return {
     ipv4: [...DEMO_SUBSTITUTE_IPS.ipv4],
     ipv6: [...DEMO_SUBSTITUTE_IPS.ipv6],
+    isCloudflare: !isServerfull,
   };
 }
