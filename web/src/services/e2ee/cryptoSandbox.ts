@@ -47,7 +47,9 @@ export class E2eeCryptoSandbox {
   private profileUnlockedSet = new Set<string>();
   private cachedKeyIsPqc = false;
   private lastTouchedAt = 0;
+  private lastWorkerTouchSentAt = 0;
   private idleTtlMs = DEFAULT_E2EE_IDLE_TTL_MS;
+  private static readonly WORKER_TOUCH_THROTTLE_MS = 30_000;
 
   // Fallback runtime used only when Web Workers are unavailable (e.g. Node unit tests)
   private fallbackKeyStore = new KeyStore(this.idleTtlMs);
@@ -77,9 +79,15 @@ export class E2eeCryptoSandbox {
           pending.reject(new Error(`E2EE Worker error: ${err.message || "Worker failure"}`));
         }
         this.pendingRequests.clear();
-        this.resetMirror();
+        this.resetMirror(true);
       };
       this.worker = worker;
+      // Ensure any idle TTL configured prior to worker creation takes effect immediately
+      worker.postMessage({
+        id: `init_ttl_${Date.now()}`,
+        type: "SET_IDLE_TTL",
+        payload: { idleTtlMs: this.idleTtlMs },
+      });
     }
     return this.worker;
   }
@@ -96,26 +104,33 @@ export class E2eeCryptoSandbox {
     });
   }
 
-  private resetMirror(): void {
+  private resetMirror(notifyOnUnexpectedLoss: boolean = false): void {
+    const wasUnlocked = this.accountUnlocked || this.profileUnlockedSet.size > 0;
     this.accountUnlocked = false;
     this.profileUnlockedSet.clear();
     this.cachedKeyIsPqc = false;
     this.lastTouchedAt = 0;
+    this.lastWorkerTouchSentAt = 0;
+    if (notifyOnUnexpectedLoss && wasUnlocked && typeof window !== "undefined") {
+      window.dispatchEvent(new Event("dns-worker:e2ee-updated"));
+    }
   }
 
   private markUnlocked(profileOrAccountKey: string, isPqc: boolean): void {
+    const now = Date.now();
     this.accountUnlocked = true;
     if (profileOrAccountKey && profileOrAccountKey !== "account") {
       this.profileUnlockedSet.add(profileOrAccountKey);
     }
     this.cachedKeyIsPqc = isPqc;
-    this.lastTouchedAt = Date.now();
+    this.lastTouchedAt = now;
+    this.lastWorkerTouchSentAt = now;
   }
 
   private expireMirrorIfIdle(): boolean {
     if (!this.accountUnlocked && this.profileUnlockedSet.size === 0) return false;
     if (this.lastTouchedAt > 0 && Date.now() - this.lastTouchedAt > this.idleTtlMs) {
-      this.clearStorage();
+      this.clearStorage(true);
       return true;
     }
     return false;
@@ -129,13 +144,43 @@ export class E2eeCryptoSandbox {
     }
   }
 
+  /**
+   * Synchronizes active usage timestamps across the main thread and Web Worker KeyStore
+   * so normal dashboard activity prevents unintended silent key eviction.
+   */
+  touchActivity(forceWorkerSync: boolean = false): void {
+    if (!this.hasWorkerSupport()) {
+      this.fallbackKeyStore.touch();
+      return;
+    }
+    if (!this.accountUnlocked && this.profileUnlockedSet.size === 0) return;
+    if (this.expireMirrorIfIdle()) return;
+
+    const now = Date.now();
+    this.lastTouchedAt = now;
+
+    if (
+      this.worker &&
+      (forceWorkerSync || now - this.lastWorkerTouchSentAt >= E2eeCryptoSandbox.WORKER_TOUCH_THROTTLE_MS)
+    ) {
+      this.lastWorkerTouchSentAt = now;
+      void this.sendWorkerRequest<{ unlocked: boolean }>("TOUCH_ACTIVITY")
+        .then((res) => {
+          if (!res.unlocked && this.accountUnlocked) {
+            this.resetMirror(true);
+          }
+        })
+        .catch(() => {});
+    }
+  }
+
   isUnlocked(): boolean {
     if (!this.hasWorkerSupport()) {
       return this.fallbackKeyStore.isUnlocked();
     }
     if (this.expireMirrorIfIdle()) return false;
     if (this.accountUnlocked) {
-      this.lastTouchedAt = Date.now();
+      this.touchActivity(false);
     }
     return this.accountUnlocked;
   }
@@ -147,7 +192,7 @@ export class E2eeCryptoSandbox {
     if (this.expireMirrorIfIdle()) return false;
     const ok = this.accountUnlocked || this.profileUnlockedSet.has(profileId);
     if (ok) {
-      this.lastTouchedAt = Date.now();
+      this.touchActivity(false);
     }
     return ok;
   }
@@ -183,9 +228,12 @@ export class E2eeCryptoSandbox {
       { status }
     );
     if (!res.unlocked) {
-      this.resetMirror();
+      this.resetMirror(true);
     } else {
       this.cachedKeyIsPqc = res.isPqc;
+      const now = Date.now();
+      this.lastTouchedAt = now;
+      this.lastWorkerTouchSentAt = now;
     }
   }
 
@@ -400,9 +448,11 @@ export class E2eeCryptoSandbox {
       { profileId, log }
     );
     if (!res.unlocked) {
-      this.resetMirror();
+      this.resetMirror(true);
     } else {
-      this.lastTouchedAt = Date.now();
+      const now = Date.now();
+      this.lastTouchedAt = now;
+      this.lastWorkerTouchSentAt = now;
     }
     return res.log;
   }
@@ -433,9 +483,11 @@ export class E2eeCryptoSandbox {
       { profileId, logs }
     );
     if (!res.unlocked) {
-      this.resetMirror();
+      this.resetMirror(true);
     } else {
-      this.lastTouchedAt = Date.now();
+      const now = Date.now();
+      this.lastTouchedAt = now;
+      this.lastWorkerTouchSentAt = now;
     }
     return res.logs;
   }
@@ -452,8 +504,8 @@ export class E2eeCryptoSandbox {
     this.fallbackDecryptEngine.clearDekCache();
   }
 
-  clearStorage(): void {
-    this.resetMirror();
+  clearStorage(notifyOnUnexpectedLoss: boolean = false): void {
+    this.resetMirror(notifyOnUnexpectedLoss);
     this.fallbackKeyStore.clearStorage();
     this.fallbackDecryptEngine.clearDekCache();
     if (this.worker) {

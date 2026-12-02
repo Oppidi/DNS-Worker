@@ -48,43 +48,65 @@ export const IdleSessionLock: React.FC<IdleSessionLockProps> = ({
   const isPinSet = !!currentUser?.pin_enabled;
   const isLockEnabled = isPinSet;
 
-  // Listen to user activity to reset inactivity timer
+  // Synchronize E2EE idle residency TTL with session lock policy (or session lifetime when PIN lock is disabled)
   useEffect(() => {
-    if (!isLockEnabled || !isPinSet || isLocked || !currentUser) return;
+    if (!currentUser) return;
+    const e2eeIdleMs = isPinSet
+      ? (timeoutMinutes * 60 + 30) * 1000
+      : 24 * 60 * 60 * 1000;
+    e2ee.setIdleTtlMs(e2eeIdleMs);
+  }, [currentUser, isPinSet, timeoutMinutes]);
+
+  // Listen to user activity to reset inactivity timer & keep Web Worker E2EE key alive while active
+  useEffect(() => {
+    if (isLocked || !currentUser) return;
 
     lastActivityRef.current = Date.now();
     const resetTimer = (): void => {
       lastActivityRef.current = Date.now();
+      e2ee.touchActivity(false);
+    };
+    const handleVisibility = (): void => {
+      if (document.visibilityState === "visible") {
+        lastActivityRef.current = Date.now();
+        e2ee.touchActivity(true);
+      }
     };
 
-    const events = ["mousemove", "mousedown", "keypress", "scroll", "touchstart", "click"];
+    const events = ["mousemove", "mousedown", "keypress", "scroll", "touchstart", "click", "focus"];
     events.forEach((event) => {
       window.addEventListener(event, resetTimer);
     });
+    document.addEventListener("visibilitychange", handleVisibility);
 
-    // Inactivity check loop
-    const interval = setInterval(async () => {
-      const inactiveMs = Date.now() - lastActivityRef.current;
-      const timeoutMs = timeoutMinutes * 60 * 1000;
-      if (inactiveMs >= timeoutMs) {
-        e2ee.clearStorage();
-        void localDb.clearAll();
-        setIsLocked(true);
-        sessionStorage.setItem("dns_worker_session_locked", "true");
-        window.dispatchEvent(new CustomEvent("dns_worker_lock_changed", { detail: { locked: true } }));
-        try {
-          await lockSession();
-        } catch (e) {
-          console.warn("Failed to lock session on backend", e);
-        }
-      }
-    }, 10000); // Check every 10 seconds
+    // Inactivity check loop (only locks screen when PIN lock is configured)
+    const interval = isLockEnabled && isPinSet
+      ? setInterval(async () => {
+          const inactiveMs = Date.now() - lastActivityRef.current;
+          const timeoutMs = timeoutMinutes * 60 * 1000;
+          if (inactiveMs >= timeoutMs) {
+            e2ee.clearStorage();
+            void localDb.clearAll();
+            setIsLocked(true);
+            sessionStorage.setItem("dns_worker_session_locked", "true");
+            window.dispatchEvent(new CustomEvent("dns_worker_lock_changed", { detail: { locked: true } }));
+            try {
+              await lockSession();
+            } catch (e) {
+              console.warn("Failed to lock session on backend", e);
+            }
+          }
+        }, 10000)
+      : null;
 
     return () => {
       events.forEach((event) => {
         window.removeEventListener(event, resetTimer);
       });
-      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      if (interval !== null) {
+        clearInterval(interval);
+      }
     };
   }, [isLockEnabled, isPinSet, isLocked, timeoutMinutes, currentUser]);
 

@@ -75,6 +75,14 @@ export class E2eeService {
     this.sandbox.clearStorage();
   }
 
+  setIdleTtlMs(idleTtlMs: number): void {
+    this.sandbox.setIdleTtlMs(idleTtlMs);
+  }
+
+  touchActivity(forceWorkerSync: boolean = false): void {
+    this.sandbox.touchActivity(forceWorkerSync);
+  }
+
   // ── Key Derivation & Wrapping ──
 
   async derivePasskeyKek(

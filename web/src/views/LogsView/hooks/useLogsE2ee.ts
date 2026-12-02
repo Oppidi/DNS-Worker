@@ -119,6 +119,16 @@ export function useLogsE2ee({
     checkE2ee();
   }, [checkE2ee]);
 
+  useEffect(() => {
+    const handleE2eeUpdated = (): void => {
+      setIsE2eeUnlocked(
+        e2ee.isProfileUnlocked(profileId) || (isDemoMode && isDemoE2eeDeviceUnlocked())
+      );
+    };
+    window.addEventListener("dns-worker:e2ee-updated", handleE2eeUpdated);
+    return () => window.removeEventListener("dns-worker:e2ee-updated", handleE2eeUpdated);
+  }, [profileId, isDemoMode]);
+
   const handleUnlockPasskey = async (): Promise<void> => {
     try {
       setUnlocking(true);
