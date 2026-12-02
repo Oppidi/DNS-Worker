@@ -135,7 +135,7 @@ export async function handleProfileListsRequest(
         blocked: matched !== null,
         whitelisted: false,
         matchedEntry: matched,
-        falsePositiveRate: matched && bloom ? (Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.0001) : 0,
+        falsePositiveRate: matched && bloom ? (Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.001) : 0,
         enabled: !!list.enabled,
         synced: true
       }), { headers: { 'Content-Type': 'application/json' } });

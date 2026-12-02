@@ -40,7 +40,11 @@ export const DEFAULT_PRESET_EXTERNAL_FILTERS: readonly PresetFilter[] = [
   { label: 'filtering.presetOisdBig', url: 'https://big.oisd.nl' },
   { label: 'filtering.presetOisdNsfw', url: 'https://nsfw.oisd.nl' },
   { label: 'filtering.presetAdGuard', url: 'https://adguardteam.github.io/AdguardFilters/BaseFilter/sections/adservers.txt' },
-  { label: 'filtering.presetStevenBlack', url: 'https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts' }
+  { label: 'filtering.presetStevenBlack', url: 'https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts' },
+  { label: 'filtering.presetNrdToday', url: 'https://smet.cz/nrd/data/today.txt' },
+  { label: 'filtering.presetNrd7d', url: 'https://smet.cz/nrd/data/7d.txt' },
+  { label: 'filtering.presetNrdLite1w', url: 'https://raw.githubusercontent.com/shreshta-labs/newly-registered-domains/main/nrd-1w.csv' },
+  { label: 'filtering.presetNrdLite1m', url: 'https://raw.githubusercontent.com/shreshta-labs/newly-registered-domains/main/nrd-1m.csv' }
 ];
 
 /**

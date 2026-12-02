@@ -142,6 +142,9 @@ export interface Env {
   MAX_SYNC_DOMAINS?: string | number;
   MAX_LIST_DOMAINS?: string | number;
   MAX_LIST_BYTES?: string | number;
+  SYNC_SEGMENT_BYTES?: string | number;
+  SYNC_MAX_DOMAINS_PER_RUN?: string | number;
+  SYNC_MAX_BYTES_PER_RUN?: string | number;
   MAX_LOG_RETENTION_DAYS?: string | number;
   DEFAULT_LOG_RETENTION_DAYS?: string | number;
   ADMIN_USER_MAX_LOG_RETENTION_DAYS?: string | number;

@@ -97,8 +97,8 @@ async function _executeSyncNextListForProfile(
       .filter((l) => (l.last_synced_at ?? 0) <= lastFullSync)
       .sort((a, b) => (a.last_synced_at ?? 0) - (b.last_synced_at ?? 0));
 
-    const maxDomains = Number(env.MAX_SYNC_DOMAINS) || 1000000;
-    const falsePositiveRate = Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.0001;
+    const maxDomains = Number(env.MAX_SYNC_DOMAINS) || 3000000;
+    const falsePositiveRate = Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.001;
 
     if (pendingLists.length === 0) {
       await profileModel.updateListUpdatedAt(profileId, now);
@@ -190,7 +190,7 @@ async function _executeSyncAllListsForProfile(
         listModel.getGlobalListMetadata(list.url)
       ]);
       if (!hasBloom || !meta?.stats) {
-        await syncGlobalList(list.url, env, listModel, listBloomModel, now);
+        await syncGlobalList(list.url, env, listModel, listBloomModel, now, { allowPartial: false });
       }
       updateInFlightProgress(profileId, {
         current: idx + 1,
@@ -210,8 +210,8 @@ async function _executeSyncAllListsForProfile(
       profileModel,
       ctx,
       now,
-      Number(env.MAX_SYNC_DOMAINS) || 1000000,
-      Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.0001,
+      Number(env.MAX_SYNC_DOMAINS) || 3000000,
+      Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.001,
       env
     );
     updateInFlightProgress(profileId, { stage: "done", percent: 100 });
@@ -284,7 +284,7 @@ async function _executeSyncSingleListForProfile(
       listModel.getGlobalListMetadata(list.url)
     ]);
     if (!hasBloom || !meta?.stats) {
-      await syncGlobalList(list.url, env, listModel, listBloomModel, now);
+      await syncGlobalList(list.url, env, listModel, listBloomModel, now, { allowPartial: false });
     }
     updateInFlightProgress(profileId, { stage: "combining", current: 1, total: 1, percent: 75 });
 
@@ -298,8 +298,8 @@ async function _executeSyncSingleListForProfile(
         profileModel,
         ctx,
         now,
-        Number(env.MAX_SYNC_DOMAINS) || 1000000,
-        Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.0001,
+        Number(env.MAX_SYNC_DOMAINS) || 3000000,
+        Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.001,
         env
       );
     }
@@ -362,7 +362,9 @@ async function _executeRebuildProfileBloom(
   if (missingIndex !== -1) {
     const missing = activeLists[missingIndex];
     try {
-      await syncGlobalList(missing.url, env, listModel, listBloomModel, Math.floor(Date.now() / 1000));
+      await syncGlobalList(missing.url, env, listModel, listBloomModel, Math.floor(Date.now() / 1000), {
+        allowPartial: false
+      });
     } catch (e) {
       console.error(`[Sync] fetch of list ${missing.url} during rebuild failed:`, e);
     }
@@ -376,8 +378,8 @@ async function _executeRebuildProfileBloom(
     profileModel,
     ctx,
     Math.floor(Date.now() / 1000),
-    Number(env.MAX_SYNC_DOMAINS) || 1000000,
-    Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.0001,
+    Number(env.MAX_SYNC_DOMAINS) || 3000000,
+    Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.001,
     env
   );
 

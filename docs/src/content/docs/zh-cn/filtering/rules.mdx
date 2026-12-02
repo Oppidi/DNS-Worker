@@ -43,7 +43,12 @@ DNS Worker 在最底层的 DNS 解析阶段即可拦截网络威胁——在建�
    - **OISD NSFW**：`https://nsfw.oisd.nl`（成人内容拦截源）
    - **AdGuard Base**：`https://adguardteam.github.io/AdguardFilters/BaseFilter/sections/adservers.txt`
    - **StevenBlack Hosts**：`https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts`
-   - *（Serverless 模式 `wrangler.toml` 预设还额外包含 `https://anti-ad.net/adguard.txt`）*
+   - **新注册域名 (NRD，每日更新)**：
+     - 近 1 天：`https://smet.cz/nrd/data/today.txt`
+     - 近 7 天：`https://smet.cz/nrd/data/7d.txt`
+     - 近 7 天轻量版（Lite）：`https://raw.githubusercontent.com/shreshta-labs/newly-registered-domains/main/nrd-1w.csv`
+     - 近 30 天轻量版（Lite）：`https://raw.githubusercontent.com/shreshta-labs/newly-registered-domains/main/nrd-1m.csv`
+   - *（Serverless 模式 `wrangler.toml` 预设还额外包含 `https://raw.githubusercontent.com/privacy-protection-tools/anti-AD/master/anti-ad-easylist.txt`）*
 4. 点击 **Save & Sync**（保存并同步）。DNS Worker 会解析规则并生成紧凑布隆过滤器缓存：
    - **域名总数**：显示解析出的有效去重规则数（通常达数十万条）。
    - **同步状态**：显示 `Normal`（正常同步）、`Outdated`（需更新）或 `Missing`（同步失败）。
@@ -194,20 +199,25 @@ flowchart TD
 - **支持模式**：Serverless & Serverfull
 - **`wrangler.toml` 格式**：多行 TOML 字符串，内含 JSON 数组对象 `[{ label, url }]`。
 - **`.env.serverfull` 格式**：JSON 字符串。
-- **默认值**：内置过滤源包含 OISD Big (`https://big.oisd.nl`)、OISD NSFW (`https://nsfw.oisd.nl`)、AdGuard Base (`https://adguardteam.github.io/AdguardFilters/BaseFilter/sections/adservers.txt`) 及 StevenBlack hosts (`https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts`)；`wrangler.toml` 另包含 `anti-AD` (`https://anti-ad.net/adguard.txt`)。
+- **默认值**：内置过滤源包含 OISD Big (`https://big.oisd.nl`)、OISD NSFW (`https://nsfw.oisd.nl`)、AdGuard Base (`https://adguardteam.github.io/AdguardFilters/BaseFilter/sections/adservers.txt`)、StevenBlack hosts (`https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts`)，以及每日更新的新注册域名（NRD）列表：`today.txt`（近 1 天）、`7d.txt`（近 7 天，`https://smet.cz/nrd/data/...`）以及轻量版 `nrd-1w.csv` / `nrd-1m.csv`（`shreshta-labs/newly-registered-domains`）；`wrangler.toml` 另包含 `anti-AD` (`https://raw.githubusercontent.com/privacy-protection-tools/anti-AD/master/anti-ad-easylist.txt`)。
 
 ### `BLOOM_FALSE_POSITIVE_RATE`
 - **支持模式**：Serverless & Serverfull
-- **默认值**：`0.0001`（万分之一）
-- **说明**：布隆过滤器的误报率阈值，用于权衡内存位图体积与碰撞频率。
+- **默认值**：`0.001`（千分之一）
+- **说明**：布隆过滤器的误报率阈值，用于权衡内存位图体积与哈希次数（300 万条域名 @ `0.001` 约占 `5.14 MB`、`k = 10`）。
 
 ### `MAX_SYNC_DOMAINS`、`MAX_LIST_DOMAINS` & `MAX_LIST_BYTES`
 - **支持模式**：Serverless & Serverfull
-- **默认值**：`MAX_SYNC_DOMAINS=1000000`（总计 100 万条上限），`MAX_LIST_DOMAINS=500000`（单列表 50 万条上限），`MAX_LIST_BYTES=20971520`（单列表 20 MB 上限）。
-- **说明**：安全保护边界，防止抓取过大规则源时发生无节制内存占用与大流量耗尽。若外部列表超出 `MAX_LIST_BYTES`，系统将安全截断至上限并于列表同步状态明确标注警告。
+- **默认值**：`MAX_SYNC_DOMAINS=3000000`（总计 300 万条上限），`MAX_LIST_DOMAINS=3000000`（单列表 300 万条上限），`MAX_LIST_BYTES=67108864`（单列表 64 MB 上限）。
+- **说明**：安全保护边界，防止抓取过大规则源时发生无节制内存占用与大流量耗尽。若外部列表超出 `MAX_LIST_BYTES` 或 `MAX_LIST_DOMAINS`，系统将安全截断至上限并于列表同步状态明确标注警告。
+
+### `SYNC_SEGMENT_BYTES`、`SYNC_MAX_DOMAINS_PER_RUN` & `SYNC_MAX_BYTES_PER_RUN`
+- **支持模式**：Serverless & Serverfull
+- **默认值**：`SYNC_SEGMENT_BYTES=4194304`（HTTP `Range` 单片下载 4 MB）；`SYNC_MAX_DOMAINS_PER_RUN` 与 `SYNC_MAX_BYTES_PER_RUN` 默认不限制（`0`，即单轮尽量拉取完整）。
+- **说明**：控制大列表分段抓取与基于 D1 检查点表（`global_list_sync_state` + `global_list_blooms_staging`）的多轮 Cron 断点续传。当上游支持 `Accept-Ranges: bytes` 时，系统按 `SYNC_SEGMENT_BYTES` 分片抓取、附带 `If-Range` 校验并支持单片失败重传。
 
 ### `BLOOM_MEM_TTL` & `SYNC_TIMEOUT_MS`
-- **默认值**：`BLOOM_MEM_TTL=600000`（内存缓存 10 分钟），`SYNC_TIMEOUT_MS=30000`（`wrangler.toml` 与 `.env.serverfull` 默认 30 秒，未配置时代码内回退为 `90000` 毫秒）。
+- **默认值**：`BLOOM_MEM_TTL=600000`（内存缓存 10 分钟），`SYNC_TIMEOUT_MS=120000`（`wrangler.toml`、`.env.serverfull` 与代码默认回退均为 120 秒）。
 - **说明**：编译后布隆过滤器的内存缓存保鲜时间，以及外部列表抓取超时保护。
 
 ### `CONFIG_MEM_TTL`

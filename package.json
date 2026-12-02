@@ -58,6 +58,7 @@
     "test:inactivity": "tsx test/test_inactivity_policy.ts",
     "test:quad9": "tsx test/test_quad9_transport.ts",
     "test:sync-optimizations": "tsx test/test_sync_optimizations.ts",
+    "test:segmented-sync": "tsx test/test_segmented_worker_sync.ts",
     "test:serverfull": "tsx test/test_serverfull.ts",
     "test:reset": "tsx test/test_serverfull_reset.ts",
     "test:perf": "tsx test/test_performance_and_runtime.ts",

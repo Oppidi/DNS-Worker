@@ -90,8 +90,17 @@ export async function combineAndPromote(
         const buf = await listBloomModel.getListBloom(list.url);
         if (buf) {
           const filter = BloomFilter.fromUint8Array(new Uint8Array(buf));
-          merged.merge(filter);
-          hasMergedAny = true;
+          if (filter.getSize() !== merged.getSize() || filter.getHashes() !== merged.getHashes()) {
+            console.warn(
+              `[Sync] Dimension mismatch for list ${list.url} (got m=${filter.getSize()}, k=${filter.getHashes()}; expected m=${merged.getSize()}, k=${merged.getHashes()}). Invalidating cache for re-sync.`
+            );
+            if (typeof listModel.invalidateGlobalListCache === "function") {
+              await listModel.invalidateGlobalListCache(list.url);
+            }
+          } else {
+            merged.merge(filter);
+            hasMergedAny = true;
+          }
         }
 
         // 2. AdGuard 扩展规则合并
