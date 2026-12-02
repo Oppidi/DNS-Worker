@@ -406,7 +406,6 @@
     "addSelfRedirectPrompt": "Ajouter une règle CNAME pour ce site pour l'optimisation réseau régionale (recommandé pour les utilisateurs en Chine continentale) ?",
     "selfRedirectDialogTitle": "Ajouter une redirection du site",
     "selfRedirectTargetLabel": "Domaine CNAME cible",
-    "selfRedirectTargetHint": "Utilise par défaut SUBSTITUTE_DOMAIN ; sélectionnez une option dans la liste déroulante ou saisissez un domaine cible personnalisé.",
     "action": "Action",
     "typeBlock": "Bloquer (BLOCK)",
     "typeAllow": "Autoriser (ALLOW)",

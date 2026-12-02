@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Button,
   Dialog,
@@ -23,17 +23,10 @@ export interface SelfRedirectPopoverProps {
   t: TFunction;
 }
 
-const FALLBACK_CLOUDFLARE_TARGETS = [
-  "www.wto.org",
-  "cloudflare-ech.com",
-  "crypto.cloudflare.com",
-  "one.one.one.one",
-  "www.cloudflare.com",
-] as const;
-
 /**
  * Trigger tag and modal dialog offering to prefill a self-redirect CNAME rule
- * for Cloudflare-proxied dashboard domains, with selectable presets or custom target entry.
+ * for Cloudflare-proxied dashboard domains, prefilled with `SUBSTITUTE_DOMAIN`
+ * and selectable or editable by the user.
  */
 export const SelfRedirectPopover: React.FC<SelfRedirectPopoverProps> = ({
   isOpen,
@@ -56,39 +49,13 @@ export const SelfRedirectPopover: React.FC<SelfRedirectPopoverProps> = ({
     return () => window.clearTimeout(timer);
   }, [isOpen, defaultTarget]);
 
-  const presetOptions = useMemo(() => {
-    const seen = new Set<string>();
-    const options: Array<{ domain: string; isDefault: boolean }> = [];
-    const candidates = [defaultTarget, ...FALLBACK_CLOUDFLARE_TARGETS];
-    for (const raw of candidates) {
-      const domain = raw.trim();
-      if (!domain || seen.has(domain.toLowerCase())) continue;
-      seen.add(domain.toLowerCase());
-      options.push({
-        domain,
-        isDefault: domain.toLowerCase() === defaultTarget.toLowerCase(),
-      });
-    }
-    return options;
-  }, [defaultTarget]);
-
   const targetMenu = (
     <Menu className="min-w-72">
-      {presetOptions.map((item) => (
-        <MenuItem
-          key={item.domain}
-          text={item.domain}
-          className="font-mono text-xs"
-          onClick={() => setTargetDomain(item.domain)}
-          labelElement={
-            item.isDefault ? (
-              <Tag minimal intent={Intent.PRIMARY} className="text-[10px]">
-                SUBSTITUTE_DOMAIN
-              </Tag>
-            ) : undefined
-          }
-        />
-      ))}
+      <MenuItem
+        text={defaultTarget}
+        className="font-mono text-xs"
+        onClick={() => setTargetDomain(defaultTarget)}
+      />
     </Menu>
   );
 
@@ -129,10 +96,6 @@ export const SelfRedirectPopover: React.FC<SelfRedirectPopoverProps> = ({
 
             <FormGroup
               label={t("rules.selfRedirectTargetLabel", "目标 CNAME 域名")}
-              helperText={t(
-                "rules.selfRedirectTargetHint",
-                "默认使用服务端配置的 SUBSTITUTE_DOMAIN，也可从下拉列表选择或输入任意 Cloudflare 优选目标域名。"
-              )}
               className="mb-0"
             >
               <InputGroup

@@ -406,7 +406,6 @@
     "addSelfRedirectPrompt": "是否增加指向本站的 CNAME 規則，用於地區網路最佳化（中國大陸使用者推薦）？",
     "selfRedirectDialogTitle": "增加本站重定向",
     "selfRedirectTargetLabel": "目標 CNAME 網域",
-    "selfRedirectTargetHint": "預設填入伺服器端設定的 SUBSTITUTE_DOMAIN，也可從下拉清單選擇或自行輸入任意目標網域。",
     "action": "行動",
     "typeBlock": "攔截 (BLOCK)",
     "typeAllow": "放行 (ALLOW)",
