@@ -189,8 +189,8 @@ export const SetupTabs: React.FC<SetupTabsProps> = ({
               <li>
                 {t("setup.windowsStep2")}
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {currentIps.map((item) => (
-                    <div key={item.ip} className="flex flex-col gap-1">
+                  {currentIps.map((item, idx) => (
+                    <div key={`${item.ip}-${item.area ?? idx}`} className="flex flex-col gap-1">
                       <Tag minimal interactive onClick={() => copyToClipboard(item.ip)} icon="duplicate" className="font-mono">
                         {item.ip}
                       </Tag>

@@ -7,7 +7,7 @@ import { setSystemTimeZone } from "../../utils/date";
 
 import type { SetupViewProps, ClientInfo } from "./types";
 import { useIsMobile } from "../../hooks/useIsMobile";
-import { useDeploymentMode, getDisplayOrigin } from "../../hooks/useDeploymentMode";
+import { useDeploymentMode, getDisplayOrigin, getDisplayHostname } from "../../hooks/useDeploymentMode";
 import { SetupHeader } from "./components/SetupHeader";
 import { VerifyConnectionCard } from "./components/VerifyConnectionCard";
 import { AccessPointCard } from "./components/AccessPointCard";
@@ -31,6 +31,7 @@ export const SetupView: React.FC<SetupViewProps> = ({ profiles, toasterRef }) =>
   const isMobile = useIsMobile();
   const { isServerfull, isDemoMode, demoDomain } = useDeploymentMode();
   const displayOrigin = getDisplayOrigin(isDemoMode, demoDomain);
+  const displayHostname = getDisplayHostname(isDemoMode, demoDomain);
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -104,7 +105,8 @@ export const SetupView: React.FC<SetupViewProps> = ({ profiles, toasterRef }) =>
   const [showLocation, setShowLocation] = useState(false);
   const [traceInfo, setTraceInfo] = useState<{ colo: string; raw: string } | null>(null);
   const [edgeLocation, setEdgeLocation] = useState<string | null>(null);
-  const [domainIps, setDomainIps] = useState<{ ipv4: string[]; ipv6: string[] }>({ ipv4: [], ipv6: [] });
+  const [siteDomainIps, setSiteDomainIps] = useState<{ ipv4: string[]; ipv6: string[] }>({ ipv4: [], ipv6: [] });
+  const [substituteDomainIps, setSubstituteDomainIps] = useState<{ ipv4: string[]; ipv6: string[] }>({ ipv4: [], ipv6: [] });
   const [verifyResult, setVerifyResult] = useState<{ success: boolean; profileMatch: boolean } | null>(null);
 
   const copyToClipboard = (text: string) => {
@@ -129,12 +131,19 @@ export const SetupView: React.FC<SetupViewProps> = ({ profiles, toasterRef }) =>
         setEdgeLocation([clientData.city, clientData.country].filter(Boolean).join(", "));
         try {
           const sub = await getSubstituteInfo();
-          setDomainIps({
+          const demoIps = {
             ipv4: sub.ipv4List && sub.ipv4List.length > 0 ? sub.ipv4List : sub.ip ? [sub.ip] : [],
             ipv6: sub.ipv6List && sub.ipv6List.length > 0 ? sub.ipv6List : sub.ipv6 ? [sub.ipv6] : [],
-          });
+          };
+          setSiteDomainIps(demoIps);
+          if (clientData.isCloudflareDomain) {
+            setSubstituteDomainIps(demoIps);
+          } else {
+            setSubstituteDomainIps({ ipv4: [], ipv6: [] });
+          }
         } catch {
-          setDomainIps({ ipv4: [], ipv6: [] });
+          setSiteDomainIps({ ipv4: [], ipv6: [] });
+          setSubstituteDomainIps({ ipv4: [], ipv6: [] });
         }
         setVerifyResult({
           success: Boolean(targetProfileId),
@@ -197,26 +206,41 @@ export const SetupView: React.FC<SetupViewProps> = ({ profiles, toasterRef }) =>
         .then((loc) => setEdgeLocation(loc))
         .catch((e) => console.warn("Failed fetching domain geo location:", e));
 
-      const targetSubstituteDomain = clientData.substituteDomain || "www.wto.org";
-      getSubstituteInfo()
-        .then((sub) => {
-          setDomainIps((prev) => {
-            if (prev.ipv4.length > 0 || prev.ipv6.length > 0) return prev;
-            return {
-              ipv4: sub.ip ? [sub.ip] : [],
-              ipv6: sub.ipv6 ? [sub.ipv6] : [],
-            };
-          });
-        })
-        .catch(() => {});
+      const siteHost = window.location.hostname || "";
+      if (siteHost && siteHost !== "localhost") {
+        resolveDomainDnsIps(siteHost)
+          .then((ips) => {
+            setSiteDomainIps(ips);
+          })
+          .catch((e) => console.warn("Failed resolving current site domain DNS IPs:", e));
+      } else {
+        setSiteDomainIps({ ipv4: [], ipv6: [] });
+      }
 
-      resolveDomainDnsIps(targetSubstituteDomain)
-        .then((ips) => {
-          if (ips.ipv4.length > 0 || ips.ipv6.length > 0) {
-            setDomainIps(ips);
-          }
-        })
-        .catch((e) => console.warn("Failed resolving substitute domain DNS IPs:", e));
+      if (clientData.isCloudflareDomain) {
+        const targetSubstituteDomain = clientData.substituteDomain || "www.wto.org";
+        getSubstituteInfo()
+          .then((sub) => {
+            setSubstituteDomainIps((prev) => {
+              if (prev.ipv4.length > 0 || prev.ipv6.length > 0) return prev;
+              return {
+                ipv4: sub.ip ? [sub.ip] : [],
+                ipv6: sub.ipv6 ? [sub.ipv6] : [],
+              };
+            });
+          })
+          .catch(() => {});
+
+        resolveDomainDnsIps(targetSubstituteDomain)
+          .then((ips) => {
+            if (ips.ipv4.length > 0 || ips.ipv6.length > 0) {
+              setSubstituteDomainIps(ips);
+            }
+          })
+          .catch((e) => console.warn("Failed resolving substitute domain DNS IPs:", e));
+      } else {
+        setSubstituteDomainIps({ ipv4: [], ipv6: [] });
+      }
 
       setVerifyResult({
         success: Boolean(clientData.connectedProfileId),
@@ -237,25 +261,41 @@ export const SetupView: React.FC<SetupViewProps> = ({ profiles, toasterRef }) =>
 
   const currentIps = useMemo(() => {
     const list: { ip: string; area: string | null }[] = [];
-    const v4 = (domainIps.ipv4 || []).slice(0, 2);
-    const v6 = (domainIps.ipv6 || []).slice(0, 2);
-    const domainLabel = clientInfo?.substituteDomain || "www.wto.org";
+    const siteLabel = displayHostname || window.location.hostname;
 
-    for (const ip of v4) {
-      list.push({
-        ip,
-        area: `${domainLabel} IPv4`,
-      });
+    if (siteLabel) {
+      for (const ip of (siteDomainIps.ipv4 || []).slice(0, 2)) {
+        list.push({
+          ip,
+          area: `${siteLabel} IPv4`,
+        });
+      }
+      for (const ip of (siteDomainIps.ipv6 || []).slice(0, 2)) {
+        list.push({
+          ip,
+          area: `${siteLabel} IPv6`,
+        });
+      }
     }
-    for (const ip of v6) {
-      list.push({
-        ip,
-        area: `${domainLabel} IPv6`,
-      });
+
+    if (clientInfo?.isCloudflareDomain) {
+      const domainLabel = clientInfo.substituteDomain || "www.wto.org";
+      for (const ip of (substituteDomainIps.ipv4 || []).slice(0, 2)) {
+        list.push({
+          ip,
+          area: `${domainLabel} IPv4`,
+        });
+      }
+      for (const ip of (substituteDomainIps.ipv6 || []).slice(0, 2)) {
+        list.push({
+          ip,
+          area: `${domainLabel} IPv6`,
+        });
+      }
     }
 
     return list;
-  }, [domainIps, clientInfo?.substituteDomain]);
+  }, [siteDomainIps, substituteDomainIps, clientInfo?.isCloudflareDomain, clientInfo?.substituteDomain, displayHostname]);
 
   return (
     <div className={`mx-auto space-y-8 pb-24 ${isMobile ? "p-1" : `px-8 ${PAGE_CONTAINER_STANDARD}`}`}>

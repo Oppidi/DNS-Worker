@@ -64,9 +64,11 @@ export interface UseRulesManagerResult {
   isDeletingBulk: boolean;
   isTogglingBulk: boolean;
   hasSelfRedirect: boolean;
+  isCloudflareDomain: boolean;
+  substituteDomain: string;
   isPromptOpen: boolean;
   setIsPromptOpen: (open: boolean) => void;
-  handleApplySelfRedirect: () => void;
+  handleApplySelfRedirect: (targetCname?: string) => void;
   getBlockDetail: () => string;
   addRule: () => Promise<void>;
   saveEditRule: () => Promise<void>;
@@ -105,6 +107,7 @@ export function useRulesManager({
   const [isDeletingBulk, setIsDeletingBulk] = useState(false);
   const [isTogglingBulk, setIsTogglingBulk] = useState(false);
   const [substituteDomain, setSubstituteDomain] = useState<string>("www.wto.org");
+  const [isCloudflareDomain, setIsCloudflareDomain] = useState<boolean>(false);
   const [isPromptOpen, setIsPromptOpen] = useState(false);
 
   useEffect(() => {
@@ -113,6 +116,7 @@ export function useRulesManager({
         if (info.substituteDomain) {
           setSubstituteDomain(info.substituteDomain);
         }
+        setIsCloudflareDomain(Boolean(info.isCloudflareDomain));
       })
       .catch((e) => console.warn("Failed to fetch clientInfo for substituteDomain:", e));
   }, []);
@@ -127,7 +131,8 @@ export function useRulesManager({
     });
   }, [rules]);
 
-  const handleApplySelfRedirect = useCallback((): void => {
+  const handleApplySelfRedirect = useCallback((targetCname?: string): void => {
+    const effectiveTarget = (targetCname ?? substituteDomain).trim() || substituteDomain || "www.wto.org";
     setIsPromptOpen(false);
     setNewRule({
       type: "REDIRECT",
@@ -136,7 +141,7 @@ export function useRulesManager({
       v_a: "",
       v_aaaa: "",
       v_txt: "",
-      v_cname: substituteDomain || "www.wto.org",
+      v_cname: effectiveTarget,
     });
     setTimeout(() => {
       document.getElementById("rule-pattern")?.focus();
@@ -462,6 +467,8 @@ export function useRulesManager({
     isDeletingBulk,
     isTogglingBulk,
     hasSelfRedirect,
+    isCloudflareDomain,
+    substituteDomain,
     isPromptOpen,
     setIsPromptOpen,
     handleApplySelfRedirect,
