@@ -21,5 +21,8 @@
   },
   "devDependencies": {
     "opencc-js": "^1.4.2"
+  },
+  "overrides": {
+    "terser": ">=5.51.3"
   }
 }
