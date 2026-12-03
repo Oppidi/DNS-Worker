@@ -251,7 +251,6 @@ async function performSafeFetch(
               `[Fetcher] Origin ${currentUrl} failed with HTTP 525 (TLS renegotiation). Falling back to official mirror: ${fallback}`
             );
             activeUrl = fallback;
-            currentUrl = fallback;
             continue;
           }
         }
@@ -278,7 +277,6 @@ async function performSafeFetch(
           `[Fetcher] Connection error for ${currentUrl} (${lastError}). Falling back to official mirror: ${fallback}`
         );
         activeUrl = fallback;
-        currentUrl = fallback;
         continue;
       }
       if (attempt < MAX_RETRIES && deadline - Date.now() > 2000) {
