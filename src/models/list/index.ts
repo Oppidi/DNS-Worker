@@ -3,6 +3,7 @@ import { ListProfileModel } from "./profile";
 import { ListUserModel } from "./user";
 import { ListSystemModel } from "./system";
 import { ListMetadataModel } from "./metadata";
+import { ListSyncStateModel, GlobalListSyncStateRecord } from "./syncState";
 import { normalizeListUrl } from "./utils";
 import type {
   List,
@@ -23,6 +24,7 @@ export * from "./profile";
 export * from "./user";
 export * from "./system";
 export * from "./metadata";
+export * from "./syncState";
 
 /**
  * Unified ListModel Facade.
@@ -40,6 +42,7 @@ export class ListModel {
   public readonly user: ListUserModel;
   public readonly system: ListSystemModel;
   public readonly metadata: ListMetadataModel;
+  public readonly syncState: ListSyncStateModel;
 
   /**
    * Normalizes a blocklist URL for canonical indexing.
@@ -53,6 +56,7 @@ export class ListModel {
     this.profile = new ListProfileModel(db);
     this.system = new ListSystemModel(db, this.user);
     this.metadata = new ListMetadataModel(db);
+    this.syncState = new ListSyncStateModel(db);
   }
 
   // --- Profile Lists Delegation ---
@@ -243,5 +247,35 @@ export class ListModel {
    */
   async getProfilesSubscribingToUrl(url: string): Promise<string[]> {
     return this.metadata.getProfilesSubscribingToUrl(url);
+  }
+
+  /**
+   * Invalidates HTTP cache validators for a URL so the next sync recompiles cleanly.
+   */
+  async invalidateGlobalListCache(url: string): Promise<boolean> {
+    return this.metadata.invalidateGlobalListCache(url);
+  }
+
+  // --- Segmented Sync State Delegation ---
+
+  /**
+   * Retrieves any saved segmented sync checkpoint for a canonical list URL.
+   */
+  async getSyncState(url: string): Promise<GlobalListSyncStateRecord | null> {
+    return this.syncState.getSyncState(url);
+  }
+
+  /**
+   * Saves a segmented sync checkpoint for a canonical list URL.
+   */
+  async saveSyncState(state: GlobalListSyncStateRecord): Promise<boolean> {
+    return this.syncState.saveSyncState(state);
+  }
+
+  /**
+   * Clears any saved segmented sync checkpoint for a canonical list URL.
+   */
+  async clearSyncState(url: string): Promise<boolean> {
+    return this.syncState.clearSyncState(url);
   }
 }

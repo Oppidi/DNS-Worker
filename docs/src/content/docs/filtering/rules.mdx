@@ -43,7 +43,12 @@ Navigate to **Filters** (规则订阅) in the Web Dashboard to inspect and manag
    - **OISD NSFW**: `https://nsfw.oisd.nl` (adult content blocking)
    - **AdGuard Base**: `https://adguardteam.github.io/AdguardFilters/BaseFilter/sections/adservers.txt`
    - **StevenBlack Unified**: `https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts`
-   - *(Serverless `wrangler.toml` presets also include `https://anti-ad.net/adguard.txt`)*
+   - **Newly Registered Domains (NRD, updated daily)**:
+     - Last 1 day: `https://smet.cz/nrd/data/today.txt`
+     - Last 7 days: `https://smet.cz/nrd/data/7d.txt`
+     - Last 7 days (Lite): `https://raw.githubusercontent.com/shreshta-labs/newly-registered-domains/main/nrd-1w.csv`
+     - Last 30 days (Lite): `https://raw.githubusercontent.com/shreshta-labs/newly-registered-domains/main/nrd-1m.csv`
+   - *(Serverless `wrangler.toml` presets also include `https://raw.githubusercontent.com/privacy-protection-tools/anti-AD/master/anti-ad-easylist.txt`)*
 4. Click **Save & Sync**. DNS Worker parses the rules into compact Bloom/pattern buffers and updates subscription metadata:
    - **Domain Count**: Displays total parsed unique domain rules (e.g. 100,000+).
    - **Status Badges**: Shows `Normal` (synchronized), `Outdated` (sync pending), or `Missing` (download failed).
@@ -194,21 +199,26 @@ Configure these variables in `.env` (Serverfull) or `wrangler.toml` (Cloudflare 
 - **Supported in**: Serverless & Serverfull
 - **Format in `wrangler.toml`**: Multi-line TOML string containing a JSON array of `{ label, url }` objects.
 - **Format in `.env.serverfull`**: JSON string.
-- **Default**: Built-in subscriptions including OISD Big (`https://big.oisd.nl`), OISD NSFW (`https://nsfw.oisd.nl`), AdGuard Base (`https://adguardteam.github.io/AdguardFilters/BaseFilter/sections/adservers.txt`), and StevenBlack Hosts (`https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts`), plus `anti-AD` (`https://anti-ad.net/adguard.txt`) in `wrangler.toml`.
+- **Default**: Built-in subscriptions including OISD Big (`https://big.oisd.nl`), OISD NSFW (`https://nsfw.oisd.nl`), AdGuard Base (`https://adguardteam.github.io/AdguardFilters/BaseFilter/sections/adservers.txt`), StevenBlack Hosts (`https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts`), and daily-updated Newly Registered Domains (NRD) feeds (`https://smet.cz/nrd/data/today.txt`, `7d.txt`, plus Lite feeds `nrd-1w.csv` and `nrd-1m.csv` from `shreshta-labs/newly-registered-domains`), plus `anti-AD` (`https://raw.githubusercontent.com/privacy-protection-tools/anti-AD/master/anti-ad-easylist.txt`) in `wrangler.toml`.
 
 ### `BLOOM_FALSE_POSITIVE_RATE`
 - **Supported in**: Serverless & Serverfull
-- **Default (`wrangler.toml`)**: `0.0001` (1 in 10,000)
-- **Default (`.env.serverfull`)**: `0.0001`
-- **Description**: Configures bitset size calculation for Bloom filters.
+- **Default (`wrangler.toml`)**: `0.001` (1 in 1,000)
+- **Default (`.env.serverfull`)**: `0.001`
+- **Description**: Configures bitset size calculation for Bloom filters (`3M` domains at `0.001` ≈ `5.14 MB`).
 
 ### `MAX_SYNC_DOMAINS`, `MAX_LIST_DOMAINS` & `MAX_LIST_BYTES`
 - **Supported in**: Serverless & Serverfull
-- **Defaults**: `MAX_SYNC_DOMAINS=1000000` (1 million total), `MAX_LIST_DOMAINS=500000` (500k per list), & `MAX_LIST_BYTES=20971520` (20 MB per list).
-- **Description**: Safety boundaries to prevent unbounded memory allocation and excessive network downloads during external filter fetching. If a list exceeds `MAX_LIST_BYTES`, it is safely parsed up to the limit and marked with a truncation warning in sync status.
+- **Defaults**: `MAX_SYNC_DOMAINS=3000000` (3 million total), `MAX_LIST_DOMAINS=3000000` (3 million per list), & `MAX_LIST_BYTES=67108864` (64 MB per list).
+- **Description**: Safety boundaries to prevent unbounded memory allocation and excessive network downloads during external filter fetching. Lists exceeding `MAX_LIST_BYTES` or `MAX_LIST_DOMAINS` are parsed safely up to the limit and marked with a truncation warning in sync status.
+
+### `SYNC_SEGMENT_BYTES`, `SYNC_MAX_DOMAINS_PER_RUN` & `SYNC_MAX_BYTES_PER_RUN`
+- **Supported in**: Serverless & Serverfull
+- **Defaults**: `SYNC_SEGMENT_BYTES=4194304` (4 MB HTTP `Range` slice size); `SYNC_MAX_DOMAINS_PER_RUN` and `SYNC_MAX_BYTES_PER_RUN` are unset (`0`, meaning complete in one run unless bounded).
+- **Description**: Controls segmented fetching and resumable multi-pass Cron compilation (`global_list_sync_state` + `global_list_blooms_staging`). When upstream supports `Accept-Ranges: bytes`, large lists are downloaded in `SYNC_SEGMENT_BYTES` slices with `If-Range` verification and automatic per-segment retries.
 
 ### `BLOOM_MEM_TTL` & `SYNC_TIMEOUT_MS`
-- **Defaults**: `BLOOM_MEM_TTL=600000` (10 minutes in-memory cache) & `SYNC_TIMEOUT_MS=30000` (30s configured in `wrangler.toml`/`.env.serverfull`; falls back to `90000` ms when unset).
+- **Defaults**: `BLOOM_MEM_TTL=600000` (10 minutes in-memory cache) & `SYNC_TIMEOUT_MS=120000` (120s default across `wrangler.toml`, `.env.serverfull`, and runtime fallback).
 - **Description**: Cache retention time for compiled bloom filters in memory and maximum network timeout when downloading upstream blocklists.
 
 ### `CONFIG_MEM_TTL`

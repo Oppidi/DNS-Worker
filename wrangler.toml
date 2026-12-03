@@ -148,7 +148,7 @@ BLOOM_MEM_TTL = 600000
 CONFIG_MEM_TTL = 300000
 
 # Timeout threshold when downloading upstream blocklists (in milliseconds)
-SYNC_TIMEOUT_MS = 30000
+SYNC_TIMEOUT_MS = 120000
 
 # Number of days of DNS resolution inactivity before an account is considered abandoned and deleted by cron jobs
 INACTIVITY_THRESHOLD_DAYS = 180
@@ -260,6 +260,22 @@ PRESET_EXTERNAL_FILTERS = """
   {
     "label": "anti-AD AdGuard Home List",
     "url": "https://raw.githubusercontent.com/privacy-protection-tools/anti-AD/master/anti-ad-easylist.txt"
+  },
+  {
+    "label": "filtering.presetNrdToday",
+    "url": "https://smet.cz/nrd/data/today.txt"
+  },
+  {
+    "label": "filtering.presetNrd7d",
+    "url": "https://smet.cz/nrd/data/7d.txt"
+  },
+  {
+    "label": "filtering.presetNrdLite1w",
+    "url": "https://raw.githubusercontent.com/shreshta-labs/newly-registered-domains/main/nrd-1w.csv"
+  },
+  {
+    "label": "filtering.presetNrdLite1m",
+    "url": "https://raw.githubusercontent.com/shreshta-labs/newly-registered-domains/main/nrd-1m.csv"
   }
 ]
 """
@@ -276,17 +292,19 @@ PRESET_ECH_FRONTING_DOMAINS = """
 ]
 """
 
-# Bloom Filter false positive rate
-# Restored to 0.0001 (1 in 10,000) — safe now because each cron trigger
-# processes only ONE list at a time (~100-150k domains), dramatically reducing
-# per-trigger CPU usage vs. the old all-at-once approach.
-BLOOM_FALSE_POSITIVE_RATE = 0.0001
+# Bloom Filter false positive rate (0.001 = 0.1%, 1 in 1,000)
+# Balances memory (~25% smaller vs 0.0001) and FNV-1a hashing CPU time (k=10) at 3M scale.
+BLOOM_FALSE_POSITIVE_RATE = 0.001
 
-# 1M domains @ p=0.0001: bitArray ≈ 2.4 MB (5 × 512KB D1 chunks)
-MAX_SYNC_DOMAINS = 1000000
+# 3M domains @ p=0.001: bitArray ≈ 5.14 MB (4 × 1.5MB D1 chunks max)
+MAX_SYNC_DOMAINS = 3000000
 
-# Maximum domains processed from a single list per cron trigger.
-MAX_LIST_DOMAINS = 500000
+# Maximum domains processed from a single list.
+MAX_LIST_DOMAINS = 3000000
+
+# Maximum uncompressed bytes processed from a single list (64 MB) & Range segment size (4 MB)
+MAX_LIST_BYTES = 67108864
+SYNC_SEGMENT_BYTES = 4194304
 
 # Hard cap on log retention days (overrides per-profile user setting).
 # Prevents high-retention profiles (e.g. 360 days) from filling up D1's 500 MB limit.

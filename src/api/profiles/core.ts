@@ -17,6 +17,7 @@ import {
   syncSingleKeyFromDbToDo
 } from "../../lib/accessKeyRegistry";
 import { ensureDemoDataSeeded } from "../../lib/demoMode";
+import { getRequestHttpVersion, resolveDohProtocol } from "../../lib/httpVersion";
 
 /**
  * Handle requests to /api/profiles (without specific profile ID)
@@ -352,7 +353,8 @@ export async function handleProfilesCoreRequest(
       return new Response("Invalid or missing domain parameter", { status: 400 });
     }
     const rawQuery = buildDNSQuery(domain, type);
-    const result = await pipeline.process(request, { name: domain, type, raw: rawQuery }, { profileId, startTime: Date.now(), env, ctx });
+    const protocol = resolveDohProtocol(getRequestHttpVersion(request));
+    const result = await pipeline.process(request, { name: domain, type, raw: rawQuery }, { profileId, protocol, startTime: Date.now(), env, ctx });
     return new Response(JSON.stringify({
       action: result.action,
       reason: result.reason,

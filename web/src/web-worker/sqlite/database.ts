@@ -114,6 +114,7 @@ export async function initDatabase(): Promise<boolean> {
           id INTEGER NOT NULL,
           domain TEXT NOT NULL,
           record_type TEXT NOT NULL,
+          protocol TEXT,
           action TEXT NOT NULL,
           reason TEXT,
           client_ip TEXT NOT NULL,
@@ -157,6 +158,13 @@ export async function initDatabase(): Promise<boolean> {
       // Migration: Add access_point_name column if missing from earlier schema versions
       try {
         db.exec('ALTER TABLE local_logs ADD COLUMN access_point_name TEXT;');
+      } catch {
+        // Ignored if column already exists
+      }
+
+      // Migration: Add protocol column to local_logs if missing
+      try {
+        db.exec('ALTER TABLE local_logs ADD COLUMN protocol TEXT;');
       } catch {
         // Ignored if column already exists
       }

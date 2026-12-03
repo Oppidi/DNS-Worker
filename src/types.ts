@@ -142,6 +142,9 @@ export interface Env {
   MAX_SYNC_DOMAINS?: string | number;
   MAX_LIST_DOMAINS?: string | number;
   MAX_LIST_BYTES?: string | number;
+  SYNC_SEGMENT_BYTES?: string | number;
+  SYNC_MAX_DOMAINS_PER_RUN?: string | number;
+  SYNC_MAX_BYTES_PER_RUN?: string | number;
   MAX_LOG_RETENTION_DAYS?: string | number;
   DEFAULT_LOG_RETENTION_DAYS?: string | number;
   ADMIN_USER_MAX_LOG_RETENTION_DAYS?: string | number;
@@ -346,6 +349,9 @@ export interface ResolutionResult {
   };
 }
 
+/** Normalized inbound DNS transport protocol label recorded on resolution logs. */
+export type DnsRequestProtocol = "DoH" | "DoH3" | "DoT" | "DoQ" | "Classic";
+
 export interface ResolutionLog {
   id?: number;
   profile_id: string;
@@ -355,6 +361,7 @@ export interface ResolutionLog {
   geo_country: string;
   domain: string;
   record_type: string;
+  protocol?: DnsRequestProtocol | string | null;
   action: string;
   reason?: string;
   answer?: string;
@@ -402,6 +409,7 @@ export interface Context {
   profileId: string;
   accessPointId?: string;
   accessPointName?: string;
+  protocol?: DnsRequestProtocol;
   startTime: number;
   env: Env;
   ctx: ExecutionContext;

@@ -22,6 +22,7 @@ import { zeroizeBuffer, zeroizeBuffers } from "../utils/memory";
 
 type WorkerRequest =
   | { id: string; type: "SET_IDLE_TTL"; payload: { idleTtlMs: number } }
+  | { id: string; type: "TOUCH_ACTIVITY" }
   | { id: string; type: "VALIDATE_STATUS"; payload: { status: ProfileE2eeStatus } }
   | { id: string; type: "GENERATE_AND_WRAP_KEK"; payload: { profileKey: string; kekBuffer: ArrayBuffer } }
   | { id: string; type: "GENERATE_AND_WRAP_RECOVERY"; payload: { plaintextRecoveryKey: string } }
@@ -69,6 +70,15 @@ if (typeof self !== "undefined") {
       case "SET_IDLE_TTL": {
         keyStore.setIdleTtlMs(event.data.payload.idleTtlMs);
         data = { ok: true };
+        break;
+      }
+
+      case "TOUCH_ACTIVITY": {
+        const unlocked = keyStore.touch();
+        if (!unlocked) {
+          decryptEngine.clearDekCache();
+        }
+        data = { unlocked };
         break;
       }
 

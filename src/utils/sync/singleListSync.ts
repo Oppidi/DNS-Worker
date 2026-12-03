@@ -6,58 +6,25 @@ import { ListBloomModel } from "../../models/listBloom";
 import { AdguardRulesModel } from "../../models/adguardRules";
 import { AdGuardRuleKind, AdGuardPayload, ParsedAdGuardRule } from "../../lib/adguard";
 
-const DEFAULT_MAX_LIST_BYTES = 20 * 1024 * 1024; // 20 MB default limit (streaming line parsing has low memory footprint)
+const DEFAULT_MAX_LIST_BYTES = 64 * 1024 * 1024; // 64 MB default limit (supports full NRD 7d / large Range lists)
+const DEFAULT_SEGMENT_BYTES = 4 * 1024 * 1024; // 4 MB HTTP Range slice size
+const DEFAULT_MAX_SYNC_DOMAINS = 3000000;
+const DEFAULT_MAX_LIST_DOMAINS = 3000000;
+const CHECKPOINT_MAX_AGE_SEC = 86400;
 
 export interface SingleListSyncResult {
   syncError: string | null;
   notModified: boolean;
+  partial?: boolean;
 }
 
-/**
- * Synchronizes an external blocklist URL globally on the system side.
- *
- * Performance and Architectural Guarantees:
- * 1. Global Dedup: Any list URL subscribed to across multiple profiles is fetched and compiled ONLY ONCE globally.
- * 2. HTTP 304 Not Modified negotiation avoids unnecessary downstream compilation.
- * 3. Compiles Bloom filter chunks into `global_list_blooms` and extended rules into `global_list_adguard_rules`.
- * 4. Cooperative yielding during line scanning bounds event-loop latency.
- *
- * @returns Sync result containing error message and notModified flag.
- */
-export async function syncGlobalList(
-  url: string,
-  env: Env,
-  listModel: ListModel,
-  listBloomModel: ListBloomModel,
-  now: number
-): Promise<SingleListSyncResult> {
-  const canonicalUrl = ListModel.normalizeUrl(url);
-  const timeoutMs = Number(env.SYNC_TIMEOUT_MS) || 90000;
-  const maxListDomains = Number(env.MAX_LIST_DOMAINS) || 500000;
-  const maxDomains = Number(env.MAX_SYNC_DOMAINS) || 1000000;
-  const maxListBytes = Number(env.MAX_LIST_BYTES) || DEFAULT_MAX_LIST_BYTES;
-  const falsePositiveRate = Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.0001;
-  const maxRegexRules = Number(env.MAX_REGEX_RULES) || 1000;
-  const maxExceptions = Number(env.MAX_ADGUARD_EXCEPTIONS) || 50000;
-  const maxRewrites = Number(env.MAX_ADGUARD_REWRITES) || 50000;
-  let rewriteCount = 0;
+export interface GlobalListSyncOptions {
+  /** Whether a large list may pause at per-run segment budgets and save a resumable D1 checkpoint (default: false for single-call compatibility). */
+  allowPartial?: boolean;
+}
 
-  // Cooperative scheduling parameters
-  const yieldBatchSize = Number(env.SYNC_YIELD_BATCH_SIZE) || 5000;
-  const yieldSleepMs = Number(env.SYNC_YIELD_SLEEP_MS) || 10;
-
-  const meta = await listModel.getGlobalListMetadata(canonicalUrl);
-
-  const listBloom = BloomFilter.create(maxDomains, falsePositiveRate);
-  const adguardPayload: AdGuardPayload = {
-    exceptions: [],
-    rewrites: {},
-    patterns: []
-  };
-
-  let count = 0;
-  let domainsSinceYield = 0;
-  const stats: ListMetadataStats = {
+function createEmptyStats(): ListMetadataStats {
+  return {
     total_rules: 0,
     exact_rules: 0,
     subdomain_rules: 0,
@@ -67,77 +34,234 @@ export async function syncGlobalList(
     rewrite_rules: 0,
     comment_lines: 0,
     unsupported_lines: 0,
+    total_bytes: 0,
+    truncated: false,
+  };
+}
+
+/**
+ * Synchronizes an external blocklist URL globally on the system side.
+ *
+ * Performance and Architectural Guarantees:
+ * 1. Global Dedup: Any list URL subscribed to across multiple profiles is fetched and compiled ONLY ONCE globally.
+ * 2. HTTP 304 Not Modified negotiation avoids unnecessary downstream compilation.
+ * 3. Segmented HTTP Range downloading & D1 checkpoint resumption handle multi-million-rule lists within Worker bounds.
+ * 4. Compiles Bloom filter chunks into `global_list_blooms` and extended rules into `global_list_adguard_rules`.
+ * 5. Cooperative yielding during line scanning bounds event-loop latency.
+ *
+ * @returns Sync result containing error message, notModified flag, and partial checkpoint indicator.
+ */
+export async function syncGlobalList(
+  url: string,
+  env: Env,
+  listModel: ListModel,
+  listBloomModel: ListBloomModel,
+  now: number,
+  options?: GlobalListSyncOptions
+): Promise<SingleListSyncResult> {
+  const canonicalUrl = ListModel.normalizeUrl(url);
+  const timeoutMs = Number(env.SYNC_TIMEOUT_MS) || 120000;
+  const maxListDomains = Number(env.MAX_LIST_DOMAINS) || DEFAULT_MAX_LIST_DOMAINS;
+  const maxDomains = Number(env.MAX_SYNC_DOMAINS) || DEFAULT_MAX_SYNC_DOMAINS;
+  const maxListBytes = Number(env.MAX_LIST_BYTES) || DEFAULT_MAX_LIST_BYTES;
+  const segmentBytes = Number(env.SYNC_SEGMENT_BYTES) || DEFAULT_SEGMENT_BYTES;
+  const falsePositiveRate = Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.001;
+  const maxRegexRules = Number(env.MAX_REGEX_RULES) || 1000;
+  const maxExceptions = Number(env.MAX_ADGUARD_EXCEPTIONS) || 50000;
+  const maxRewrites = Number(env.MAX_ADGUARD_REWRITES) || 50000;
+
+  const allowPartial = options?.allowPartial === true;
+  const maxRulesPerRun = allowPartial ? (Number(env.SYNC_MAX_DOMAINS_PER_RUN) || 0) : 0;
+  const maxBytesPerRun = allowPartial ? (Number(env.SYNC_MAX_BYTES_PER_RUN) || 0) : 0;
+
+  // Cooperative scheduling parameters
+  const yieldBatchSize = Number(env.SYNC_YIELD_BATCH_SIZE) || 5000;
+  const yieldSleepMs = Number(env.SYNC_YIELD_SLEEP_MS) || 10;
+
+  const meta = await listModel.getGlobalListMetadata(canonicalUrl);
+  const existingCheckpoint =
+    typeof listModel.getSyncState === "function"
+      ? await listModel.getSyncState(canonicalUrl)
+      : null;
+
+  let listBloom = BloomFilter.create(maxDomains, falsePositiveRate);
+  let adguardPayload: AdGuardPayload = {
+    exceptions: [],
+    rewrites: {},
+    patterns: []
+  };
+  let rewriteCount = 0;
+  let count = 0;
+  let stats: ListMetadataStats = createEmptyStats();
+  let activeCheckpoint = existingCheckpoint;
+
+  const clearCheckpointArtifacts = async (): Promise<void> => {
+    if (typeof listModel.clearSyncState === "function") {
+      await listModel.clearSyncState(canonicalUrl);
+    }
+    if (typeof listBloomModel.deleteStagingListBloom === "function") {
+      await listBloomModel.deleteStagingListBloom(canonicalUrl);
+    }
   };
 
-  const { error: fetchError, truncated, totalBytes, commentLines, unsupportedLines, notModified, etag, lastModified } = await fetchListContent(
+  // Validate and rehydrate checkpoint state if fresh and dimension-compatible
+  if (activeCheckpoint) {
+    const isFresh = now - activeCheckpoint.updated_at <= CHECKPOINT_MAX_AGE_SEC;
+    const etagMatches = !meta?.etag || !activeCheckpoint.etag || meta.etag === activeCheckpoint.etag;
+    const stagingBuf =
+      isFresh && etagMatches && typeof listBloomModel.getStagingListBloom === "function"
+        ? await listBloomModel.getStagingListBloom(canonicalUrl)
+        : null;
+
+    let rehydrated = false;
+    if (stagingBuf) {
+      try {
+        const restoredBloom = BloomFilter.fromUint8Array(new Uint8Array(stagingBuf));
+        if (
+          restoredBloom.getSize() === listBloom.getSize() &&
+          restoredBloom.getHashes() === listBloom.getHashes()
+        ) {
+          listBloom = restoredBloom;
+          adguardPayload = activeCheckpoint.adguard_payload;
+          rewriteCount = Object.keys(adguardPayload.rewrites).length;
+          stats = { ...activeCheckpoint.stats };
+          count = stats.total_rules || 0;
+          rehydrated = true;
+          console.log(
+            `[Sync Global] Resuming segmented sync for ${canonicalUrl} from segment #${activeCheckpoint.segment_index} (` +
+            `${activeCheckpoint.supports_range ? `byte=${activeCheckpoint.next_byte_offset}` : `skipRules=${activeCheckpoint.skip_rules}`}, ` +
+            `accumulated=${count} rules).`
+          );
+        }
+      } catch (restoreErr) {
+        console.warn(`[Sync Global] Failed to rehydrate checkpoint for ${canonicalUrl}:`, restoreErr);
+      }
+    }
+
+    if (!rehydrated) {
+      activeCheckpoint = null;
+      await clearCheckpointArtifacts();
+    }
+  }
+
+  let domainsSinceYield = 0;
+  const resetAccumulator = (): void => {
+    listBloom = BloomFilter.create(maxDomains, falsePositiveRate);
+    adguardPayload = { exceptions: [], rewrites: {}, patterns: [] };
+    rewriteCount = 0;
+    count = 0;
+    domainsSinceYield = 0;
+    stats = createEmptyStats();
+  };
+
+  // Skip conditional 304 headers when resuming an incomplete checkpoint or backfilling missing stats
+  const conditionalValidator = activeCheckpoint
+    ? { etag: activeCheckpoint.etag, lastModified: activeCheckpoint.last_modified }
+    : meta?.stats
+      ? { etag: meta.etag, lastModified: meta.last_modified }
+      : undefined;
+
+  const {
+    error: fetchError,
+    truncated,
+    partial,
+    supportsRange,
+    nextByteOffset,
+    totalRulesSeen,
+    totalBytes,
+    commentLines,
+    unsupportedLines,
+    notModified,
+    etag,
+    lastModified
+  } = await fetchListContent(
     canonicalUrl,
     maxListBytes,
     timeoutMs,
     (rule: ParsedAdGuardRule) => {
-      if (count < maxListDomains) {
-        if (rule.kind === AdGuardRuleKind.BLOOM_DOMAIN && rule.domain) {
-          listBloom.add(rule.domain);
-          if (rule.includeSubdomains) {
-            listBloom.addPipePipe(rule.domain);
-            stats.subdomain_rules++;
+      if (count >= maxListDomains) {
+        return "stop";
+      }
+
+      if (rule.kind === AdGuardRuleKind.BLOOM_DOMAIN && rule.domain) {
+        listBloom.add(rule.domain);
+        if (rule.includeSubdomains) {
+          listBloom.addPipePipe(rule.domain);
+          stats.subdomain_rules++;
+        } else {
+          stats.exact_rules++;
+        }
+        count++;
+      } else if (rule.kind === AdGuardRuleKind.EXCEPTION && rule.domain) {
+        if (adguardPayload.exceptions.length < maxExceptions) {
+          adguardPayload.exceptions.push({
+            domain: rule.domain,
+            includeSubdomains: Boolean(rule.includeSubdomains),
+            raw: rule.raw
+          });
+          stats.exception_rules++;
+          count++;
+        }
+      } else if (rule.kind === AdGuardRuleKind.DNS_REWRITE && rule.domain && rule.rewrite) {
+        if (rewriteCount < maxRewrites) {
+          if (!Object.prototype.hasOwnProperty.call(adguardPayload.rewrites, rule.domain)) {
+            rewriteCount++;
+          }
+          adguardPayload.rewrites[rule.domain] = {
+            ...rule.rewrite,
+            includeSubdomains: Boolean(rule.includeSubdomains),
+            raw: rule.raw
+          };
+          stats.rewrite_rules++;
+          count++;
+        }
+      } else if (rule.kind === AdGuardRuleKind.COMPLEX_PATTERN && rule.patternRegex) {
+        if (adguardPayload.patterns.length < maxRegexRules) {
+          adguardPayload.patterns.push({
+            pattern: rule.patternRegex,
+            apexIndex: rule.apexIndex,
+            raw: rule.raw
+          });
+          if (rule.raw.startsWith("/")) {
+            stats.regex_rules++;
           } else {
-            stats.exact_rules++;
+            stats.wildcard_rules++;
           }
           count++;
-        } else if (rule.kind === AdGuardRuleKind.EXCEPTION && rule.domain) {
-          if (adguardPayload.exceptions.length < maxExceptions) {
-            adguardPayload.exceptions.push({
-              domain: rule.domain,
-              includeSubdomains: Boolean(rule.includeSubdomains),
-              raw: rule.raw
-            });
-            stats.exception_rules++;
-            count++;
-          }
-        } else if (rule.kind === AdGuardRuleKind.DNS_REWRITE && rule.domain && rule.rewrite) {
-          if (rewriteCount < maxRewrites) {
-            if (!Object.prototype.hasOwnProperty.call(adguardPayload.rewrites, rule.domain)) {
-              rewriteCount++;
-            }
-            adguardPayload.rewrites[rule.domain] = {
-              ...rule.rewrite,
-              includeSubdomains: Boolean(rule.includeSubdomains),
-              raw: rule.raw
-            };
-            stats.rewrite_rules++;
-            count++;
-          }
-        } else if (rule.kind === AdGuardRuleKind.COMPLEX_PATTERN && rule.patternRegex) {
-          if (adguardPayload.patterns.length < maxRegexRules) {
-            adguardPayload.patterns.push({
-              pattern: rule.patternRegex,
-              apexIndex: rule.apexIndex,
-              raw: rule.raw
-            });
-            if (rule.raw.startsWith("/")) {
-              stats.regex_rules++;
-            } else {
-              stats.wildcard_rules++;
-            }
-            count++;
-          }
-        }
-
-        domainsSinceYield++;
-
-        if (domainsSinceYield >= yieldBatchSize) {
-          domainsSinceYield = 0;
-          return new Promise<void>((resolve) => setTimeout(resolve, yieldSleepMs));
         }
       }
+
+      if (count >= maxListDomains) {
+        return "stop";
+      }
+
+      domainsSinceYield++;
+      if (domainsSinceYield >= yieldBatchSize) {
+        domainsSinceYield = 0;
+        return new Promise<void>((resolve) => setTimeout(resolve, yieldSleepMs));
+      }
     },
-    // Skip conditional 304 headers when compiled rule stats are not yet recorded,
-    // ensuring legacy lists backfill their metadata on the next sync.
-    meta?.stats ? { etag: meta.etag, lastModified: meta.last_modified } : undefined
+    {
+      etag: activeCheckpoint ? undefined : conditionalValidator?.etag,
+      lastModified: activeCheckpoint ? undefined : conditionalValidator?.lastModified,
+      segmentBytes,
+      startByteOffset: activeCheckpoint?.supports_range ? activeCheckpoint.next_byte_offset : 0,
+      skipRules: activeCheckpoint && !activeCheckpoint.supports_range ? activeCheckpoint.skip_rules : 0,
+      initialTotalBytes: activeCheckpoint?.supports_range ? activeCheckpoint.total_bytes : 0,
+      maxBytesPerRun,
+      maxRulesPerRun,
+      onReset: () => {
+        activeCheckpoint = null;
+        resetAccumulator();
+      }
+    }
   );
 
   if (notModified) {
     console.log(`[Sync Global] URL ${canonicalUrl} 304 Not Modified (using cached global bloom).`);
+    if (existingCheckpoint) {
+      await clearCheckpointArtifacts();
+    }
     await listModel.updateGlobalListMetadata(
       canonicalUrl,
       now,
@@ -145,17 +269,61 @@ export async function syncGlobalList(
       lastModified ?? meta?.last_modified,
       null
     );
-    return { syncError: null, notModified: true };
+    return { syncError: null, notModified: true, partial: false };
+  }
+
+  // Handle paused partial checkpoint (segmented sync across Worker triggers)
+  if (
+    !fetchError &&
+    partial &&
+    allowPartial &&
+    typeof listModel.saveSyncState === "function" &&
+    typeof listBloomModel.upsertStagingListBloom === "function"
+  ) {
+    const segNum = (activeCheckpoint?.segment_index ?? 0) + 1;
+    stats.total_rules = count;
+    stats.comment_lines = (activeCheckpoint?.supports_range ? stats.comment_lines : 0) + (commentLines ?? 0);
+    stats.unsupported_lines = (activeCheckpoint?.supports_range ? stats.unsupported_lines : 0) + (unsupportedLines ?? 0);
+    stats.total_bytes = totalBytes ?? stats.total_bytes;
+    stats.truncated = false;
+
+    const stagingSaved = await listBloomModel.upsertStagingListBloom(
+      canonicalUrl,
+      listBloom.toUint8Array().buffer as ArrayBuffer,
+      now
+    );
+    const stateSaved = stagingSaved
+      ? await listModel.saveSyncState({
+          url: canonicalUrl,
+          etag: etag ?? activeCheckpoint?.etag ?? null,
+          last_modified: lastModified ?? activeCheckpoint?.last_modified ?? null,
+          next_byte_offset: supportsRange ? (nextByteOffset ?? 0) : 0,
+          skip_rules: supportsRange ? count : (totalRulesSeen ?? count),
+          total_bytes: stats.total_bytes ?? 0,
+          supports_range: Boolean(supportsRange),
+          stats,
+          adguard_payload: adguardPayload,
+          segment_index: segNum,
+          updated_at: now,
+        })
+      : false;
+
+    if (stateSaved) {
+      console.log(
+        `[Sync Global] Segmented checkpoint #${segNum} saved for ${canonicalUrl} (${count} rules, ${stats.total_bytes ?? 0} bytes). Continuing in next pass.`
+      );
+      return { syncError: null, notModified: false, partial: true };
+    }
   }
 
   let syncError: string | null = fetchError;
 
   if (!fetchError) {
     stats.total_rules = count;
-    stats.comment_lines = commentLines ?? 0;
-    stats.unsupported_lines = unsupportedLines ?? 0;
+    stats.comment_lines = (activeCheckpoint?.supports_range ? stats.comment_lines : 0) + (commentLines ?? 0);
+    stats.unsupported_lines = (activeCheckpoint?.supports_range ? stats.unsupported_lines : 0) + (unsupportedLines ?? 0);
     stats.total_bytes = totalBytes;
-    stats.truncated = truncated || count >= maxListDomains;
+    stats.truncated = Boolean(truncated || count >= maxListDomains);
 
     if (truncated) {
       syncError = `List truncated at ${(maxListBytes / 1024 / 1024).toFixed(0)} MB: Maximum list size reached. Excess rules were omitted.`;
@@ -172,6 +340,9 @@ export async function syncGlobalList(
     }
     try {
       await Promise.all(saveOps);
+      if (existingCheckpoint) {
+        await clearCheckpointArtifacts();
+      }
       if (!truncated) {
         console.log(
           `[Sync Global] successfully updated global list ${canonicalUrl} with ${count} rules.`
@@ -197,7 +368,7 @@ export async function syncGlobalList(
     syncError,
     fetchError ? undefined : stats
   );
-  return { syncError, notModified: false };
+  return { syncError, notModified: false, partial: false };
 }
 
 /**

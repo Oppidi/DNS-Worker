@@ -1,5 +1,5 @@
 import { D1PreparedStatement } from "@cloudflare/workers-types";
-import { Env, Profile, ProfileSettings, ResolutionLog } from "../types";
+import { DnsRequestProtocol, Env, Profile, ProfileSettings, ResolutionLog } from "../types";
 import { AccessPointModel } from "../models/accessPoint";
 import { ListModel } from "../models/list";
 import { LogModel, generateLogId } from "../models/log";
@@ -242,6 +242,8 @@ const DEMO_LOG_PRUNE_AGE_SEC = 25 * 3600;
 const DEMO_LOG_RECENT_REFRESH_SEC = 300;
 const DEMO_LOG_MIN_1H_COUNT = 45;
 
+const DEMO_PROTOCOLS: readonly DnsRequestProtocol[] = ["DoH3", "DoH", "DoT", "Classic"];
+
 /**
  * Generates deterministic Demo DNS resolution `INSERT` statements for a given list of lookback offsets.
  */
@@ -285,6 +287,7 @@ function buildDemoLogStatements(
       geo_country: client.geoCountry,
       domain: tpl.domain,
       record_type: tpl.recordType,
+      protocol: DEMO_PROTOCOLS[idx % DEMO_PROTOCOLS.length],
       action: tpl.action,
       reason: tpl.reason,
       answer: tpl.answer.replace(DEFAULT_DEMO_DOMAIN, demoDomain),

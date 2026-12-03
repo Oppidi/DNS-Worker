@@ -3,8 +3,14 @@ import { HTMLTable, Tag } from "@blueprintjs/core";
 import { clsx } from "clsx";
 import { useTranslation } from "react-i18next";
 import { Lock } from "lucide-react";
-import type {  LogEntry  } from "../types";
+import type { LogEntry } from "../types";
 import { getFlagEmoji } from "../../../utils/getFlagEmoji";
+import { RequestProtocolBadge } from "./RequestProtocolBadge";
+import {
+  formatCountryTitle,
+  isEncryptedLogLocked,
+  resolveDestCountryCode,
+} from "../utils/logDisplay";
 
 export interface LogsTableProps {
   logs: LogEntry[];
@@ -31,7 +37,7 @@ export const LogsTable: React.FC<LogsTableProps> = ({
   prevLatestTimestamp,
   realtimeRefresh,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   const columns: ColumnConfig[] = [
     {
@@ -48,7 +54,7 @@ export const LogsTable: React.FC<LogsTableProps> = ({
       headerClassName: "w-1/4",
       render: (log: LogEntry): React.ReactNode => {
         const isEncrypted = (log.encrypt_version ?? 0) > 0 || Boolean(log.kem_key_id || log.encrypted_payload);
-        const isEncryptedLocked = isEncrypted && (!log.domain || log.domain === "[Encrypted]");
+        const isEncryptedLocked = isEncryptedLogLocked(log);
         const isEncryptedUnlocked = isEncrypted && Boolean(log.domain && log.domain !== "[Encrypted]");
 
         return (
@@ -83,25 +89,50 @@ export const LogsTable: React.FC<LogsTableProps> = ({
       key: "answer",
       header: t("logs.tableAnswer"),
       headerClassName: "w-1/4",
-      cellClassName: "truncate font-mono text-[11px] opacity-70",
-      render: (log: LogEntry): React.ReactNode => log.answer || "-",
+      cellClassName: "font-mono text-[11px]",
+      render: (log: LogEntry): React.ReactNode => {
+        const isLocked = isEncryptedLogLocked(log);
+        const destCode = isLocked ? null : resolveDestCountryCode(log);
+        const destTitle = destCode
+          ? formatCountryTitle(destCode, log.dest_country, i18n.language, t)
+          : undefined;
+
+        return (
+          <div className="flex items-center gap-1.5 min-w-0">
+            {destCode && (
+              <Tag minimal className="font-mono text-[10px] shrink-0" title={destTitle}>
+                {getFlagEmoji(destCode)}
+              </Tag>
+            )}
+            <span className="truncate opacity-70" title={log.answer || undefined}>
+              {log.answer || "-"}
+            </span>
+          </div>
+        );
+      },
     },
     {
       key: "source",
       header: t("logs.tableSource"),
-      headerClassName: "w-32 2xl:w-44",
-      render: (log: LogEntry): React.ReactNode => (
-        <div className="flex items-center gap-2">
-          <Tag minimal className="font-mono text-[10px]" title={log.geo_country || "Unknown"}>
-            {getFlagEmoji(log.geo_country)}
-          </Tag>
-          {log.access_point_name && (
-            <span className="text-xs opacity-70 truncate max-w-20 2xl:max-w-36" title={log.access_point_name}>
-              {log.access_point_name}
-            </span>
-          )}
-        </div>
-      ),
+      headerClassName: "w-36 2xl:w-48",
+      render: (log: LogEntry): React.ReactNode => {
+        const sourceTitle = formatCountryTitle(log.geo_country, undefined, i18n.language, t);
+        return (
+          <div className="flex items-center justify-between gap-1.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <Tag minimal className="font-mono text-[10px] shrink-0" title={sourceTitle}>
+                {getFlagEmoji(log.geo_country)}
+              </Tag>
+              {log.access_point_name && (
+                <span className="text-xs opacity-70 truncate min-w-0" title={log.access_point_name}>
+                  {log.access_point_name}
+                </span>
+              )}
+            </div>
+            {log.protocol && <RequestProtocolBadge protocol={log.protocol} />}
+          </div>
+        );
+      },
     },
     {
       key: "type",

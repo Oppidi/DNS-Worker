@@ -156,4 +156,26 @@ export class ListMetadataModel {
     for (const row of r2 || []) set.add(row.profile_id);
     return Array.from(set);
   }
+
+  /**
+   * Invalidates conditional HTTP validators and sync timestamps for a canonical URL
+   * so the next synchronization cycle performs a full re-fetch and re-compilation.
+   *
+   * @param url - Filter list URL.
+   * @returns Boolean indicating update success.
+   */
+  async invalidateGlobalListCache(url: string): Promise<boolean> {
+    const canonicalUrl = normalizeListUrl(url);
+    try {
+      const res = await this.db
+        .prepare(
+          "UPDATE global_list_metadata SET etag = NULL, last_modified = NULL, last_synced_at = NULL, stats = NULL WHERE url = ?"
+        )
+        .bind(canonicalUrl)
+        .run();
+      return res.success;
+    } catch {
+      return false;
+    }
+  }
 }

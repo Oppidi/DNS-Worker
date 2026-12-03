@@ -59,6 +59,10 @@ export const BasicInfoSection: React.FC<BasicInfoSectionProps> = ({
           />
           <DetailItem label={t("logs.detailType")} value={selectedLog.record_type} />
           <DetailItem
+            label={t("logs.detailProtocol", "请求类型")}
+            value={detailedLog?.protocol || selectedLog.protocol || "-"}
+          />
+          <DetailItem
             label={t("logs.detailLatency")}
             value={selectedLog.latency ? `${selectedLog.latency} ms` : "-"}
           />

@@ -353,6 +353,24 @@ async function main(): Promise<void> {
   assert.equal(unlockedObj.seedBase64, "", "clearStorage must scrub seedBase64 on discarded key object");
   assert.equal(keyStore.isUnlocked(), false);
 
+  // 6. KeyStore touch() keeps key alive across active intervals and still expires when genuinely idle
+  const origDateNow = Date.now;
+  let fakeNow = 1_700_000_000_000;
+  Date.now = () => fakeNow;
+  try {
+    const timedStore = new KeyStore(10_000);
+    timedStore.setPrivateKey("account", { alg: "P256-MLKEM768", seedBase64: "active-seed" });
+    fakeNow += 8_000;
+    assert.equal(timedStore.touch(), true, "touch() within TTL must keep key alive and return true");
+    fakeNow += 8_000; // Total 16s since creation, but only 8s since touch()!
+    assert.equal(timedStore.isUnlocked(), true, "Key refreshed by touch() must survive beyond initial TTL");
+    fakeNow += 11_000; // 11s since last access -> genuinely idle > 10s
+    assert.equal(timedStore.touch(), false, "Genuinely idle key past TTL must expire even on touch()");
+    assert.equal(timedStore.isUnlocked(), false, "Expired key must be purged");
+  } finally {
+    Date.now = origDateNow;
+  }
+
   console.log("[PASS] All minimal memory residency lifecycle tests passed!");
 }
 

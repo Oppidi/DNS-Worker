@@ -1,8 +1,11 @@
 import { D1Database } from "@cloudflare/workers-types";
 import { BLOOM_CHUNK_SIZE } from "../utils/bloom";
 
+type BloomChunkTable = "global_list_blooms" | "global_list_blooms_staging";
+
 /**
- * Model for managing global compiled Bloom filter chunks stored in `global_list_blooms`.
+ * Model for managing global compiled Bloom filter chunks stored in `global_list_blooms`
+ * and segmented checkpoint staging chunks stored in `global_list_blooms_staging`.
  *
  * Single Responsibility: Storage and retrieval of compiled Bloom filter binary chunks
  * keyed globally by canonical list URL rather than per-profile subscription ID.
@@ -33,13 +36,14 @@ export class ListBloomModel {
   }
 
   /**
-   * Upserts the compiled Bloom filter binary chunks for a given list URL or list ID.
-   *
-   * @param urlOrId The canonical blocklist URL string or legacy list ID number.
-   * @param bloomFilter Full serialized binary ArrayBuffer of the Bloom filter.
-   * @param now Current unix timestamp in seconds.
+   * Shared chunked upsert implementation for active and staging Bloom tables.
    */
-  async upsertListBloom(urlOrId: string | number, bloomFilter: ArrayBuffer, now: number): Promise<boolean> {
+  private async upsertChunks(
+    tableName: BloomChunkTable,
+    urlOrId: string | number,
+    bloomFilter: ArrayBuffer,
+    now: number
+  ): Promise<boolean> {
     const canonicalUrl = await this.resolveUrl(urlOrId);
     if (!canonicalUrl) return false;
 
@@ -55,7 +59,7 @@ export class ListBloomModel {
 
     // Delete existing chunks for this global list
     statements.push(
-      this.db.prepare("DELETE FROM global_list_blooms WHERE url = ?").bind(canonicalUrl)
+      this.db.prepare(`DELETE FROM ${tableName} WHERE url = ?`).bind(canonicalUrl)
     );
 
     // Insert new chunks (1.5MB per chunk, well within the 2MB D1 statement boundary)
@@ -64,7 +68,7 @@ export class ListBloomModel {
       const chunkData = uint8Array.slice(offset, offset + BLOOM_CHUNK_SIZE).buffer as ArrayBuffer;
       statements.push(
         this.db.prepare(
-          "INSERT INTO global_list_blooms (url, chunk_index, bloom_filter_chunk, updated_at) VALUES (?, ?, ?, ?)"
+          `INSERT INTO ${tableName} (url, chunk_index, bloom_filter_chunk, updated_at) VALUES (?, ?, ?, ?)`
         ).bind(canonicalUrl, chunkIndex, chunkData, now)
       );
       chunkIndex++;
@@ -72,6 +76,48 @@ export class ListBloomModel {
 
     const results = await this.db.batch(statements);
     return results.every(r => r.success);
+  }
+
+  /**
+   * Shared chunked read & concatenation helper for active and staging Bloom tables.
+   */
+  private async readChunks(tableName: BloomChunkTable, urlOrId: string | number): Promise<ArrayBuffer | null> {
+    const canonicalUrl = await this.resolveUrl(urlOrId);
+    if (!canonicalUrl) return null;
+
+    const { results } = await this.db.prepare(
+      `SELECT bloom_filter_chunk FROM ${tableName} WHERE url = ? ORDER BY chunk_index ASC`
+    )
+      .bind(canonicalUrl)
+      .all<{ bloom_filter_chunk: ArrayBuffer }>();
+
+    if (!results || results.length === 0) return null;
+
+    const totalLength = results.reduce((acc, row) => {
+      const len = row.bloom_filter_chunk.byteLength ?? (row.bloom_filter_chunk as any).length;
+      return acc + len;
+    }, 0);
+    const combined = new Uint8Array(totalLength);
+
+    let offset = 0;
+    for (const row of results) {
+      const chunk = new Uint8Array(row.bloom_filter_chunk);
+      combined.set(chunk, offset);
+      offset += chunk.length;
+    }
+
+    return combined.buffer as ArrayBuffer;
+  }
+
+  /**
+   * Upserts the compiled Bloom filter binary chunks for a given list URL or list ID.
+   *
+   * @param urlOrId The canonical blocklist URL string or legacy list ID number.
+   * @param bloomFilter Full serialized binary ArrayBuffer of the Bloom filter.
+   * @param now Current unix timestamp in seconds.
+   */
+  async upsertListBloom(urlOrId: string | number, bloomFilter: ArrayBuffer, now: number): Promise<boolean> {
+    return this.upsertChunks("global_list_blooms", urlOrId, bloomFilter, now);
   }
 
   /**
@@ -96,31 +142,7 @@ export class ListBloomModel {
    * @returns Concatenated ArrayBuffer or null if not found.
    */
   async getListBloom(urlOrId: string | number): Promise<ArrayBuffer | null> {
-    const canonicalUrl = await this.resolveUrl(urlOrId);
-    if (!canonicalUrl) return null;
-
-    const { results } = await this.db.prepare(
-      "SELECT bloom_filter_chunk FROM global_list_blooms WHERE url = ? ORDER BY chunk_index ASC"
-    )
-      .bind(canonicalUrl)
-      .all<{ bloom_filter_chunk: ArrayBuffer }>();
-
-    if (!results || results.length === 0) return null;
-
-    const totalLength = results.reduce((acc, row) => {
-      const len = row.bloom_filter_chunk.byteLength ?? (row.bloom_filter_chunk as any).length;
-      return acc + len;
-    }, 0);
-    const combined = new Uint8Array(totalLength);
-
-    let offset = 0;
-    for (const row of results) {
-      const chunk = new Uint8Array(row.bloom_filter_chunk);
-      combined.set(chunk, offset);
-      offset += chunk.length;
-    }
-
-    return combined.buffer as ArrayBuffer;
+    return this.readChunks("global_list_blooms", urlOrId);
   }
 
   /**
@@ -136,5 +158,42 @@ export class ListBloomModel {
       .bind(canonicalUrl)
       .run();
     return result.success;
+  }
+
+  /**
+   * Upserts intermediate staging Bloom chunks for segmented checkpointing.
+   */
+  async upsertStagingListBloom(url: string, bloomFilter: ArrayBuffer, now: number): Promise<boolean> {
+    return this.upsertChunks("global_list_blooms_staging", url, bloomFilter, now);
+  }
+
+  /**
+   * Loads intermediate staging Bloom chunks for segmented resumption.
+   * Gracefully returns null if staging table is absent in legacy/mocked DBs.
+   */
+  async getStagingListBloom(url: string): Promise<ArrayBuffer | null> {
+    try {
+      return await this.readChunks("global_list_blooms_staging", url);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Deletes intermediate staging Bloom chunks after completion or reset.
+   * Gracefully ignores errors on mocked DBs without staging table.
+   */
+  async deleteStagingListBloom(url: string): Promise<boolean> {
+    const canonicalUrl = ListBloomModel.normalizeUrl(url);
+    try {
+      const result = await this.db.prepare(
+        "DELETE FROM global_list_blooms_staging WHERE url = ?"
+      )
+        .bind(canonicalUrl)
+        .run();
+      return result.success;
+    } catch {
+      return false;
+    }
   }
 }

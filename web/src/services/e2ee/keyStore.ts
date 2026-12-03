@@ -47,6 +47,17 @@ export class KeyStore {
   }
 
   /**
+   * Refreshes the idle activity timestamp for an already-unlocked key without exposing key material.
+   * Returns false when no unlocked key is held or if the previous residency window already expired.
+   */
+  touch(now: number = Date.now()): boolean {
+    if (this.unlockedKeys.size === 0) return false;
+    if (this.expireIfIdle(now)) return false;
+    this.lastAccessedAt = now;
+    return true;
+  }
+
+  /**
    * Checks whether an unlocked key has exceeded its idle residency window and purges if expired.
    */
   private expireIfIdle(now: number = Date.now()): boolean {

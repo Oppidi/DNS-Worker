@@ -4,6 +4,7 @@ import { clsx } from "clsx";
 import { useTranslation } from "react-i18next";
 import { Lock } from "lucide-react";
 import type {  LogEntry  } from "../types";
+import { RequestProtocolBadge } from "./RequestProtocolBadge";
 
 export interface LogsListProps {
   logs: LogEntry[];
@@ -94,6 +95,7 @@ export const LogsList: React.FC<LogsListProps> = ({
                   {log.access_point_name}
                 </span>
               )}
+              {log.protocol && <RequestProtocolBadge protocol={log.protocol} />}
             </div>
             <div className="text-[10px] opacity-40 font-mono italic">
               {log.latency ? `${log.latency}ms` : ""}

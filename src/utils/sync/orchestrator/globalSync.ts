@@ -39,14 +39,21 @@ export async function syncNextGlobalList(
   console.log(`[Sync System] Checking unified update for global list: ${targetUrl}`);
 
   try {
-    const { notModified, syncError } = await syncGlobalList(targetUrl, env, listModel, listBloomModel, now);
+    const { notModified, syncError, partial } = await syncGlobalList(targetUrl, env, listModel, listBloomModel, now, {
+      allowPartial: true
+    });
+
+    if (partial) {
+      console.log(`[Sync System] List ${targetUrl} paused after segment checkpoint; active filters unchanged until completion.`);
+      return true;
+    }
 
     if (!notModified && !syncError) {
       const affectedProfiles = await listModel.getProfilesSubscribingToUrl(targetUrl);
       console.log(`[Sync System] List updated: recompiling filters for ${affectedProfiles.length} affected profile(s).`);
 
-      const maxDomains = Number(env.MAX_SYNC_DOMAINS) || 1000000;
-      const falsePositiveRate = Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.0001;
+      const maxDomains = Number(env.MAX_SYNC_DOMAINS) || 3000000;
+      const falsePositiveRate = Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.001;
       const maxRecombine = Number(env.MAX_RECOMBINE_PER_CRON) || 50;
       const batchProfiles = affectedProfiles.slice(0, maxRecombine);
 
