@@ -6,8 +6,6 @@ import {
   validateInviteCode,
   checkPasswordBreached,
   isPasswordLeaked,
-  hashTotpToken,
-  hashPasswordClient,
   formatApiErrorMessage
 } from "../../utils/auth";
 import {
@@ -223,15 +221,12 @@ export const useSignupWizard = ({
     setTotpSetupError("");
     try {
       const rawToken = totpSetupToken.replace(/\s/g, "");
-      const salt = crypto.randomUUID();
-      const hashHex = await hashTotpToken(rawToken, salt);
       const confirmPayload: Parameters<typeof confirmTotp>[0] = {
         secret: totpSetupData.secret,
-        totpTokenHash: hashHex,
-        salt
+        totpToken: rawToken
       };
-      if (!isPasswordlessSignup && password && username) {
-        confirmPayload.password = await hashPasswordClient(password, username);
+      if (!isPasswordlessSignup && password) {
+        confirmPayload.password = password;
       }
 
       const data = await confirmTotp(confirmPayload);
@@ -278,10 +273,9 @@ export const useSignupWizard = ({
         setLoading(false);
         return;
       }
-      const clientHash = await hashPasswordClient(password, username);
       const data = await signup({
         username,
-        password: clientHash,
+        password,
         turnstileToken,
         ...(requiresInviteCode ? { inviteCode: inviteCode.trim().toUpperCase() } : {})
       });

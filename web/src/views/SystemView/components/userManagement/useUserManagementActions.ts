@@ -6,7 +6,6 @@ import {
   USERNAME_REGEX,
   INVITE_CODE_REGEX,
   checkPasswordBreached,
-  hashPasswordClient,
   formatApiErrorMessage,
 } from "../../../../utils/auth";
 import type { UserInfo, InviteCodeInfo } from "../../../../services";
@@ -241,8 +240,7 @@ export function useUserManagementActions({
         setCreateLoading(false);
         return;
       }
-      const clientHash = await hashPasswordClient(newUserPassword, trimmedUsername);
-      await createUser({ username: trimmedUsername, password: clientHash, role: newUserRole });
+      await createUser({ username: trimmedUsername, password: newUserPassword, role: newUserRole });
       setIsDialogOpen(false);
       setNewUsername("");
       setNewUserPassword("");

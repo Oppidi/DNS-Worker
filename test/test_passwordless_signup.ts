@@ -125,7 +125,7 @@ async function run(): Promise<void> {
     assert.ok(signupJson.accessToken, "Expected accessToken on passwordless signup");
     assert.ok(signupJson.recoveryKey, "Expected recoveryKey to be retained for passwordless signup");
 
-    // Check DB row: has_password = 0, totp_skip_password = 1, hashed_password populated (v2 PBKDF2 hash)
+    // Check DB row: has_password = 0, totp_skip_password = 1, v3 passwordless sentinel (0 PBKDF2 iterations)
     const dbRow = await d1
       .prepare("SELECT id, username, hashed_password, has_password, totp_skip_password, password_version FROM users WHERE username = ?")
       .bind("pwlessuser")
@@ -140,8 +140,8 @@ async function run(): Promise<void> {
     assert.ok(dbRow, "User row missing");
     assert.equal(dbRow.has_password, 0);
     assert.equal(dbRow.totp_skip_password, 1);
-    assert.equal(dbRow.password_version, 2);
-    assert.ok(dbRow.hashed_password && dbRow.hashed_password.length > 32, "Server-hashed placeholder password must be stored");
+    assert.equal(dbRow.password_version, 3);
+    assert.equal(dbRow.hashed_password, "!PASSWORDLESS", "Non-verifiable sentinel must be stored without PBKDF2 work");
 
     const user: User = { id: dbRow.id, username: dbRow.username, role: "admin" };
 

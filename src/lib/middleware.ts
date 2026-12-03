@@ -1,6 +1,6 @@
 import { Env, ExecutionContext, User } from '../types';
 import { getOrCreateJwtSecret, readCsrfCookie } from './auth';
-import { importJwtSecret, verifyJWT } from './jwt';
+import { verifyJWT } from './jwt';
 import { SessionModel } from '../models/session';
 import { getAbsoluteSessionExpiry } from './session';
 import { cacheUtils } from '../utils/cache';
@@ -123,14 +123,13 @@ export async function getCurrentUser(request: Request, env: Env, ctx?: Execution
   if (snapshotDownloadTicket) {
     try {
       const secret = await getOrCreateJwtSecret(env);
-      const jwtKey = await importJwtSecret(secret);
       const payload = await verifyJWT<{
         purpose?: string;
         filename?: string;
         userId?: string;
         sessionId?: string;
         exp?: number;
-      }>(snapshotDownloadTicket, jwtKey);
+      }>(snapshotDownloadTicket, secret);
 
       const now = Math.floor(Date.now() / 1000);
       if (
@@ -223,10 +222,9 @@ export async function getCurrentUser(request: Request, env: Env, ctx?: Execution
 
   try {
     const secret = await getOrCreateJwtSecret(env);
-    const jwtKey = await importJwtSecret(secret);
     const payload = await verifyJWT<{ userId: string; role: string; sessionId: string; exp: number; purpose?: string }>(
       accessToken,
-      jwtKey
+      secret
     );
     if (payload && !payload.purpose) {
       // Check 10-second micro-cache to collapse parallel dashboard requests into 1 D1 read

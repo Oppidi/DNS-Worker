@@ -66,13 +66,16 @@ export async function handleTotpAndMfaRequest(
     if (subAction === "confirm" && request.method === "POST") {
       const body = (await request.json()) as ReauthPayload & {
         secret: string;
-        totpTokenHash: string;
+        totpToken?: string;
+        totpTokenHash?: string;
         salt?: string;
+        reauthTotpToken?: string;
         reauthTotpTokenHash?: string;
         reauthTotpSalt?: string;
       };
-      const { secret, totpTokenHash, salt } = body;
-      if (!secret || !totpTokenHash) return new Response("Missing secret or token", { status: 400 });
+      const { secret, totpToken, totpTokenHash, salt } = body;
+      const confirmCode = totpToken || totpTokenHash;
+      if (!secret || !confirmCode) return new Response("Missing secret or token", { status: 400 });
 
       // Enforce Base32 secret with at least 160 bits (32 Base32 characters)
       const normalizedSecret = String(secret).replace(/[\s=]+/g, "").toUpperCase();
@@ -86,14 +89,16 @@ export async function handleTotpAndMfaRequest(
       const passkeyModel = new PasskeyModel(env.DB);
       const existingPasskeys = await passkeyModel.listByUser(user.id);
       // Prevent silent TOTP overwrite or passwordless downgrade without step-up reauthentication.
-      // Isolate step-up credentials so the new TOTP confirmation `totpTokenHash` never collides with existing TOTP reauth.
+      // Isolate step-up credentials so the new TOTP confirmation token never collides with existing TOTP reauth.
       if (dbUser.totp_enabled || existingPasskeys.length > 0 || dbUser.has_password !== 0) {
         const reauthPayload: ReauthPayload = {
           password: body.password,
           oldPassword: body.oldPassword,
           passkeyAssertion: body.passkeyAssertion,
           recoveryKey: body.recoveryKey,
-          ...(dbUser.totp_enabled && body.reauthTotpTokenHash
+          ...(dbUser.totp_enabled && body.reauthTotpToken
+            ? { totpToken: body.reauthTotpToken }
+            : dbUser.totp_enabled && body.reauthTotpTokenHash
             ? { totpTokenHash: body.reauthTotpTokenHash, totpSalt: body.reauthTotpSalt }
             : {})
         };
@@ -104,7 +109,9 @@ export async function handleTotpAndMfaRequest(
         }
       }
 
-      const totpResult = await verifyTOTPWithStep(normalizedSecret, totpTokenHash, salt);
+      const totpResult = totpToken
+        ? await verifyTOTPWithStep(normalizedSecret, totpToken)
+        : await verifyTOTPWithStep(normalizedSecret, totpTokenHash || "", salt);
       if (!totpResult.valid) return new Response("Invalid TOTP code", { status: 400 });
 
       // Generate recovery keys, store only hash under envelope encryption
@@ -147,13 +154,15 @@ export async function handleTotpAndMfaRequest(
         });
       }
 
-      const { token, totpTokenHash, salt } = (await request.json()) as {
+      const { token, totpToken, totpTokenHash, salt } = (await request.json()) as {
         token?: string;
+        totpToken?: string;
         totpTokenHash?: string;
         salt?: string;
       };
 
-      const codeToVerify = totpTokenHash || token;
+      const directToken = totpToken || token;
+      const codeToVerify = directToken || totpTokenHash;
       if (!codeToVerify) {
         return new Response(JSON.stringify({ success: false, message: "Missing token" }), {
           status: 400,
@@ -161,7 +170,9 @@ export async function handleTotpAndMfaRequest(
         });
       }
 
-      const totpResult = await verifyTOTPWithStep(dbUser.totp_secret, codeToVerify, salt);
+      const totpResult = directToken
+        ? await verifyTOTPWithStep(dbUser.totp_secret, directToken)
+        : await verifyTOTPWithStep(dbUser.totp_secret, totpTokenHash || "", salt);
       if (!totpResult.valid) {
         await activityLog.record(user.id, "totp_verify_fail", clientIp, userAgent, { flow: "mfa_test" }, sessionHash);
         return new Response(JSON.stringify({ success: false, message: "Invalid TOTP code" }), {

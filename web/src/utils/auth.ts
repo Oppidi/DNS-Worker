@@ -595,16 +595,28 @@ export async function hmacSha256(key: string, data: string): Promise<string> {
 }
 
 /**
- * Computes the PBKDF2 client hash of a 4-digit PIN for session locking,
- * reusing the client-side password hashing scheme (600,000 iterations).
+ * Computes the PBKDF2 client hash of a 4-digit PIN for session locking (legacy v1),
+ * retained for unlocking pre-v2 PBKDF2-stretched PIN accounts.
  */
 export async function hashPin(pin: string, salt: string): Promise<string> {
   return hashPasswordClient(pin, salt);
 }
 
 /**
- * Hashes the client pinHash with a nonce challenge.
- * Uses 10,000 iterations to be fully compatible with Cloudflare Workers limits.
+ * Computes the fast v2 PIN verifier (`"v2:" + SHA-256(pin:userId)`) without 600k PBKDF2 iterations,
+ * because a 4-digit PIN (10,000 combinations) relies on server-side nonce challenge and 3-try lockout.
+ *
+ * @param pin - 4-digit numeric PIN.
+ * @param userId - Account user ID used as domain-separation salt.
+ * @returns Prefixed v2 verifier string (`v2:<64-hex>`).
+ */
+export async function hashPinV2(pin: string, userId: string): Promise<string> {
+  const hashHex = await hashTotpToken(pin, `:${userId}`);
+  return `v2:${hashHex}`;
+}
+
+/**
+ * Legacy helper retained for pre-v2 PBKDF2-stretched PIN nonce challenges.
  */
 export async function hashChallenge(pinHash: string, nonce: string): Promise<string> {
   return hashPasswordClient(pinHash, nonce, 10000);

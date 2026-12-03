@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { LogOut } from "lucide-react";
 import LogoIcon from "../assets/dns_worker_cat_eye_logo.svg";
 import { DigitInput, type DigitInputRef } from "./DigitInput";
-import { hashPin, hashChallenge } from "../utils/auth";
+import { hashPin, hashPinV2, hashChallenge, hmacSha256 } from "../utils/auth";
 import { unlockSession, getUnlockNonce, ApiError } from "../services";
 import type { UserInfo } from "../services";
 
@@ -91,7 +91,7 @@ export const LockScreenForm: React.FC<LockScreenFormProps> = ({
 
     try {
       // Fetch challenge nonce from server
-      const { nonce, legacy, userId: nonceUserId, username: nonceUsername } = await getUnlockNonce();
+      const { nonce, legacy, pinVersion, userId: nonceUserId, username: nonceUsername } = await getUnlockNonce();
 
       if (nonceUsername && !username) {
         setUsername(nonceUsername);
@@ -117,11 +117,15 @@ export const LockScreenForm: React.FC<LockScreenFormProps> = ({
         return;
       }
 
-      const pinHash = await hashPin(pinToSubmit, userId);
-
       if (legacy) {
-        await unlockSession(pinHash, nonce);
+        const legacyPinHash = await hashPin(pinToSubmit, userId);
+        await unlockSession(legacyPinHash, nonce);
+      } else if ((pinVersion ?? 1) === 2) {
+        const verifierV2 = await hashPinV2(pinToSubmit, userId);
+        const challengedHash = await hmacSha256(verifierV2, nonce);
+        await unlockSession(challengedHash, nonce);
       } else {
+        const pinHash = await hashPin(pinToSubmit, userId);
         const challengedHash = await hashChallenge(pinHash, nonce);
         await unlockSession(challengedHash, nonce);
       }

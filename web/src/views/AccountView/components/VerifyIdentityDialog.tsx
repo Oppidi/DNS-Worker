@@ -162,14 +162,7 @@ export const VerifyIdentityDialog: React.FC<VerifyIdentityDialogProps> = ({
     setLoading(true);
     setError("");
     try {
-      const salt = crypto.randomUUID();
-      const msgBuffer = new TextEncoder().encode(code + salt);
-      const hashBuffer = await crypto.subtle.digest("SHA-256", msgBuffer);
-      const hashHex = Array.from(new Uint8Array(hashBuffer))
-        .map((b) => b.toString(16).padStart(2, "0"))
-        .join("");
-
-      await onVerify({ totpTokenHash: hashHex, totpSalt: salt });
+      await onVerify({ totpToken: code });
       onClose();
     } catch (err: unknown) {
       setError(formatApiErrorMessage(err, t));

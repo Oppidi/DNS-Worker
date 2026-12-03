@@ -65,7 +65,7 @@ export async function handleAdminUsersRequest(
       return new Response("max_users_reached", { status: 400 });
     }
 
-    const hashedPassword = await hashPassword(password, 2);
+    const hashedPassword = await hashPassword(password, 3);
     const userId = await userModel.generateUniqueUserId(trimmedUsername);
     try {
       await userModel.create({
@@ -73,7 +73,7 @@ export async function handleAdminUsersRequest(
         username: trimmedUsername,
         passwordHash: hashedPassword,
         role: role || 'user',
-        passwordVersion: 2
+        passwordVersion: 3
       });
       return new Response(JSON.stringify({ id: userId }), { status: 201 });
     } catch (e: any) {

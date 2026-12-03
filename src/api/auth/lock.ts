@@ -1,7 +1,7 @@
 import { Env } from "../../types";
 import { getOrCreateJwtSecret, generateSessionHash } from "../../lib/auth";
-import { importJwtSecret, verifyJWT } from "../../lib/jwt";
-import { generateId, verifyPassword, hashChallenge } from "../../utils/crypto";
+import { verifyJWT } from "../../lib/jwt";
+import { generateId, verifyPassword, hashChallenge, hmacSha256 } from "../../utils/crypto";
 import { UserModel } from "../../models/user";
 import { ActivityLogModel } from "../../models/activityLog";
 import { SessionModel } from "../../models/session";
@@ -72,10 +72,9 @@ export async function handleSessionLockRequest(request: Request, env: Env): Prom
 
     try {
       const secret = await getOrCreateJwtSecret(env);
-      const jwtKey = await importJwtSecret(secret);
       const payload = await verifyJWT<{ userId: string; role: string; sessionId: string; exp: number; purpose?: string }>(
         accessToken,
-        jwtKey
+        secret
       );
       if (!payload || payload.purpose) return new Response("Unauthorized", { status: 401 });
 
@@ -87,15 +86,17 @@ export async function handleSessionLockRequest(request: Request, env: Env): Prom
        * 为了兼容旧版用户，我们需要检查用户的 pin_hash 是否符合旧版格式（base64 编码的 SHA-256 哈希）。
        * 如果是旧版格式，我们将使用 verifyLegacyPin 方法进行验证，并在验证成功后自动迁移到新格式。
        */
-      const isLegacy = !!(dbUser?.pin_hash && !/^[a-f0-9]{64}$/.test(dbUser.pin_hash));
+      const pinVersion = dbUser?.pin_hash?.startsWith("v2:") ? 2 : 1;
+      const isLegacy = !!(dbUser?.pin_hash && pinVersion === 1 && !/^[a-f0-9]{64}$/.test(dbUser.pin_hash));
 
       const nonce = generateId(32);
       const cacheKey = `unlock_nonce:${payload.sessionId}`;
-      await cacheUtils.set(cache, cacheKey, { nonce, isLegacy }, 300); // 5 minutes TTL
+      await cacheUtils.set(cache, cacheKey, { nonce, isLegacy, pinVersion }, 300); // 5 minutes TTL
 
       return new Response(JSON.stringify({
         nonce,
         legacy: isLegacy,
+        pinVersion,
         userId: payload.userId,
         username: dbUser?.username
       }), {
@@ -117,10 +118,9 @@ export async function handleSessionLockRequest(request: Request, env: Env): Prom
 
     try {
       const secret = await getOrCreateJwtSecret(env);
-      const jwtKey = await importJwtSecret(secret);
       const payload = await verifyJWT<{ userId: string; role: string; sessionId: string; exp: number; purpose?: string }>(
         accessToken,
-        jwtKey
+        secret
       );
       if (!payload || payload.purpose) return new Response("Unauthorized", { status: 401 });
 
@@ -140,12 +140,13 @@ export async function handleSessionLockRequest(request: Request, env: Env): Prom
 
       // 获取缓存的 Nonce 挑战
       const cacheKeyNonce = `unlock_nonce:${payload.sessionId}`;
-      const cachedNonceState = await cacheUtils.get<{ nonce: string; isLegacy?: boolean }>(cache, cacheKeyNonce);
+      const cachedNonceState = await cacheUtils.get<{ nonce: string; isLegacy?: boolean; pinVersion?: number }>(cache, cacheKeyNonce);
       if (!cachedNonceState?.nonce) {
         return new Response("Challenge expired, please start over", { status: 400 });
       }
       const cachedNonce = cachedNonceState.nonce;
       const isLegacy = !!cachedNonceState.isLegacy;
+      const pinVersion = cachedNonceState.pinVersion ?? (dbUser.pin_hash.startsWith("v2:") ? 2 : 1);
 
       // 消费掉 nonce 防止重放
       await cacheUtils.delete(cache, cacheKeyNonce);
@@ -163,15 +164,18 @@ export async function handleSessionLockRequest(request: Request, env: Env): Prom
 
       let isPinValid = false;
       if (isLegacy) {
-        // 兼容原有的 PIN 逻辑
+        // 兼容原有的 Base64 PIN 逻辑
         isPinValid = await verifyLegacyPin(pinHash, dbUser.pin_hash);
         if (isPinValid) {
-          // 成功验证后，自动将原有账号的 PIN 升级迁移为直接存储 client-side pinHash 的新格式
+          // 成功验证后，自动迁移存储格式
           await userModel.updatePinHash(payload.userId, pinHash);
         }
       } else {
-        // 验证挑战响应：hashChallenge(dbUser.pin_hash, cachedNonce)
-        const expectedChallengedHash = await hashChallenge(dbUser.pin_hash, cachedNonce);
+        // v2 PIN 使用零 PBKDF2 的 HMAC-SHA256 挑战响应，v1 保留 PBKDF2 兼容验证
+        const expectedChallengedHash =
+          pinVersion === 2
+            ? await hmacSha256(dbUser.pin_hash, cachedNonce)
+            : await hashChallenge(dbUser.pin_hash, cachedNonce);
         
         // Constant-time comparison
         if (pinHash.length === expectedChallengedHash.length) {
@@ -236,10 +240,9 @@ export async function handleSessionLockRequest(request: Request, env: Env): Prom
 
     try {
       const secret = await getOrCreateJwtSecret(env);
-      const jwtKey = await importJwtSecret(secret);
       const payload = await verifyJWT<{ userId: string; role: string; sessionId: string; exp: number; purpose?: string }>(
         accessToken,
-        jwtKey
+        secret
       );
       if (!payload || payload.purpose) return new Response("Unauthorized", { status: 401 });
 

@@ -184,7 +184,7 @@ export class UserCoreModel {
         user.locale || 'en-US',
         user.inviteCode || null,
         hasPasswordFlag,
-        user.passwordVersion ?? 2
+        user.passwordVersion ?? 3
       ).run();
       if (!result.success) throw new Error("Failed to create admin user");
       return (result.meta?.changes ?? 0) > 0 ? "created" : "admin_exists";
@@ -204,7 +204,7 @@ export class UserCoreModel {
         user.locale || 'en-US',
         user.inviteCode || null,
         hasPasswordFlag,
-        user.passwordVersion ?? 2,
+        user.passwordVersion ?? 3,
         maxUsers
       ).run();
       if (!result.success) throw new Error("Failed to create user");
@@ -237,7 +237,7 @@ export class UserCoreModel {
       user.locale || 'en-US',
       user.inviteCode || null,
       hasPasswordFlag,
-      user.passwordVersion ?? 2
+      user.passwordVersion ?? 3
     ).run();
     return result.success;
   }

@@ -88,7 +88,7 @@ export const ChangePasswordCard: React.FC<ChangePasswordCardProps> = ({ me, onRe
         setLoading(false);
         return;
       }
-      const newPasswordPayload = await hashPasswordClient(newPassword, me.username);
+      const newPasswordPayload = newPassword;
 
       if (authMethod === "passkey") {
         const options = await getPasskeyAuthOptions();
@@ -106,16 +106,8 @@ export const ChangePasswordCard: React.FC<ChangePasswordCardProps> = ({ me, onRe
           setLoading(false);
           return;
         }
-        const salt = crypto.randomUUID();
-        const msgBuffer = new TextEncoder().encode(totpToken + salt);
-        const hashBuffer = await crypto.subtle.digest("SHA-256", msgBuffer);
-        const totpTokenHash = Array.from(new Uint8Array(hashBuffer))
-          .map((b) => b.toString(16).padStart(2, "0"))
-          .join("");
-
         await updatePassword({
-          totpTokenHash,
-          totpSalt: salt,
+          totpToken,
           newPassword: newPasswordPayload
         });
       } else {

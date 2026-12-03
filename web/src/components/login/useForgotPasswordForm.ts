@@ -13,8 +13,6 @@ import {
   validateUsername,
   validatePassword,
   checkPasswordBreached,
-  hashTotpToken,
-  hashPasswordClient,
   formatApiErrorMessage
 } from "../../utils/auth";
 import { startPasskeyAuthentication } from "../../utils/webauthn";
@@ -267,10 +265,7 @@ export const useForgotPasswordForm = ({
       };
 
       if (mfaMode === "totp") {
-        const salt = crypto.randomUUID();
-        const hashHex = await hashTotpToken(totpToken, salt);
-        payload.totpTokenHash = hashHex;
-        payload.totpSalt = salt;
+        payload.totpToken = totpToken.replace(/\s/g, "");
       } else if (mfaMode === "recovery") {
         payload.recoveryKey = recoveryKey.trim();
       }
@@ -311,8 +306,7 @@ export const useForgotPasswordForm = ({
         setLoading(false);
         return;
       }
-      const clientHash = await hashPasswordClient(newPassword, username);
-      await resetPasswordWithToken(resetToken, clientHash);
+      await resetPasswordWithToken(resetToken, newPassword);
       setStep(4);
     } catch (err: unknown) {
       setError(formatApiErrorMessage(err, t));

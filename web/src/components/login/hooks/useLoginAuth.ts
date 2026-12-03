@@ -14,6 +14,7 @@ import { e2ee } from "../../../services/e2ee";
 export interface LoginCredentials {
   useEnteredPassword?: boolean;
   passkeyAssertion?: unknown;
+  totpToken?: string;
   totpTokenHash?: string;
   totpSalt?: string;
   recoveryKey?: string;
@@ -65,6 +66,7 @@ export function useLoginAuth({
       const body: {
         password?: string;
         recoveryKey?: string;
+        totpToken?: string;
         totpTokenHash?: string;
         totpSalt?: string;
         passkeyAssertion?: unknown;
@@ -72,6 +74,7 @@ export function useLoginAuth({
       } = {
         keepLoggedIn,
         passkeyAssertion: credentials.passkeyAssertion,
+        totpToken: credentials.totpToken,
         totpTokenHash: credentials.totpTokenHash,
         totpSalt: credentials.totpSalt,
         recoveryKey: credentials.recoveryKey
@@ -102,8 +105,7 @@ export function useLoginAuth({
         setAccessToken(data.accessToken);
       }
       if (data.needsMigration && password) {
-        const clientHash = await hashPasswordClient(password, username);
-        await migratePassword(clientHash, password);
+        await migratePassword(password, password);
       }
       if (data.rotatedRecoveryKey && credentials.recoveryKey) {
         // Recovery key was used to login and automatically rotated

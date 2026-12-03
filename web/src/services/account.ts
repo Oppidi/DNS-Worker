@@ -5,6 +5,7 @@ import { startPasskeyAuthentication } from "../utils/webauthn";
 export interface UpdatePasswordPayload {
   oldPassword?: string;
   newPassword?: string;
+  totpToken?: string;
   totpTokenHash?: string;
   totpSalt?: string;
   passkeyAssertion?: any;
@@ -13,6 +14,7 @@ export interface UpdatePasswordPayload {
 export interface VerifyIdentityPayload {
   password?: string;
   oldPassword?: string;
+  totpToken?: string;
   totpTokenHash?: string;
   totpSalt?: string;
   passkeyAssertion?: any;
@@ -26,8 +28,12 @@ export interface RotateRecoveryKeyResponse {
 
 export interface TotpConfirmPayload extends VerifyIdentityPayload {
   secret: string;
-  totpTokenHash: string;
-  salt: string;
+  totpToken?: string;
+  totpTokenHash?: string;
+  salt?: string;
+  reauthTotpToken?: string;
+  reauthTotpTokenHash?: string;
+  reauthTotpSalt?: string;
 }
 
 export interface TotpTogglePayload {
@@ -149,11 +155,11 @@ export async function updateTotpSettings(
 
 export const updateMfaSettings = updateTotpSettings;
 
-export async function migratePassword(clientHash: string, oldPassword?: string): Promise<void> {
+export async function migratePassword(newPassword: string, oldPassword?: string): Promise<void> {
   const res = await fetch("/api/account/migrate-password", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ clientHash, oldPassword })
+    body: JSON.stringify({ newPassword, oldPassword })
   });
   if (!res.ok) throw new Error(await res.text());
 }
@@ -248,17 +254,10 @@ export async function testPasskey(passkeyId?: string): Promise<TestPasskeyRespon
 
 export async function testTotp(code: string): Promise<{ success: boolean }> {
   const rawToken = code.trim().replace(/\s/g, "");
-  const salt = crypto.randomUUID();
-  const msgBuffer = new TextEncoder().encode(rawToken + salt);
-  const hashBuffer = await crypto.subtle.digest("SHA-256", msgBuffer);
-  const hashHex = Array.from(new Uint8Array(hashBuffer))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-
   const res = await fetch("/api/account/totp/test", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ totpTokenHash: hashHex, salt })
+    body: JSON.stringify({ totpToken: rawToken })
   });
   if (!res.ok) throw new ApiError(res.status, await res.text());
   return res.json();

@@ -6,7 +6,7 @@ import { TOTPRecoveryKeys } from "./totp/TOTPRecoveryKeys";
 import { TOTPEnabledState } from "./totp/TOTPEnabledState";
 import { TOTPSetupForm } from "./totp/TOTPSetupForm";
 import { VerifyIdentityDialog } from "./VerifyIdentityDialog";
-import { hashTotpToken, formatApiErrorMessage } from "../../../utils/auth";
+import { formatApiErrorMessage } from "../../../utils/auth";
 
 export interface TOTPCardProps {
   user: UserInfo;
@@ -63,14 +63,19 @@ export const TOTPCard: React.FC<TOTPCardProps> = ({ user, onRefresh }) => {
     reauthPayload?: VerifyIdentityPayload
   ): Promise<void> => {
     if (!setupData) return;
-    const salt = crypto.randomUUID();
-    const hashHex = await hashTotpToken(rawToken, salt);
+    const {
+      totpToken: reauthTotpToken,
+      totpTokenHash: reauthTotpTokenHash,
+      totpSalt: reauthTotpSalt,
+      ...restReauth
+    } = reauthPayload || {};
 
     const data = await confirmTotp({
       secret: setupData.secret,
-      totpTokenHash: hashHex,
-      salt,
-      ...reauthPayload
+      totpToken: rawToken,
+      ...restReauth,
+      ...(reauthTotpToken ? { reauthTotpToken } : {}),
+      ...(reauthTotpTokenHash ? { reauthTotpTokenHash, reauthTotpSalt } : {}),
     });
     setRecoveryKeys(data.recovery_keys);
     setSetupData(null);

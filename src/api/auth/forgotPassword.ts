@@ -152,7 +152,7 @@ export async function handleForgotPasswordRequest(request: Request, env: Env): P
     if (await cacheUtils.isRateLimited(cache, `forgot_pw_verify_ip:${clientIp}`, 15, 600)) {
       return new Response("Too many attempts", { status: 429 });
     }
-    const { recoveryToken, passkeyAssertion, totpTokenHash, totpSalt, recoveryKey } = await request.json() as any;
+    const { recoveryToken, passkeyAssertion, totpToken, totpTokenHash, totpSalt, recoveryKey } = await request.json() as any;
     if (!recoveryToken) {
       return new Response("Recovery token is required", { status: 400 });
     }
@@ -228,9 +228,11 @@ export async function handleForgotPasswordRequest(request: Request, env: Env): P
       await userModel.consumeRecoveryKey(user.id, matchIndex, storedHashes);
       await activityLog.record(user.id, 'recovery_key_used', clientIp, userAgent, { flow: 'forgot_password', remaining: storedHashes.length - 1 });
     }
-    // Verify TOTP
-    else if (totpTokenHash && user.totp_secret) {
-      const totpResult = await verifyTOTPWithStep(user.totp_secret, totpTokenHash, totpSalt);
+    // Verify TOTP (supports direct 6-digit token over TLS as well as legacy salted hash)
+    else if ((totpToken || totpTokenHash) && user.totp_secret) {
+      const totpResult = totpToken
+        ? await verifyTOTPWithStep(user.totp_secret, totpToken)
+        : await verifyTOTPWithStep(user.totp_secret, totpTokenHash, totpSalt);
       if (!totpResult.valid) {
         state.failedAttempts++;
         await cacheUtils.set(cache, cacheKey, state, 300);
@@ -302,9 +304,9 @@ export async function handleForgotPasswordRequest(request: Request, env: Env): P
       return new Response("User not found", { status: 404 });
     }
 
-    // Hash and update password (v2)
-    const hashedPassword = await hashPassword(newPassword, 2);
-    await userModel.updatePassword(user.id, hashedPassword, 2);
+    // Hash and update password (v3)
+    const hashedPassword = await hashPassword(newPassword, 3);
+    await userModel.updatePassword(user.id, hashedPassword, 3);
 
     // Revoke all existing sessions for security and evict in-memory auth cache
     const sessionModel = new SessionModel(env.DB);

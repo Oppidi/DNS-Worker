@@ -94,36 +94,67 @@ export function isStrongJwtSecret(secret: string | undefined | null): boolean {
 }
 
 const JWT_KEY_SALT = "DNS_WORKER_JWT_KEY_SALT_v1";
+const MAX_JWT_KEY_CACHE_SIZE = 16;
+
+export type JwtSigningAlgorithm = "HS256" | "HS512";
+
+/** Isolate-scoped CryptoKey cache avoiding repeated SHA-256 + importKey per HTTP request. */
+const jwtKeyCache = new Map<string, CryptoKey>();
 
 /**
- * Derives a CryptoKey for JWT signing and verification.
- * Fixes hex parsing vulnerabilities where invalid hex characters evaluated to NaN (and implicitly 0 in Uint8Array),
- * or non-hex inputs could cause length mismatches / null pointer exceptions.
- * Derives a consistent 256-bit raw key by hashing secret + fixed salt using SHA-256.
+ * Derives and caches a CryptoKey for JWT signing and verification.
+ * Uses `HS256` by default to match the 256-bit derived HMAC key while supporting `"HS512"`
+ * for verifying pre-migration tokens.
  *
- * @param secret - Raw secret string or hex secret configured in environment
- * @returns CryptoKey for HMAC-SHA512 signing/verification
+ * @param secret - Raw secret configured in environment.
+ * @param alg - HMAC JWT algorithm (`"HS256"` default or `"HS512"` for legacy verification).
+ * @returns Cached or newly imported HMAC CryptoKey.
  */
-export async function importJwtSecret(secret: string): Promise<CryptoKey> {
+export async function importJwtSecret(
+  secret: string,
+  alg: JwtSigningAlgorithm = "HS256"
+): Promise<CryptoKey> {
+  const cacheKey = `${alg}:${secret}`;
+  const cached = jwtKeyCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   const saltedData = new TextEncoder().encode(`${secret}:${JWT_KEY_SALT}`);
   let secretBytes: ArrayBuffer | null = null;
   try {
     secretBytes = await crypto.subtle.digest("SHA-256", saltedData);
+    const hmacHash = alg === "HS512" ? "SHA-512" : "SHA-256";
 
-    return await crypto.subtle.importKey(
+    const imported = await crypto.subtle.importKey(
       "raw",
       secretBytes,
-      { name: "HMAC", hash: "SHA-512" },
+      { name: "HMAC", hash: hmacHash },
       false,
       ["sign", "verify"]
     );
+
+    if (jwtKeyCache.size >= MAX_JWT_KEY_CACHE_SIZE) {
+      const oldestKey = jwtKeyCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        jwtKeyCache.delete(oldestKey);
+      }
+    }
+    jwtKeyCache.set(cacheKey, imported);
+    return imported;
   } finally {
     zeroizeBuffers(saltedData, secretBytes);
   }
 }
 
+function resolveKeyAlg(key: CryptoKey): JwtSigningAlgorithm {
+  const algo = key.algorithm as { hash?: { name?: string } };
+  return algo?.hash?.name === "SHA-512" ? "HS512" : "HS256";
+}
+
 export async function signJWT(payload: any, key: CryptoKey): Promise<string> {
-  const header = { alg: "HS512", typ: "JWT" };
+  const alg = resolveKeyAlg(key);
+  const header = { alg, typ: "JWT" };
   const encodedHeader = base64urlEncode(JSON.stringify(header));
   const encodedPayload = base64urlEncode(JSON.stringify(payload));
   
@@ -138,18 +169,46 @@ export async function signJWT(payload: any, key: CryptoKey): Promise<string> {
   return `${dataToSign}.${encodedSignature}`;
 }
 
-export async function verifyJWT<T = any>(token: string, key: CryptoKey): Promise<T | null> {
+export async function verifyJWT<T = any>(
+  token: string,
+  keyOrSecret: CryptoKey | string
+): Promise<T | null> {
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   
   const [encodedHeader, encodedPayload, encodedSignature] = parts;
+  let headerAlg: JwtSigningAlgorithm | null = null;
+  try {
+    const header = JSON.parse(new TextDecoder().decode(base64urlDecode(encodedHeader))) as {
+      alg?: unknown;
+      typ?: unknown;
+    };
+    if (header?.alg === "HS256" || header?.alg === "HS512") {
+      headerAlg = header.alg;
+    }
+  } catch {
+    return null;
+  }
+  if (!headerAlg) {
+    return null;
+  }
+
+  let verifyKey: CryptoKey;
+  if (typeof keyOrSecret === "string") {
+    verifyKey = await importJwtSecret(keyOrSecret, headerAlg);
+  } else {
+    if (resolveKeyAlg(keyOrSecret) !== headerAlg) {
+      return null;
+    }
+    verifyKey = keyOrSecret;
+  }
+
   const dataToVerify = `${encodedHeader}.${encodedPayload}`;
-  
   const signatureBytes = base64urlDecode(encodedSignature);
   
   const isValid = await crypto.subtle.verify(
     "HMAC",
-    key,
+    verifyKey,
     signatureBytes,
     stringToUint8Array(dataToVerify)
   );

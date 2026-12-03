@@ -222,8 +222,7 @@ export async function handlePasskeysRequest(
         displayName: userDisplayName
       },
       pubKeyCredParams: [
-        { type: "public-key", alg: -7 }, // ES256
-        { type: "public-key", alg: -257 } // RS256
+        { type: "public-key", alg: -7 } // ES256 (legacy -257 RS256 retained read-only during assertion verification)
       ],
       authenticatorSelection: {
         userVerification: "preferred",

@@ -23,26 +23,8 @@ import { getDefaultUpstreamUrl } from "../../constants/presets";
 import { syncProfileKeysToDo } from "../../lib/accessKeyRegistry";
 import { ensureDemoDataSeeded } from "../../lib/demoMode";
 
-const PLACEHOLDER_PASSWORD_CHARSET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()-_=+[]{}|;:,.<>?";
-
-/**
- * Generates a cryptographically random placeholder password for passwordless accounts.
- */
-function generatePlaceholderPassword(length: number = 64): string {
-  const charsetLen = PLACEHOLDER_PASSWORD_CHARSET.length;
-  const maxValidByte = Math.floor(256 / charsetLen) * charsetLen;
-  let result = "";
-  const buf = new Uint8Array(length * 2);
-  while (result.length < length) {
-    crypto.getRandomValues(buf);
-    for (let i = 0; i < buf.length && result.length < length; i++) {
-      if (buf[i] < maxValidByte) {
-        result += PLACEHOLDER_PASSWORD_CHARSET[buf[i] % charsetLen];
-      }
-    }
-  }
-  return result;
-}
+/** Non-verifiable sentinel stored for passwordless accounts (`has_password = 0`) to skip idle KDF work. */
+const PASSWORDLESS_SENTINEL = "!PASSWORDLESS";
 
 /**
  * Handle user registration requests (signup)
@@ -150,8 +132,9 @@ export async function handleAuthRegisterRequest(request: Request, env: Env): Pro
     return new Response("jwt_secret_invalid", { status: 400 });
   }
 
-  const rawPasswordForHashing = isPasswordless ? generatePlaceholderPassword(64) : password;
-  const hashedPassword = await hashPassword(rawPasswordForHashing, 2);
+  const hashedPassword = isPasswordless
+    ? PASSWORDLESS_SENTINEL
+    : await hashPassword(password, 3);
   const userId = await userModel.generateUniqueUserId(trimmedUsername);
   const cf = (request as any).cf;
   const timezone = cf?.timezone || request.headers.get("CF-Timezone") || null;
@@ -178,7 +161,7 @@ export async function handleAuthRegisterRequest(request: Request, env: Env): Pro
         timezone,
         inviteCode: requiresInviteCode ? normalizedInviteCode : null,
         hasPassword: !isPasswordless,
-        passwordVersion: 2
+        passwordVersion: 3
       },
       isDbEmpty ? 0 : maxUsers
     );

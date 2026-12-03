@@ -64,24 +64,41 @@ export async function hashWithPBKDF2(
 }
 
 /**
+ * Computes the SHA-256 hex digest of a UTF-8 string.
+ *
+ * @param input - Input string to hash.
+ * @returns Lowercase 64-character hex digest.
+ */
+export async function sha256Hex(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(input);
+  try {
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  } finally {
+    zeroizeBuffer(bytes);
+  }
+}
+
+/**
  * Simple PBKDF2 implementation using Web Crypto API for Cloudflare Workers
- * - Uses SHA-256 with 100,000 iterations for password hashing (configurable)
+ * - Uses SHA-256 with 100,000 iterations for password hashing
  * - Generates a random 16-byte salt for each password
  * - Stores the salt and hash together in a base64-encoded string
- * - Provides functions for hashing and verifying passwords
  *
- * Note: In a production environment, consider using a well-established library like bcrypt or argon2. 
- * @param password - The plaintext password to hash.
- * @param version - The hashing version to use (default 1). Version 2 uses fewer iterations for faster hashing.
+ * @param password - The plaintext password (v1/v3) or client hash (v2) to hash.
+ * @param version - Hashing scheme version (`1`: legacy plaintext, `2`: legacy client-hashed, `3`: standard server-side salted PBKDF2).
  * @returns A base64-encoded string containing the salt and hash for storage.
  */
 export async function hashPassword(
   password: string,
-  version: number = 1
+  version: number = 3
 ): Promise<string> {
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  const iterations = version === 2 ? 100000 : 100000;
-  
+  const iterations = 100000;
+  void version;
+
   const derived = await pbkdf2(password.normalize("NFC"), salt, iterations, 256);
   const combinedBytes = new Uint8Array(salt.length + derived.length);
   try {
@@ -94,17 +111,29 @@ export async function hashPassword(
 }
 
 export async function verifyPassword(password: string, storedHash: string, version: number = 1): Promise<boolean> {
+  if (!storedHash || storedHash.startsWith("!")) {
+    return false;
+  }
   // Decode the stored hash
-  const combined = new Uint8Array(
-    atob(storedHash)
-      .split("")
-      .map((c) => c.charCodeAt(0))
-  );
+  let combined: Uint8Array;
+  try {
+    combined = new Uint8Array(
+      atob(storedHash)
+        .split("")
+        .map((c) => c.charCodeAt(0))
+    );
+  } catch {
+    return false;
+  }
+  if (combined.length <= 16) {
+    zeroizeBuffer(combined);
+    return false;
+  }
   const salt = combined.slice(0, 16);
   const originalHash = combined.slice(16);
   let testHashArray: Uint8Array | null = null;
   try {
-    const iterations = version === 2 ? 100000 : 100000;
+    const iterations = version === 3 || version === 2 ? 100000 : 100000;
     testHashArray = await pbkdf2(password.normalize("NFC"), salt, iterations, 256);
 
     if (testHashArray.length !== originalHash.length) return false;
@@ -236,23 +265,25 @@ export async function hashPin(pin: string, salt: string): Promise<string> {
 }
 
 /**
- * Hashes the session ID using PBKDF2-HMAC-SHA256 with the user ID as a fixed salt.
- * Uses 100 iterations for deterministic hashing.
+ * Hashes a high-entropy random session ID using a single SHA-256 digest bound to the user ID
+ * to avoid unnecessary PBKDF2 stretching on 312-bit random session identifiers.
  * Returns a 64-character hex string.
  */
 export async function generateSessionHash(sessionId: string, userId: string): Promise<string> {
-  const salt = new TextEncoder().encode(userId);
-  return hashWithPBKDF2(sessionId, salt, 100, 256);
+  return sha256Hex(`${userId}:${sessionId}`);
 }
 
 /**
- * Hashes the client pinHash with a nonce challenge.
- * Uses 10,000 iterations to be fully compatible with Cloudflare Workers limits.
+ * Legacy helper retained for verifying pre-v2 PBKDF2-stretched PIN hashes during migration.
  */
 export async function hashChallenge(pinHash: string, nonce: string): Promise<string> {
   const saltBytes = new TextEncoder().encode(nonce.toLowerCase());
   const derived = await pbkdf2(pinHash, saltBytes, 10000, 256);
-  return Array.from(derived)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+  try {
+    return Array.from(derived)
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  } finally {
+    zeroizeBuffers(saltBytes, derived);
+  }
 }
