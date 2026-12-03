@@ -35,11 +35,11 @@ export function handleSyncBatch(payload: SyncBatchPayload): { inserted: number }
   try {
     const insertStmt = db.prepare(`
       INSERT OR REPLACE INTO local_logs (
-        profile_id, timestamp, id, domain, record_type, action, reason,
+        profile_id, timestamp, id, domain, record_type, protocol, action, reason,
         client_ip, geo_country, answer, dest_geoip, ecs, upstream, latency,
         access_point_id, access_point_name, dest_country_code, dest_country, dest_isp,
         encrypt_version, kem_key_id, kem_ct, encrypted_payload
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
     `);
 
     try {
@@ -53,6 +53,7 @@ export function handleSyncBatch(payload: SyncBatchPayload): { inserted: number }
           log.id !== undefined && log.id !== null ? log.id : (log.timestamp * 1000 + Math.floor(Math.random() * 1000)),
           log.domain || '',
           log.record_type || 'A',
+          log.protocol || null,
           log.action || 'PASS',
           log.reason || null,
           log.client_ip || '',

@@ -349,6 +349,9 @@ export interface ResolutionResult {
   };
 }
 
+/** Normalized inbound DNS transport protocol label recorded on resolution logs. */
+export type DnsRequestProtocol = "DoH" | "DoH3" | "DoT" | "DoQ" | "Classic";
+
 export interface ResolutionLog {
   id?: number;
   profile_id: string;
@@ -358,6 +361,7 @@ export interface ResolutionLog {
   geo_country: string;
   domain: string;
   record_type: string;
+  protocol?: DnsRequestProtocol | string | null;
   action: string;
   reason?: string;
   answer?: string;
@@ -405,6 +409,7 @@ export interface Context {
   profileId: string;
   accessPointId?: string;
   accessPointName?: string;
+  protocol?: DnsRequestProtocol;
   startTime: number;
   env: Env;
   ctx: ExecutionContext;

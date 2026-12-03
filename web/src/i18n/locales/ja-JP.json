@@ -551,6 +551,7 @@
     "basicInfo": "基本情報",
     "detailDomain": "ドメイン",
     "detailType": "タイプ",
+    "detailProtocol": "リクエスト種別",
     "detailTime": "時間",
     "detailLatency": "レイテンシ",
     "detailProfile": "使用された設定",

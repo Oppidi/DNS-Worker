@@ -4,7 +4,7 @@ import { User, MapPin } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { LogEntry } from "../../types";
 import { getFlagEmoji } from "../../../../utils/getFlagEmoji";
-import { formatCountryName } from "../../../../utils/formatCountryName";
+import { extractDestGeoDetails, formatCountryTitle } from "../../utils/logDisplay";
 
 export interface NetworkDetailsSectionProps {
   selectedLog: LogEntry;
@@ -21,54 +21,19 @@ export const NetworkDetailsSection: React.FC<NetworkDetailsSectionProps> = ({
 
   const clientIp = detailedLog?.client_ip || selectedLog.client_ip;
   const clientCountry = detailedLog?.geo_country || selectedLog.geo_country;
+  const clientCountryTitle = formatCountryTitle(clientCountry, undefined, i18n.language, t);
 
-  let clientCountryTitle = "Unknown";
-  if (clientCountry) {
-    const upper = clientCountry.toUpperCase().trim();
-    if (upper === "LAN" || upper === "LOCAL" || upper === "PRIVATE" || upper === "PRIVATE NETWORK") {
-      clientCountryTitle = t("setup.privateNetwork", "Private Network");
-    } else if (upper === "UN" || upper === "UNKNOWN" || upper === "XX") {
-      clientCountryTitle = t("common.unknown", "Unknown");
-    } else {
-      clientCountryTitle = formatCountryName(clientCountry, i18n.language) || clientCountry;
-    }
-  }
-
-  let destCountryCode = detailedLog?.dest_country_code || selectedLog.dest_country_code;
+  const destGeo = extractDestGeoDetails(detailedLog, selectedLog);
+  const destCountryCode = destGeo.countryCode;
   const destCountry = detailedLog?.dest_country || selectedLog.dest_country;
-  const destIsp = detailedLog?.dest_isp || selectedLog.dest_isp;
-
-  let geoDetails: {
-    locationTitle?: string;
-    isp?: string;
-    as?: string;
-  } | null = null;
-
-  const rawGeoJson = detailedLog?.dest_geoip || selectedLog.dest_geoip;
-  if (rawGeoJson) {
-    try {
-      const geo = JSON.parse(rawGeoJson);
-      if (!destCountryCode && geo.country_code) {
-        destCountryCode = geo.country_code;
-      }
-      const locationParts = [geo.city, geo.region, geo.country].filter(Boolean);
-      const fallbackTitle = (destCountry || destCountryCode) || undefined;
-      geoDetails = {
-        locationTitle: locationParts.length > 0 ? locationParts.join(", ") : fallbackTitle,
-        isp: (geo.isp || destIsp) || undefined,
-        as: geo.as || undefined,
-      };
-    } catch {
-      // Ignore JSON parse errors
-    }
-  }
-
-  if (!geoDetails && (destCountry || destCountryCode || destIsp)) {
-    geoDetails = {
-      locationTitle: (destCountry || destCountryCode) || undefined,
-      isp: destIsp || undefined,
-    };
-  }
+  const geoDetails =
+    destGeo.locationTitle || destGeo.isp || destGeo.as
+      ? {
+          locationTitle: destGeo.locationTitle,
+          isp: destGeo.isp,
+          as: destGeo.as,
+        }
+      : null;
 
   return (
     <Section title={t("logs.networkDetails")} icon={<User size={16} />} className="shadow-none! rounded-lg!">

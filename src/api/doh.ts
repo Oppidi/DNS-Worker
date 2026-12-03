@@ -19,7 +19,8 @@ import {
   applyHttpUpgradeGuidanceHeaders,
   buildHttpVersionRejectedResponse,
   getMinHttpVersion,
-  getRequestHttpVersion
+  getRequestHttpVersion,
+  resolveDohProtocol
 } from '../lib/httpVersion';
 
 /** In-memory throttle tracker for user last DNS resolution database updates */
@@ -254,6 +255,7 @@ export async function handleDoHRequest(
       profileId, 
       accessPointId: profile.access_point_id, 
       accessPointName: profile.access_point_name,
+      protocol: resolveDohProtocol(requestHttpVersion),
       startTime: Date.now(), 
       env, 
       ctx,

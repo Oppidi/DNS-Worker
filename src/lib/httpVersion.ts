@@ -4,7 +4,7 @@
  * RFC 7838 / RFC 9110 §7.8 HTTP version upgrade guidance helpers for DoH and Worker/Serverfull responses.
  */
 
-import { Env } from '../types';
+import { DnsRequestProtocol, Env } from '../types';
 
 /**
  * Discrete scaled HTTP version identifiers (`major * 10 + minor`) to avoid float precision issues.
@@ -14,6 +14,17 @@ import { Env } from '../types';
  * - `30`: HTTP/3
  */
 export type HttpVersionCode = 10 | 11 | 20 | 30;
+
+/**
+ * Derives the DNS-over-HTTPS request protocol label (`DoH3` for HTTP/3, otherwise `DoH`)
+ * from a pre-parsed `HttpVersionCode`.
+ *
+ * @param httpVersion - Parsed HTTP version code from `getRequestHttpVersion`.
+ * @returns Normalized `DnsRequestProtocol` (`"DoH3"` or `"DoH"`).
+ */
+export function resolveDohProtocol(httpVersion: HttpVersionCode | null): DnsRequestProtocol {
+  return httpVersion === 30 ? 'DoH3' : 'DoH';
+}
 
 /** Default minimum allowed HTTP version (`1.1`). */
 export const DEFAULT_MIN_HTTP_VERSION: HttpVersionCode = 11;

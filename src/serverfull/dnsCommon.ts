@@ -110,6 +110,7 @@ export async function executeClassicDnsQuery(params: ClassicDnsQueryParams): Pro
       profileId: profile.id,
       accessPointId: profile.access_point_id,
       accessPointName: profile.access_point_name,
+      protocol: 'Classic',
       startTime: Date.now(),
       env,
       ctx,

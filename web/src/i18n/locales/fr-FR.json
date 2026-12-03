@@ -551,6 +551,7 @@
     "basicInfo": "Informations de base",
     "detailDomain": "Domaine",
     "detailType": "Type",
+    "detailProtocol": "Type de requête",
     "detailTime": "Heure",
     "detailLatency": "Latence",
     "detailProfile": "Profil utilisé",

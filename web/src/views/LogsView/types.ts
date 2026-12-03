@@ -1,10 +1,14 @@
 import { OverlayToaster } from "@blueprintjs/core";
 
+/** Normalized inbound DNS transport protocol label recorded on resolution logs. */
+export type DnsRequestProtocol = "DoH" | "DoH3" | "DoT" | "DoQ" | "Classic";
+
 export interface LogEntry {
   id: number;
   timestamp: number;
   domain: string;
   record_type: string;
+  protocol?: DnsRequestProtocol | string | null;
   action: "PASS" | "BLOCK" | "REDIRECT" | "FAIL";
   reason?: string;
   client_ip: string;

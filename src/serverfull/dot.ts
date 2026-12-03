@@ -231,6 +231,7 @@ export class DotDnsServer {
         profileId: profile.id,
         accessPointId: profile.access_point_id,
         accessPointName: profile.access_point_name,
+        protocol: 'DoT',
         startTime: Date.now(),
         env,
         ctx,

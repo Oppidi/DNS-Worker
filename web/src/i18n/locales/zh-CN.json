@@ -551,6 +551,7 @@
     "basicInfo": "基础信息",
     "detailDomain": "域名",
     "detailType": "类型",
+    "detailProtocol": "请求类型",
     "detailTime": "时间",
     "detailLatency": "耗时",
     "detailProfile": "所用配置",

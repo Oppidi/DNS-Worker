@@ -155,6 +155,7 @@ export async function handleBlockOrRedirect(
             geo_country: clientCountry,
             domain: query.name,
             record_type: query.type,
+            protocol: context.protocol ?? null,
             action,
             reason,
             answer: displayAnswer,

@@ -551,6 +551,7 @@
     "basicInfo": "Базовая информация",
     "detailDomain": "Домен",
     "detailType": "Тип",
+    "detailProtocol": "Тип запроса",
     "detailTime": "Время",
     "detailLatency": "Задержка",
     "detailProfile": "Используемый профиль",

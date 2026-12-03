@@ -24,6 +24,7 @@ export function generateCSV(logsData: any[]): string {
     "geo_country",
     "domain",
     "record_type",
+    "protocol",
     "action",
     "reason",
     "answer",
