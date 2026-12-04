@@ -121,7 +121,7 @@ export async function setupTotp(): Promise<{ secret: string; uri: string }> {
   return res.json();
 }
 
-export async function confirmTotp(payload: TotpConfirmPayload): Promise<{ recovery_keys: string[] }> {
+export async function confirmTotp(payload: TotpConfirmPayload): Promise<{ success: boolean }> {
   const res = await fetch("/api/account/totp/confirm", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -199,7 +199,6 @@ export async function getPasskeyRegistrationOptions(): Promise<any> {
 export interface VerifyPasskeyResponse extends Passkey {
   success?: boolean;
   passkey?: Passkey;
-  recovery_keys?: string[];
 }
 
 export async function verifyPasskeyRegistration(

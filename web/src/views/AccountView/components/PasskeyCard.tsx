@@ -9,7 +9,6 @@ import {
 } from "@blueprintjs/core";
 import { Key, Plus, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { TOTPRecoveryKeys } from "./totp/TOTPRecoveryKeys";
 import { VerifyIdentityDialog } from "./VerifyIdentityDialog";
 import type { UserInfo } from "../types";
 import {
@@ -41,10 +40,6 @@ export const PasskeyCard: React.FC<PasskeyCardProps> = ({ onRefresh, user }) => 
     passkeys,
     loading,
     supported,
-    recoveryKeys,
-    setRecoveryKeys,
-    copiedKeys,
-    handleCopyRecoveryKeys,
     isAddOpen,
     setIsAddOpen,
     passkeyName,
@@ -82,18 +77,6 @@ export const PasskeyCard: React.FC<PasskeyCardProps> = ({ onRefresh, user }) => 
     testingId,
     handleTestPasskey
   } = usePasskeys({ onRefresh, toasterRef, user });
-
-  // Phase 1: show recovery keys after setup if generated
-  if (recoveryKeys) {
-    return (
-      <TOTPRecoveryKeys
-        recoveryKeys={recoveryKeys}
-        copied={copiedKeys}
-        onCopy={handleCopyRecoveryKeys}
-        onDone={() => setRecoveryKeys(null)}
-      />
-    );
-  }
 
   return (
     <div className="space-y-4">

@@ -2,7 +2,6 @@ import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { setupTotp, confirmTotp, disableTotp, ApiError } from "../../../services";
 import type { UserInfo, VerifyIdentityPayload } from "../../../services";
-import { TOTPRecoveryKeys } from "./totp/TOTPRecoveryKeys";
 import { TOTPEnabledState } from "./totp/TOTPEnabledState";
 import { TOTPSetupForm } from "./totp/TOTPSetupForm";
 import { VerifyIdentityDialog } from "./VerifyIdentityDialog";
@@ -18,8 +17,8 @@ type TotpVerifyAction = "confirm" | "disable" | null;
 
 /**
  * TOTPCard serves as the coordinator for TOTP Authenticator App settings.
- * It manages the setup, disable, recovery, and step-up re-authentication flows, while delegating
- * rendering to specialized state components (TOTPRecoveryKeys, TOTPEnabledState, TOTPSetupForm).
+ * It manages the setup, disable, and step-up re-authentication flows, while delegating
+ * rendering to specialized state components (TOTPEnabledState, TOTPSetupForm).
  *
  * @param props - Component props containing user details and refresh callback.
  * @returns React elements representing the current state of TOTP.
@@ -33,10 +32,8 @@ export const TOTPCard: React.FC<TOTPCardProps> = ({ user, onRefresh }) => {
     uri: string;
   } | null>(null);
   const [setupToken, setSetupToken] = useState("");
-  const [recoveryKeys, setRecoveryKeys] = useState<string[] | null>(null);
   const [setupLoading, setSetupLoading] = useState(false);
   const [setupError, setSetupError] = useState("");
-  const [copied, setCopied] = useState(false);
 
   // Disable confirmation dialog state
   const [disableDialogOpen, setDisableDialogOpen] = useState(false);
@@ -70,14 +67,13 @@ export const TOTPCard: React.FC<TOTPCardProps> = ({ user, onRefresh }) => {
       ...restReauth
     } = reauthPayload || {};
 
-    const data = await confirmTotp({
+    await confirmTotp({
       secret: setupData.secret,
       totpToken: rawToken,
       ...restReauth,
       ...(reauthTotpToken ? { reauthTotpToken } : {}),
       ...(reauthTotpTokenHash ? { reauthTotpTokenHash, reauthTotpSalt } : {}),
     });
-    setRecoveryKeys(data.recovery_keys);
     setSetupData(null);
     setSetupToken("");
     onRefresh();
@@ -116,14 +112,6 @@ export const TOTPCard: React.FC<TOTPCardProps> = ({ user, onRefresh }) => {
     }
   };
 
-  const handleCopyRecoveryKeys = (): void => {
-    if (!recoveryKeys) return;
-    navigator.clipboard.writeText(recoveryKeys.join("\n")).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  };
-
   const handleConfirmDisableIntent = (): void => {
     setDisableDialogOpen(false);
     setVerifyAction("disable");
@@ -154,18 +142,6 @@ export const TOTPCard: React.FC<TOTPCardProps> = ({ user, onRefresh }) => {
       onRefresh();
     }
   };
-
-  // Show recovery keys immediately after TOTP activation
-  if (recoveryKeys) {
-    return (
-      <TOTPRecoveryKeys
-        recoveryKeys={recoveryKeys}
-        copied={copied}
-        onCopy={handleCopyRecoveryKeys}
-        onDone={() => setRecoveryKeys(null)}
-      />
-    );
-  }
 
   return (
     <>

@@ -202,10 +202,11 @@ export const useSignupWizard = ({
         }
       }
 
-      if (res.recovery_keys && res.recovery_keys.length > 0) {
-        setTotpRecoveryKeys(res.recovery_keys);
+      if (totpRecoveryKeys && totpRecoveryKeys.length > 0) {
+        setSignupStep("recovery");
+      } else {
+        onSuccess();
       }
-      setSignupStep("recovery");
     } catch (err: any) {
       console.error("Passkey registration failed:", err);
       setPasskeyRegError(formatApiErrorMessage(err, t));
@@ -229,11 +230,12 @@ export const useSignupWizard = ({
         confirmPayload.password = password;
       }
 
-      const data = await confirmTotp(confirmPayload);
-      if (data.recovery_keys && data.recovery_keys.length > 0) {
-        setTotpRecoveryKeys(data.recovery_keys);
+      await confirmTotp(confirmPayload);
+      if (totpRecoveryKeys && totpRecoveryKeys.length > 0) {
+        setSignupStep("recovery");
+      } else {
+        onSuccess();
       }
-      setSignupStep("recovery");
     } catch (err: unknown) {
       setTotpSetupError(formatApiErrorMessage(err, t));
     } finally {

@@ -127,7 +127,7 @@ async function run(): Promise<void> {
 
     // Check DB row: has_password = 0, totp_skip_password = 1, v3 passwordless sentinel (0 PBKDF2 iterations)
     const dbRow = await d1
-      .prepare("SELECT id, username, hashed_password, has_password, totp_skip_password, password_version FROM users WHERE username = ?")
+      .prepare("SELECT id, username, hashed_password, has_password, totp_skip_password, password_version, totp_recovery_keys FROM users WHERE username = ?")
       .bind("pwlessuser")
       .first<{
         id: string;
@@ -136,16 +136,18 @@ async function run(): Promise<void> {
         has_password: number;
         totp_skip_password: number;
         password_version: number;
+        totp_recovery_keys: string | null;
       }>();
     assert.ok(dbRow, "User row missing");
     assert.equal(dbRow.has_password, 0);
     assert.equal(dbRow.totp_skip_password, 1);
     assert.equal(dbRow.password_version, 3);
     assert.equal(dbRow.hashed_password, "!PASSWORDLESS", "Non-verifiable sentinel must be stored without PBKDF2 work");
+    assert.ok(dbRow.totp_recovery_keys, "Expected initial registration recovery key hash in DB");
 
     const user: User = { id: dbRow.id, username: dbRow.username, role: "admin" };
 
-    // 2. Enroll TOTP for the passwordless account
+    // 2. Enroll TOTP for the passwordless account (must NOT rotate/return recovery_keys)
     const totpSecret = generateTOTPSecret();
     const step = Math.floor(Date.now() / 1000 / 30);
     const code = await computeTotpAtStep(totpSecret, step);
@@ -164,6 +166,14 @@ async function run(): Promise<void> {
       ctx
     );
     assert.equal(confirmTotpRes.status, 200);
+    const confirmTotpJson = (await confirmTotpRes.json()) as { success: boolean; recovery_keys?: string[] };
+    assert.equal(confirmTotpJson.success, true);
+    assert.equal(confirmTotpJson.recovery_keys, undefined, "TOTP confirm must not generate or return recovery_keys");
+    const dbRowAfterTotp = await d1
+      .prepare("SELECT totp_recovery_keys FROM users WHERE id = ?")
+      .bind(user.id)
+      .first<{ totp_recovery_keys: string | null }>();
+    assert.equal(dbRowAfterTotp?.totp_recovery_keys, dbRow.totp_recovery_keys, "TOTP confirm must preserve registration recovery key");
 
     // 3. GET /api/account/me reports has_password: false and totp_skip_password: true
     const meRes = await handleMeRequest(
@@ -365,7 +375,8 @@ async function run(): Promise<void> {
     );
     assert.equal(recConfirmRes.status, 200);
 
-    // Disable TOTP using step-up TOTP verification -> 200
+    // Disable TOTP using step-up TOTP verification -> 200 (must preserve account recovery key)
+    const keysBeforeDisable = (await env.DB.prepare("SELECT totp_recovery_keys FROM users WHERE id = ?").bind(pwUser.id).first<{ totp_recovery_keys: string | null }>())?.totp_recovery_keys;
     const disablePwTotpCode = await computeTotpAtStep(pwSecret1, step + 1);
     const disableSalt = crypto.randomUUID();
     const disableHash = await sha256Hex(disablePwTotpCode + disableSalt);
@@ -381,6 +392,8 @@ async function run(): Promise<void> {
       ctx
     );
     assert.equal(disablePwTotpRes.status, 200);
+    const keysAfterDisable = (await env.DB.prepare("SELECT totp_recovery_keys FROM users WHERE id = ?").bind(pwUser.id).first<{ totp_recovery_keys: string | null }>())?.totp_recovery_keys;
+    assert.equal(keysAfterDisable, keysBeforeDisable, "Disabling TOTP must preserve account recovery key");
 
     // Re-enroll with valid password + valid 6-digit setup code -> 200
     const pwSecret2 = generateTOTPSecret();

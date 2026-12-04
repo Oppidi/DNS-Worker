@@ -3,10 +3,7 @@ import { generateSessionHash } from "../../../utils/crypto";
 import {
   generateTOTPSecret,
   getTOTPUri,
-  generateRecoveryKeys,
-  hashRecoveryKey,
-  verifyTOTPWithStep,
-  StoredRecoveryKeyItem
+  verifyTOTPWithStep
 } from "../../../lib/totp";
 import { cacheUtils } from "../../../utils/cache";
 import { UserModel } from "../../../models/user";
@@ -17,7 +14,7 @@ import { verifyUserReauth, ReauthPayload } from "./reauth";
 /**
  * Handles TOTP multi-factor authentication and unified MFA settings:
  * - GET /api/account/totp/setup (generate new secret and QR URI)
- * - POST /api/account/totp/confirm (verify token and activate TOTP + generate recovery keys)
+ * - POST /api/account/totp/confirm (verify token and activate TOTP)
  * - POST /api/account/totp/test (verify token without modifying account state)
  * - PATCH /api/account/totp/settings (skip_password toggle)
  * - DELETE /api/account/totp (disable TOTP)
@@ -114,15 +111,7 @@ export async function handleTotpAndMfaRequest(
         : await verifyTOTPWithStep(normalizedSecret, totpTokenHash || "", salt);
       if (!totpResult.valid) return new Response("Invalid TOTP code", { status: 400 });
 
-      // Generate recovery keys, store only hash under envelope encryption
-      const plaintextKeys = generateRecoveryKeys();
-      const storedItems = await Promise.all(
-        plaintextKeys.map(async (k) => ({
-          hash: await hashRecoveryKey(k)
-        }))
-      );
-
-      await userModel.updateTOTP(user.id, normalizedSecret, storedItems as any);
+      await userModel.updateTOTP(user.id, normalizedSecret);
       // Enable passwordless mode when the account has no password, and preserve
       // existing totp_skip_password preference on password-enabled accounts.
       if (dbUser.has_password === 0 || dbUser.totp_skip_password) {
@@ -130,7 +119,7 @@ export async function handleTotpAndMfaRequest(
       }
       await activityLog.record(user.id, "totp_setup", clientIp, userAgent, undefined, sessionHash);
 
-      return new Response(JSON.stringify({ success: true, recovery_keys: plaintextKeys }), {
+      return new Response(JSON.stringify({ success: true }), {
         headers: { "Content-Type": "application/json" }
       });
     }

@@ -39,15 +39,6 @@ export interface UsePasskeysReturn {
   /** Whether the current browser supports WebAuthn passkeys. */
   supported: boolean;
 
-  /** Emergency recovery keys if generated during first MFA credential creation. */
-  recoveryKeys: string[] | null;
-  /** Setter for recovery keys. */
-  setRecoveryKeys: (keys: string[] | null) => void;
-  /** Whether recovery keys have been copied to clipboard. */
-  copiedKeys: boolean;
-  /** Handler to copy recovery keys to clipboard. */
-  handleCopyRecoveryKeys: () => void;
-
   // Add Dialog State & Handlers
   isAddOpen: boolean;
   setIsAddOpen: (open: boolean) => void;
@@ -112,10 +103,6 @@ export const usePasskeys = ({ onRefresh, toasterRef, user }: UsePasskeysProps): 
   const [passkeys, setPasskeys] = useState<Passkey[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [supported, setSupported] = useState<boolean>(true);
-
-  // Recovery keys state (if generated upon first MFA factor creation)
-  const [recoveryKeys, setRecoveryKeys] = useState<string[] | null>(null);
-  const [copiedKeys, setCopiedKeys] = useState<boolean>(false);
 
   // Test state
   const [testingId, setTestingId] = useState<string | null>(null);
@@ -226,9 +213,6 @@ export const usePasskeys = ({ onRefresh, toasterRef, user }: UsePasskeysProps): 
     setPendingRegisterName("");
     await fetchPasskeys();
     onRefresh?.();
-    if (res?.recovery_keys && res.recovery_keys.length > 0) {
-      setRecoveryKeys(res.recovery_keys);
-    }
   };
 
   const handleRegister = async (e: React.FormEvent): Promise<void> => {
@@ -275,14 +259,6 @@ export const usePasskeys = ({ onRefresh, toasterRef, user }: UsePasskeysProps): 
   const handleVerifyAndRegister = async (payload: VerifyIdentityPayload): Promise<void> => {
     if (!pendingRegisterName) return;
     await executePasskeyRegistration(pendingRegisterName, payload);
-  };
-
-  const handleCopyRecoveryKeys = (): void => {
-    if (!recoveryKeys) return;
-    navigator.clipboard.writeText(recoveryKeys.join("\n")).then(() => {
-      setCopiedKeys(true);
-      setTimeout(() => setCopiedKeys(false), 2000);
-    });
   };
 
   const handleOpenRename = (pk: Passkey): void => {
@@ -419,10 +395,6 @@ export const usePasskeys = ({ onRefresh, toasterRef, user }: UsePasskeysProps): 
     passkeys,
     loading,
     supported,
-    recoveryKeys,
-    setRecoveryKeys,
-    copiedKeys,
-    handleCopyRecoveryKeys,
     isAddOpen,
     setIsAddOpen,
     passkeyName,

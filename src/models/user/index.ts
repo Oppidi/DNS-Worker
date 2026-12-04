@@ -157,8 +157,8 @@ export class UserModel {
   /**
    * Activates TOTP for a user.
    */
-  async updateTOTP(id: string, secret: string, recoveryKeys: StoredRecoveryKey[]): Promise<boolean> {
-    return this.mfa.updateTOTP(id, secret, recoveryKeys);
+  async updateTOTP(id: string, secret: string): Promise<boolean> {
+    return this.mfa.updateTOTP(id, secret);
   }
 
   /**
