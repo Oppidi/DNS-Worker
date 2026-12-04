@@ -10,7 +10,11 @@ import {
   RecoveryWrappedKeyData
 } from './types';
 import { toBase64, fromBase64 } from './base64';
-import { deriveRecoveryKek } from './recovery';
+import {
+  deriveRecoveryKek,
+  decodeRecoverySalt,
+  encodeRecoveryHkdfSalt,
+} from './recovery';
 import { zeroizeBuffer } from '../../../utils/memory';
 
 /**
@@ -244,7 +248,7 @@ export async function wrapPrivateKeyWithRecoveryKey(
 ): Promise<RecoveryWrappedKeyData> {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const kek = await deriveRecoveryKek(plaintextRecoveryKey, salt);
+  const kek = await deriveRecoveryKek(plaintextRecoveryKey, salt, "hkdf-v1");
 
   const plaintext = new TextEncoder().encode(JSON.stringify(privateKeyJwk));
   try {
@@ -257,7 +261,7 @@ export async function wrapPrivateKeyWithRecoveryKey(
     return {
       encryptedSk: toBase64(ciphertextBuffer),
       iv: toBase64(iv),
-      salt: toBase64(salt),
+      salt: encodeRecoveryHkdfSalt(salt, toBase64),
     };
   } finally {
     zeroizeBuffer(plaintext);
@@ -269,7 +273,7 @@ export async function wrapPrivateKeyWithRecoveryKey(
  *
  * @param encryptedSkBase64 - Base64 encoded encrypted private key
  * @param ivBase64 - Base64 encoded IV
- * @param saltBase64 - Base64 encoded salt
+ * @param saltBase64 - Prefixed HKDF salt (`hkdf-v1:...`) or legacy Base64 salt
  * @param plaintextRecoveryKey - Plaintext recovery key entered by user
  * @returns Decrypted JsonWebKey
  */
@@ -279,10 +283,10 @@ export async function unwrapPrivateKeyWithRecoveryKey(
   saltBase64: string,
   plaintextRecoveryKey: string
 ): Promise<JsonWebKey> {
-  const salt = fromBase64(saltBase64);
+  const { salt, scheme } = decodeRecoverySalt(saltBase64, fromBase64);
   const iv = fromBase64(ivBase64);
   const ciphertext = fromBase64(encryptedSkBase64);
-  const kek = await deriveRecoveryKek(plaintextRecoveryKey, salt);
+  const kek = await deriveRecoveryKek(plaintextRecoveryKey, salt, scheme);
 
   const decryptedBuffer = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv },

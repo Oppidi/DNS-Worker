@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { hashTotpToken, formatApiErrorMessage } from "../../../utils/auth";
+import { formatApiErrorMessage } from "../../../utils/auth";
 import { startPasskeyAuthentication } from "../../../utils/webauthn";
 import type { LoginCredentials } from "./useLoginAuth";
 
@@ -70,12 +70,9 @@ export function useMfaStep({
         onError(t("auth.totpFormatError", "Please enter a valid 6-digit code"));
         return;
       }
-      const salt = crypto.randomUUID();
-      const hashHex = await hashTotpToken(cleanToken, salt);
       await executeLogin({
         useEnteredPassword: hasPasswordEntered,
-        totpTokenHash: hashHex,
-        totpSalt: salt
+        totpToken: cleanToken
       });
     } else if (mfaMethod === "recovery") {
       const normalizedKey = recoveryKey.replace(/[-\s]/g, "");

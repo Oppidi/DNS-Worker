@@ -40,6 +40,7 @@ export interface PreloginResponse {
 export interface LoginPayload {
   password?: string;
   recoveryKey?: string;
+  totpToken?: string;
   totpTokenHash?: string;
   totpSalt?: string;
   passkeyAssertion?: any;
@@ -162,6 +163,7 @@ export async function refresh(): Promise<LoginResponse> {
 export interface UnlockNonceResponse {
   nonce: string;
   legacy?: boolean;
+  pinVersion?: number;
   userId?: string;
   username?: string;
 }
@@ -199,6 +201,7 @@ export interface ForgotPasswordInitResponse {
 export interface ForgotPasswordVerifyPayload {
   recoveryToken: string;
   passkeyAssertion?: any;
+  totpToken?: string;
   totpTokenHash?: string;
   totpSalt?: string;
   recoveryKey?: string;

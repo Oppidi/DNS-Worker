@@ -11,29 +11,24 @@ export class UserMfaModel {
   constructor(private db: D1Database, private env?: unknown) {}
 
   /**
-   * Activates TOTP for a user by storing the envelope-encrypted secret and recovery keys.
+   * Activates TOTP for a user by storing the envelope-encrypted secret without altering existing recovery keys.
    * If envelope encryption (KEK) is not configured in the environment, falls back to plaintext.
    *
    * @param id The user ID.
    * @param secret Plaintext base32 TOTP secret.
-   * @param recoveryKeys Array of recovery key hashes or objects.
    * @returns True if the update succeeded.
    */
-  async updateTOTP(id: string, secret: string, recoveryKeys: StoredRecoveryKey[]): Promise<boolean> {
-    const recoveryKeysStr = JSON.stringify(recoveryKeys);
+  async updateTOTP(id: string, secret: string): Promise<boolean> {
     const encryptedSecret = await encryptEnvelope(secret, this.env, `${id}:totp_secret`);
-    const encryptedKeys = await encryptEnvelope(recoveryKeysStr, this.env, `${id}:totp_recovery_keys`);
 
-    if (encryptedSecret && encryptedKeys) {
+    if (encryptedSecret) {
       const result = await this.db
         .prepare(
-          'UPDATE users SET totp_secret = NULL, totp_secret_encrypted = ?, totp_secret_dek = ?, totp_enabled = 1, totp_skip_password = 0, totp_recovery_keys = NULL, totp_recovery_keys_encrypted = ?, totp_recovery_keys_dek = ? WHERE id = ?'
+          'UPDATE users SET totp_secret = NULL, totp_secret_encrypted = ?, totp_secret_dek = ?, totp_enabled = 1, totp_skip_password = 0 WHERE id = ?'
         )
         .bind(
           encryptedSecret.dataEncrypted,
           encryptedSecret.dekEncrypted,
-          encryptedKeys.dataEncrypted,
-          encryptedKeys.dekEncrypted,
           id
         )
         .run();
@@ -42,20 +37,21 @@ export class UserMfaModel {
       // Fallback: plaintext storage if KEK is not configured
       const result = await this.db
         .prepare(
-          'UPDATE users SET totp_secret = ?, totp_secret_encrypted = NULL, totp_secret_dek = NULL, totp_enabled = 1, totp_skip_password = 0, totp_recovery_keys = ?, totp_recovery_keys_encrypted = NULL, totp_recovery_keys_dek = NULL WHERE id = ?'
+          'UPDATE users SET totp_secret = ?, totp_secret_encrypted = NULL, totp_secret_dek = NULL, totp_enabled = 1, totp_skip_password = 0 WHERE id = ?'
         )
-        .bind(secret, recoveryKeysStr, id)
+        .bind(secret, id)
         .run();
       return result.success;
     }
   }
 
   /**
-   * Disables TOTP. If `keepMfaState` is true (e.g. user still has registered Passkeys),
-   * recovery keys and passwordless settings are retained.
+   * Disables TOTP. Account recovery keys are always preserved regardless of MFA state.
+   * If `keepMfaState` is true (e.g. user still has registered Passkeys),
+   * passwordless settings are retained.
    *
    * @param id The user ID.
-   * @param keepMfaState Whether to keep recovery keys and skip-password status intact.
+   * @param keepMfaState Whether to keep skip-password status intact.
    * @returns True if the update succeeded.
    */
   async removeTOTP(id: string, keepMfaState: boolean = false): Promise<boolean> {
@@ -67,7 +63,7 @@ export class UserMfaModel {
       return result.success;
     }
     const result = await this.db
-      .prepare('UPDATE users SET totp_secret = NULL, totp_secret_encrypted = NULL, totp_secret_dek = NULL, totp_enabled = 0, totp_skip_password = 0, totp_recovery_keys = NULL, totp_recovery_keys_encrypted = NULL, totp_recovery_keys_dek = NULL WHERE id = ?')
+      .prepare('UPDATE users SET totp_secret = NULL, totp_secret_encrypted = NULL, totp_secret_dek = NULL, totp_enabled = 0, totp_skip_password = 0 WHERE id = ?')
       .bind(id)
       .run();
     return result.success;

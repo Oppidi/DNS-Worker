@@ -36,8 +36,8 @@ export async function handlePinRequest(
   // POST /api/account/pin — 绑定/更新安全 PIN 码
   if (request.method === "POST") {
     const { pinHash } = body;
-    // 验证 PIN 格式是否为 64 位十六进制哈希
-    if (!pinHash || !/^[a-fA-F0-9]{64}$/.test(pinHash)) {
+    // 验证 PIN 格式为 v2:<64位hex> 或兼容旧版 64 位十六进制哈希
+    if (!pinHash || !/^(?:v2:)?[a-fA-F0-9]{64}$/.test(pinHash)) {
       return new Response("Invalid PIN hash format", { status: 400 });
     }
 

@@ -52,8 +52,8 @@ export async function handlePasswordRequest(
       return new Response(authResult.error || "Authentication failed", { status: 400 });
     }
 
-    const hashedPassword = await hashPassword(newPassword, 2);
-    await userModel.updatePassword(user.id, hashedPassword, 2);
+    const hashedPassword = await hashPassword(newPassword, 3);
+    await userModel.updatePassword(user.id, hashedPassword, 3);
     // Revoke all other sessions on password change so stolen tokens cannot persist
     const sessionModel = new SessionModel(env.DB);
     const sessions = await sessionModel.getSessionsByUser(user.id);
@@ -69,15 +69,15 @@ export async function handlePasswordRequest(
     });
   }
 
-  // POST /api/account/migrate-password (password migration to v2)
+  // POST /api/account/migrate-password (password migration to v3)
   if (action === "migrate-password" && request.method === "POST") {
     if (hasLeakedCredentialHeader(request)) {
       return new Response("password_leaked", { status: 400 });
     }
-    const body = (await request.json()) as { clientHash?: string } & ReauthPayload;
-    const { clientHash } = body;
-    if (!clientHash) {
-      return new Response("Missing clientHash", { status: 400 });
+    const body = (await request.json()) as { newPassword?: string; clientHash?: string } & ReauthPayload;
+    const rawCandidate = body.newPassword || body.clientHash;
+    if (!rawCandidate) {
+      return new Response("Missing password", { status: 400 });
     }
     const dbUser = await userModel.getById(user.id);
     if (!dbUser) return new Response("User not found", { status: 404 });
@@ -89,9 +89,10 @@ export async function handlePasswordRequest(
       return new Response(authResult.error || "Authentication failed", { status: 400 });
     }
 
-    if ((dbUser.password_version ?? 1) === 1) {
-      const hashedPassword = await hashPassword(clientHash, 2);
-      await userModel.updatePassword(user.id, hashedPassword, 2);
+    if ((dbUser.password_version ?? 1) < 3) {
+      const targetPassword = body.newPassword || body.oldPassword || body.password || rawCandidate;
+      const hashedPassword = await hashPassword(targetPassword, 3);
+      await userModel.updatePassword(user.id, hashedPassword, 3);
       await activityLog.record(user.id, "password_change_success", clientIp, userAgent, { method: "migration" }, sessionHash);
     }
 

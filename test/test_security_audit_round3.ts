@@ -13,6 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { NodeD1Database, runMigrations } from "../src/serverfull/db";
 import { handlePasskeysRequest } from "../src/api/account/security/passkeys";
 import { UserModel } from "../src/models/user";
+import { generateRecoveryKey, hashRecoveryKey } from "../src/lib/totp";
 import { hashPassword } from "../src/utils/crypto";
 import type { Env, ExecutionContext, User } from "../src/types";
 import { isSafeUrl, isSafeUrlWithDnsCheck } from "../src/utils/validator";
@@ -162,51 +163,41 @@ async function testFetchListContentSSRFBlocking(): Promise<void> {
 }
 
 async function testRecoveryKeyPreservationLogic(): Promise<void> {
-  console.log("4. Testing Passkey Recovery Key Preservation Detection...");
+  console.log("4. Testing TOTP Lifecycle Preserves Account Recovery Keys...");
 
-  // Helper reflecting the preservation logic in passkeys.ts
-  function shouldPreserveKeys(dbUser: { totp_recovery_keys?: string | null; totp_recovery_keys_encrypted?: string | null }): boolean {
-    let hasExistingRecoveryKeys = false;
-    if (dbUser.totp_recovery_keys) {
-      try {
-        const parsed = typeof dbUser.totp_recovery_keys === "string"
-          ? JSON.parse(dbUser.totp_recovery_keys)
-          : dbUser.totp_recovery_keys;
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          hasExistingRecoveryKeys = true;
-        }
-      } catch {
-        if (dbUser.totp_recovery_keys.length > 0) {
-          hasExistingRecoveryKeys = true;
-        }
-      }
-    } else if (dbUser.totp_recovery_keys_encrypted) {
-      hasExistingRecoveryKeys = true;
-    }
-    return hasExistingRecoveryKeys;
+  const sqlite = new DatabaseSync(":memory:");
+  try {
+    runMigrations(sqlite, path.resolve(__dirname, "../migrations"));
+    const db = new NodeD1Database(sqlite);
+    const userModel = new UserModel(db, {} as Env);
+    const userId = "user_totp_rec_preserve";
+    await db
+      .prepare(
+        "INSERT INTO users (id, username, hashed_password, role, created_at, password_version, totp_enabled, totp_skip_password, has_password) VALUES (?, ?, 'hash', 'user', ?, 3, 0, 0, 1)"
+      )
+      .bind(userId, "totp_preserve_user", Math.floor(Date.now() / 1000))
+      .run();
+
+    const initialKey = generateRecoveryKey();
+    const initialHash = await hashRecoveryKey(initialKey);
+    await userModel.updateRecoveryKeys(userId, [{ hash: initialHash }]);
+    const beforeTotp = (await userModel.getById(userId))?.totp_recovery_keys;
+    assert.ok(beforeTotp, "Initial recovery key must exist");
+
+    // Enabling TOTP must NOT overwrite or rotate existing recovery keys
+    await userModel.updateTOTP(userId, "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP");
+    const afterTotp = (await userModel.getById(userId))?.totp_recovery_keys;
+    assert.strictEqual(afterTotp, beforeTotp, "updateTOTP must preserve existing recovery keys");
+
+    // Disabling TOTP (even without passkeys) must NOT clear account recovery keys
+    await userModel.removeTOTP(userId, false);
+    const afterRemove = (await userModel.getById(userId))?.totp_recovery_keys;
+    assert.strictEqual(afterRemove, beforeTotp, "removeTOTP must preserve existing recovery keys");
+  } finally {
+    sqlite.close();
   }
 
-  // Case A: User with existing hashed recovery keys
-  const userWithHashed = {
-    totp_recovery_keys: JSON.stringify([{ hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" }])
-  };
-  assert.strictEqual(shouldPreserveKeys(userWithHashed), true, "Must preserve existing hashed recovery keys");
-
-  // Case B: User with envelope-encrypted recovery keys
-  const userWithEncrypted = {
-    totp_recovery_keys: null,
-    totp_recovery_keys_encrypted: "encrypted_data_blob"
-  };
-  assert.strictEqual(shouldPreserveKeys(userWithEncrypted), true, "Must preserve envelope-encrypted recovery keys");
-
-  // Case C: Brand new user with no recovery keys at all
-  const brandNewUser = {
-    totp_recovery_keys: null,
-    totp_recovery_keys_encrypted: null
-  };
-  assert.strictEqual(shouldPreserveKeys(brandNewUser), false, "Brand new user without keys should generate fresh keys");
-
-  console.log("  Passed: Recovery key preservation correctly identifies existing credentials.");
+  console.log("  Passed: TOTP setup and removal preserve existing account recovery keys.");
 }
 
 async function testDnsRebindingAndCsprng(): Promise<void> {
@@ -389,37 +380,50 @@ async function testPasskeyRegistrationEnablesPasswordless(): Promise<void> {
     };
 
     // Scenario A: a passwordless account enables Passwordless Login with its first Passkey, without step-up reauth
+    // Adding a Passkey must NOT generate or return recovery keys.
     const passwordless = await insertUser("user_passkey_1", "passkey_user", 0);
     const resA = await registerPasskey(passwordless, "primary_key", [1, 2, 3, 4, 5, 6, 7, 8]);
     assert.strictEqual(resA.status, 201, "Initial passkey registration on a passwordless account must return 201");
     const dataA = (await resA.json()) as { recovery_keys?: string[] };
-    assert.ok(dataA.recovery_keys && dataA.recovery_keys.length > 0, "Recovery keys generated");
+    assert.strictEqual(dataA.recovery_keys, undefined, "Passkey registration must not generate or return recovery_keys");
     assert.strictEqual(
       (await userModel.getById(passwordless.id))?.totp_skip_password,
       1,
       "Passwordless Login must be enabled automatically after configuring the first Passkey on a passwordless account"
     );
 
-    // Scenario B: an account with a password must re-authenticate, and keeps its password requirement
+    // Scenario B: an account with a password must re-authenticate, keeps its password requirement,
+    // and preserves its existing registration recovery key without rotation or display.
     const withPassword = await insertUser("user_passkey_2", "passkey_pw_user", 1);
+    const initialRecoveryKey = generateRecoveryKey();
+    await userModel.updateRecoveryKeys(withPassword.id, [{ hash: await hashRecoveryKey(initialRecoveryKey) }]);
+    const storedKeysBefore = (await userModel.getById(withPassword.id))?.totp_recovery_keys;
+
     const resB0 = await registerPasskey(withPassword, "primary_key", [21, 22, 23, 24, 25, 26, 27, 28]);
     assert.strictEqual(resB0.status, 403, "Adding a Passkey to a password account must require re-authentication");
 
     const resB1 = await registerPasskey(withPassword, "primary_key", [21, 22, 23, 24, 25, 26, 27, 28], { password });
     assert.strictEqual(resB1.status, 201, "Initial passkey registration with password reauth must return 201");
     const dataB1 = (await resB1.json()) as { recovery_keys?: string[] };
-    assert.ok(dataB1.recovery_keys && dataB1.recovery_keys.length > 0, "Recovery keys generated");
+    assert.strictEqual(dataB1.recovery_keys, undefined, "Passkey registration must not generate or return recovery_keys");
+    assert.strictEqual(
+      (await userModel.getById(withPassword.id))?.totp_recovery_keys,
+      storedKeysBefore,
+      "Existing recovery key must remain untouched after adding a Passkey"
+    );
     assert.strictEqual(
       (await userModel.getById(withPassword.id))?.totp_skip_password,
       0,
       "The password requirement must not be dropped silently when a password account adds its first Passkey"
     );
 
-    // Adding a backup Passkey (reauth via recovery key) preserves the explicit password requirement
+    // Adding a backup Passkey (reauth via original registration recovery key) preserves the explicit password requirement
     const resB2 = await registerPasskey(withPassword, "backup_key", [9, 10, 11, 12, 13, 14, 15, 16], {
-      recoveryKey: dataB1.recovery_keys[0]
+      recoveryKey: initialRecoveryKey
     });
     assert.strictEqual(resB2.status, 201, "Backup passkey registration must return 201");
+    const dataB2 = (await resB2.json()) as { recovery_keys?: string[] };
+    assert.strictEqual(dataB2.recovery_keys, undefined, "Backup passkey registration must not return recovery_keys");
     assert.strictEqual(
       (await userModel.getById(withPassword.id))?.totp_skip_password,
       0,

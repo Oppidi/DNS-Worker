@@ -10,6 +10,7 @@ import { isDemoMode, isDemoPasskeyCredentialId } from "../../../lib/demoConfig";
 export interface ReauthPayload {
   password?: string;
   oldPassword?: string;
+  totpToken?: string;
   totpTokenHash?: string;
   totpSalt?: string;
   passkeyAssertion?: any;
@@ -120,12 +121,14 @@ export async function verifyUserReauth(
     }
   }
 
-  // 2. TOTP token hash check (with unified anti-replay protection)
-  if (payload.totpTokenHash) {
+  // 2. TOTP check (direct 6-digit token over TLS or legacy salted hash, with unified anti-replay protection)
+  if (payload.totpToken || payload.totpTokenHash) {
     if (!hasTotp) {
       return { success: false, error: "TOTP is not enabled", reason: "totp_not_enabled" };
     }
-    const totpResult = await verifyTOTPWithStep(dbUser.totp_secret, payload.totpTokenHash, payload.totpSalt);
+    const totpResult = payload.totpToken
+      ? await verifyTOTPWithStep(dbUser.totp_secret, payload.totpToken)
+      : await verifyTOTPWithStep(dbUser.totp_secret, payload.totpTokenHash || "", payload.totpSalt);
     if (!totpResult.valid) {
       return { success: false, error: "Invalid TOTP code", reason: "invalid_totp" };
     }
