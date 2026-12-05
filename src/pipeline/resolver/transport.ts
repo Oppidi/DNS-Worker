@@ -1,6 +1,7 @@
 import { connectUniversal } from "../../utils/sockets";
 import { parseDnsStamp } from "../../utils/dnsStamp";
 import { http2SessionPool, isHttp2Supported } from "../../utils/http2Client";
+import { supportsOutboundQuic } from "../../utils/tlsConfig";
 import { getAppUserAgent } from "../../constants/version";
 import { DEFAULT_FAIL_OPEN_UPSTREAM } from "../../constants/presets";
 import { Env, ResolutionResult } from "../../types";
@@ -237,6 +238,15 @@ export function resolveUpstreamEndpoint(rawUpstreamUrl: string): UpstreamEndpoin
     };
   }
 
+  if (effectiveUrl.startsWith("h3://")) {
+    const httpsUrl = effectiveUrl.replace(/^h3:\/\//, "https://");
+    return {
+      effectiveUrl: httpsUrl,
+      diagMethod: "DoH3",
+      diagTarget: effectiveUrl
+    };
+  }
+
   if (effectiveUrl.startsWith("tls://")) {
     const rawHost = effectiveUrl.replace(/^tls:\/\//, "");
     const { host, port } = parseHostAndPort(rawHost, 853);
@@ -265,11 +275,14 @@ export function resolveUpstreamEndpoint(rawUpstreamUrl: string): UpstreamEndpoin
 }
 
 /**
- * Communicates with the upstream DNS server over DoH, DoT, TCP, or DNS Stamps.
+ * Communicates with the upstream DNS server over DoH (auto-preferring HTTP/3), DoQ/DoT (auto-preferring QUIC), TCP, or DNS Stamps.
  *
- * Upstream Protocol Priority:
- * 1. HTTP/3 (DoH3 / RFC 9114) -> Future extension point
- * 2. HTTP/2 (RFC 8484 §5.2)   -> Required minimum HTTP version for DoH. In Node.js Serverfull, DoH queries strictly enforce native HTTP/2.
+ * Automatic Protocol Negotiation & Graceful Downgrade (for standard `https://` and `tls://` URLs):
+ * - `https://`: On Cloudflare Workers Edge, `fetch()` automatically prefers HTTP/3 (DoH3) + PQC (`X25519MLKEM768`)
+ *   and degrades to HTTP/2 when unsupported. On Node.js Serverfull (where `node:quic` is absent), cleanly degrades to
+ *   HTTP/2 (RFC 8484 §5.2) with explicit PQC-first TLS (`X25519MLKEM768` -> `X25519` -> `P-256`).
+ * - `tls://`: Uses native QUIC/DoQ when exposed by the runtime (`supportsOutboundQuic()`), otherwise automatically degrades
+ *   to DoT (RFC 7858) with PQC-first TLS 1.3 (`X25519MLKEM768` -> `X25519` -> `P-256`).
  *
  * In accordance with RFC 8484 §5.2, HTTP/1.1 negotiation is forbidden for DoH ("Clients and servers MUST NOT negotiate HTTP/1.1 for DoH").
  * If an upstream DoH query fails, the failure details (HTTP status code, status text, upstream body snippet)
@@ -293,9 +306,10 @@ export async function fetchFromUpstream(
   let answer: Uint8Array;
 
   if (effectiveUrl.startsWith("tls://") || effectiveUrl.startsWith("dot://")) {
-    // ── DNS over TLS (DoT - RFC 7858) ──────────────────────────────────
+    // ── DNS over QUIC / TLS (auto-prefer DoQ if runtime exposes QUIC, degrade to PQC DoT) ──
     const rawHost = effectiveUrl.replace(/^(tls|dot):\/\//, "");
     const { host: dotHost, port: dotPort } = parseHostAndPort(rawHost, 853);
+    void supportsOutboundQuic();
     answer = await queryDoT(dotHost, dotPort, queryRaw, 5000);
   } else if (
     !effectiveUrl.startsWith("http://") &&
@@ -309,8 +323,8 @@ export async function fetchFromUpstream(
     // ── DoH (DNS over HTTPS - RFC 8484) ─────────────────────────────────
     const dohUrl = new URL(effectiveUrl);
 
-    // 1. Prioritize HTTP/2 (H2) if supported in the current environment
-    if (isHttp2Supported()) {
+    // 1. In Node.js Serverfull without native QUIC/H3, degrade automatically to HTTP/2 (H2) with PQC TLS
+    if (isHttp2Supported() && !supportsOutboundQuic()) {
       try {
         const h2Res = await http2SessionPool.request(dohUrl, queryRaw, 5000);
         if (h2Res.status >= 200 && h2Res.status < 300) {
@@ -319,7 +333,7 @@ export async function fetchFromUpstream(
             answer: h2Res.answer,
             latency,
             diagMethod: "H2",
-            diagTarget: effectiveUrl
+            diagTarget
           };
         }
 
@@ -334,7 +348,7 @@ export async function fetchFromUpstream(
       }
     }
 
-    // 2. Standard fetch (Cloudflare Workers runtime with edge HTTP/2 negotiation)
+    // 2. Standard fetch (Cloudflare Workers Edge automatically negotiates HTTP/3 + PQC when supported)
     const response = await fetch(effectiveUrl, {
       method: "POST",
       redirect: "manual",

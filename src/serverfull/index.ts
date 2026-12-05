@@ -6,6 +6,7 @@
  */
 
 import { initNodeGlobals } from './cache';
+import { applyDefaultNodePqcTlsPolicy } from '../utils/tlsConfig';
 import { getPackageVersion, getServerfullConfig } from './config';
 import { flushLogBatch } from '../pipeline/logBatcher';
 import { formatDiagnostic } from './format';
@@ -27,8 +28,9 @@ async function bootstrap(): Promise<void> {
   tuneV8Engine();
   checkNodeVersion();
 
-  // 2. Initialize in-memory Web Cache and HTMLRewriter polyfills
+  // 2. Initialize in-memory Web Cache, HTMLRewriter polyfills, and PQC-first TLS defaults
   initNodeGlobals();
+  await applyDefaultNodePqcTlsPolicy();
 
   // 3. Load environment variables & configurations
   const { config, env } = getServerfullConfig(cliArgs);

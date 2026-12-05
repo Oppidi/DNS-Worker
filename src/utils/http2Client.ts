@@ -6,6 +6,7 @@
 
 import type { ClientHttp2Session } from 'node:http2';
 import { getAppUserAgent } from '../constants/version';
+import { isNodeRuntime, resolvePreferredTlsEcdhCurveSync } from './tlsConfig';
 
 /**
  * Result returned by an HTTP/2 query.
@@ -26,11 +27,7 @@ export interface Http2Response {
  * @returns boolean True if native node:http2 client is available.
  */
 export function isHttp2Supported(): boolean {
-  const isCloudflare =
-    (typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers') ||
-    typeof WebSocketPair !== 'undefined';
-  const isNode = !isCloudflare && typeof process !== 'undefined' && !!process.versions?.node;
-  return isNode;
+  return isNodeRuntime();
 }
 
 /**
@@ -64,7 +61,15 @@ export class Http2SessionPool {
 
     const http2 = await this.getHttp2Module();
     const { safeNodeDnsLookup } = await import('./validator');
-    const session = http2.connect(origin, { lookup: safeNodeDnsLookup } as any);
+    let tlsConnectOpts: { ecdhCurve?: string } = {};
+    if (origin.startsWith('https://')) {
+      const tlsModule = await import('node:tls');
+      tlsConnectOpts = { ecdhCurve: resolvePreferredTlsEcdhCurveSync(tlsModule) };
+    }
+    const session = http2.connect(origin, {
+      lookup: safeNodeDnsLookup,
+      ...tlsConnectOpts
+    } as any);
 
     session.on('error', (err: Error) => {
       // Evict session from pool on error
