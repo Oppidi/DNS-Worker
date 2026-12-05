@@ -23,6 +23,7 @@
     "opencc-js": "^1.4.2"
   },
   "overrides": {
-    "terser": ">=5.51.3"
+    "terser": ">=5.51.3",
+    "dompurify": ">=3.5.0"
   }
 }
