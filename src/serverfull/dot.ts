@@ -14,7 +14,7 @@ import { hasAlreadyTriedFailOpen, resolveFailOpenFallback } from '../pipeline/re
 import { recordActiveDnsConnection } from '../lib/activeDns';
 import { ACCESS_KEY_REGEX } from '../utils/validator';
 import { zeroizeBuffer } from '../utils/memory';
-import { resolvePreferredTlsEcdhCurveSync } from '../utils/tlsConfig';
+import { getPqcTlsOptionsSync, isForcePqcEnabled } from '../utils/tlsConfig';
 import { formatDiagnostic, formatPortError } from './format';
 import { inspectTlsCertificate, getCertbotCommand } from './cert';
 import { attachLengthPrefixedDnsReader, sendLengthPrefixedDnsAnswer } from './dnsCommon';
@@ -91,12 +91,13 @@ export class DotDnsServer {
       }
 
       try {
+        const tlsPqcOptions = getPqcTlsOptionsSync(tls, isForcePqcEnabled(this.options.env));
         const tlsOptions: tls.TlsOptions = {
           key: fs.readFileSync(tlsKeyPath),
           cert: fs.readFileSync(tlsCertPath),
           ALPNProtocols: ['dot'],
           sessionIdContext: 'dns-worker-dot',
-          ecdhCurve: resolvePreferredTlsEcdhCurveSync(tls)
+          ...tlsPqcOptions
         };
 
         this.server = tls.createServer(tlsOptions, (socket: tls.TLSSocket) => {

@@ -11,7 +11,15 @@ import tls from "node:tls";
 import { resolveUpstreamEndpoint, fetchFromUpstream } from "../src/pipeline/resolver/transport";
 import { isSafeUrl } from "../src/utils/validator";
 import { http2SessionPool, isHttp2Supported } from "../src/utils/http2Client";
-import { PQC_PREFERRED_TLS_GROUPS, resolvePreferredTlsEcdhCurveSync, supportsOutboundQuic } from "../src/utils/tlsConfig";
+import {
+  PQC_PREFERRED_TLS_GROUPS,
+  PQC_STRICT_TLS_GROUP,
+  resolvePreferredTlsEcdhCurveSync,
+  getPqcTlsOptionsSync,
+  isForcePqcEnabled,
+  supportsOutboundQuic
+} from "../src/utils/tlsConfig";
+import { connectUniversal } from "../src/utils/sockets";
 import { getAppUserAgent, getListFetcherUserAgent, getSystemVersion } from "../src/constants/version";
 
 async function runTests(): Promise<void> {
@@ -213,6 +221,55 @@ async function runTests(): Promise<void> {
     }
   } else {
     console.log(`    ✓ Runtime OpenSSL fell back safely to ${preferredCurve}`);
+  }
+
+  // 10. Verify FORCE_PQC strict enforcement (rejects plaintext upstreams & non-PQC TLS peers)
+  console.log("\n[10] Testing FORCE_PQC strict enforcement...");
+  assert.strictEqual(isForcePqcEnabled({ FORCE_PQC: true }), true);
+  assert.strictEqual(isForcePqcEnabled({ FORCE_PQC: "1" }), true);
+  assert.strictEqual(isForcePqcEnabled({ FORCE_PQC: "false" }), false);
+  await assert.rejects(
+    fetchFromUpstream(resolveUpstreamEndpoint("tcp://1.1.1.1:53"), sampleQueryRaw, undefined, true),
+    /FORCE_PQC=true/
+  );
+  await assert.rejects(
+    connectUniversal({ hostname: "1.1.1.1", port: 53, secureTransport: "off", forcePqc: true }),
+    /FORCE_PQC=true/
+  );
+
+  if (preferredCurve === PQC_PREFERRED_TLS_GROUPS) {
+    const strictOpts = getPqcTlsOptionsSync(tls, true);
+    assert.strictEqual(strictOpts.ecdhCurve, PQC_STRICT_TLS_GROUP);
+    assert.strictEqual(strictOpts.minVersion, "TLSv1.3");
+    const cert = fs.readFileSync("test/fixtures/tls/test_cert.pem");
+    const key = fs.readFileSync("test/fixtures/tls/test_key.pem");
+    const strictServer = tls.createServer({ cert, key, ...strictOpts }, () => {});
+    const classicOnlyServer = tls.createServer({ cert, key, ecdhCurve: "X25519" }, () => {});
+    await Promise.all([
+      new Promise<void>((resolve) => strictServer.listen(0, "127.0.0.1", resolve)),
+      new Promise<void>((resolve) => classicOnlyServer.listen(0, "127.0.0.1", resolve))
+    ]);
+    const strictPort = (strictServer.address() as any).port;
+    const classicOnlyPort = (classicOnlyServer.address() as any).port;
+    const dialTls = (port: number, opts: tls.ConnectionOptions) =>
+      new Promise<string | undefined>((resolve, reject) => {
+        const sock = tls.connect({ host: "127.0.0.1", port, rejectUnauthorized: false, ...opts }, () => {
+          const info = sock.getEphemeralKeyInfo() as { name?: string } | null;
+          sock.end();
+          resolve(info?.name);
+        });
+        sock.on("error", reject);
+      });
+    try {
+      const okGroup = await dialTls(strictPort, strictOpts);
+      assert.strictEqual(okGroup, "X25519MLKEM768");
+      await assert.rejects(dialTls(strictPort, { ecdhCurve: "X25519" }), "Strict PQC server must reject classic client");
+      await assert.rejects(dialTls(classicOnlyPort, strictOpts), "Strict PQC client must reject classic server");
+      console.log("    ✓ FORCE_PQC strictly enforced X25519MLKEM768 on inbound & outbound TLS and blocked plaintext upstreams");
+    } finally {
+      strictServer.close();
+      classicOnlyServer.close();
+    }
   }
 
   // Clean up pooled H2 sessions

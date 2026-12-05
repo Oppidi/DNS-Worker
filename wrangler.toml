@@ -114,6 +114,12 @@ FAIL_OPEN_UPSTREAM = "tls://no-ads-malware-typo.freedns.controld.com"
 # Allowed HTTP/1.x responses still advertise Alt-Svc / Upgrade headers to guide clients toward HTTP/2 and HTTP/3.
 MIN_HTTP_VERSION = "1.1"
 
+# Strict Post-Quantum Cryptography enforcement for TLS connections ("true" or "false"; default "false").
+# When "false", external HTTPS/TLS connections automatically prefer X25519MLKEM768 with classical fallback.
+# When "true", Serverfull enforces TLS 1.3 + X25519MLKEM768 only on inbound & outbound TLS and rejects plaintext upstreams.
+# (In Cloudflare Workers, edge TLS negotiation is managed by Cloudflare BoringSSL.)
+FORCE_PQC = "false"
+
 # Maximum number of access points allowed per profile
 MAX_ACCESS_POINTS_PER_PROFILE = 100
 

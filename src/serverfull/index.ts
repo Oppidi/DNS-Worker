@@ -28,12 +28,12 @@ async function bootstrap(): Promise<void> {
   tuneV8Engine();
   checkNodeVersion();
 
-  // 2. Initialize in-memory Web Cache, HTMLRewriter polyfills, and PQC-first TLS defaults
+  // 2. Initialize in-memory Web Cache and HTMLRewriter polyfills
   initNodeGlobals();
-  await applyDefaultNodePqcTlsPolicy();
 
-  // 3. Load environment variables & configurations
+  // 3. Load environment variables & configurations, then enforce TLS PQC policy
   const { config, env } = getServerfullConfig(cliArgs);
+  await applyDefaultNodePqcTlsPolicy(config.forcePqc);
   const clusterInfo = getClusterInfo(config.workers);
   const parsedStartedAt = Number(process.env.SERVERFULL_STARTED_AT);
   const processStartedAt =

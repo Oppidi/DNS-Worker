@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { formatDateTime } from "../../../../utils/date";
 import type { LogEntry } from "../../types";
 import { DetailItem } from "./DetailItem";
+import { RequestProtocolBadge, deriveUpstreamProtocol } from "../RequestProtocolBadge";
 
 export interface BasicInfoSectionProps {
   selectedLog: LogEntry;
@@ -121,7 +122,19 @@ export const BasicInfoSection: React.FC<BasicInfoSectionProps> = ({
           />
           <DetailItem
             label={t("logs.detailUpstream")}
-            value={detailedLog?.upstream || selectedLog.upstream || (loading ? <Spinner size={12} /> : "-")}
+            value={(() => {
+              const upstreamVal = detailedLog?.upstream || selectedLog.upstream;
+              if (!upstreamVal) {
+                return loading ? <Spinner size={12} /> : "-";
+              }
+              const upstreamProtocol = deriveUpstreamProtocol(upstreamVal);
+              return (
+                <div className="flex items-center justify-end gap-1.5">
+                  {upstreamProtocol && <RequestProtocolBadge protocol={upstreamProtocol} />}
+                  <span className="break-all">{upstreamVal}</span>
+                </div>
+              );
+            })()}
           />
           <DetailItem
             label={t("logs.detailReason")}

@@ -1,15 +1,50 @@
 ---
-title: 後量子零知識 E2EE
-description: DNS Worker 基於 NIST FIPS 203 P256-MLKEM768 混合格密碼、WebAuthn 硬體通行金鑰與每小時輪換 KEM DEK 的端到端加密日誌方案。
+title: 關於後量子抵禦
+description: 說明 DNS Worker 傳輸層啟用 PQC（X25519MLKEM768）的前提條件、預設優先與強制策略（FORCE_PQC），以及 NIST FIPS 203 P256-MLKEM768 零知識 E2EE 日誌加密方案。
 ---
 
 import { Image } from 'astro:assets';
 import { Aside } from '@astrojs/starlight/components';
 import mfaImg from '../../../../../screenshots/dns_worker-mfa.webp';
 
+**DNS Worker** 從**網路傳輸層**與**日誌儲存層**兩個維度抵禦「先截獲、後解密（Harvest Now, Decrypt Later）」的後量子密碼學風險：
+
+1. **傳輸層（外部 HTTPS / TLS）**：入站接入與出站上游請求採用 TLS 1.3 混合金鑰交換 **`X25519MLKEM768`**。
+2. **儲存層（零知識日誌 E2EE）**：可選基於 NIST FIPS 203 **`P256-MLKEM768`** 的客戶端端到端加密日誌。
+
+---
+
+## 傳輸層 PQC 條件與當前系統策略
+
+### PQC 金鑰交換生效條件
+
+外部 HTTPS / TLS 連線（`DoH`、`DoH3`、`DoT`、`DoQ` 與 Web 管理面板）能否真正啟用後量子加密，需同時滿足以下條件：
+
+| 條件項 | 要求 | 說明與邊界 |
+| :--- | :--- | :--- |
+| **TLS 協定版本** | **TLS 1.3** | 混合金鑰交換 `X25519MLKEM768` 僅在 TLS 1.3 握手中生效，TLS 1.2 及以下無法協商 PQC |
+| **金鑰交換 vs 身分簽章** | **`X25519MLKEM768`**（金鑰交換） | 保護工作階段金鑰不被未來量子計算解密；伺服器憑證簽章（ECDSA / RSA）受全網 PKI 生態限制仍為傳統演算法 |
+| **Serverfull 執行環境** | **OpenSSL >= 3.5**（如 Node.js 24+/26+）或對應 BoringSSL | 執行環境需內建 `X25519MLKEM768` 密碼組；舊版 OpenSSL（`< 3.5`）在非強制模式下將回退古典橢圓曲線 |
+| **Cloudflare Workers** | 由 **Cloudflare Edge (BoringSSL)** 託管 | 入站終止與出站 `fetch()` 均由 Cloudflare 邊緣平台統一協商 PQC 與 HTTP/3，Worker 程式碼層不可直接改寫底層密碼組 |
+| **通訊對端能力** | 客戶端或上游伺服器支援 `X25519MLKEM768` | 僅當通訊雙方均支援時才能完成混合 PQC 握手；否則依系統策略決定是否允許降級 |
+
+### 當前系統傳輸策略
+
+* **預設策略：標準 `https://` / `tls://` 自動優先與平滑降級（`FORCE_PQC=false`）**
+  * 上游設定直接使用標準 `https://` 與 `tls://` 即可，無需顯式指定 `h3://` 或 `quic://` 前綴：
+    * **`https://` 上游**：在 Cloudflare Workers 下由邊緣網路自動優先協商 **HTTP/3（DoH3）** 與 PQC，不支援時平滑降級為 HTTP/2 / 古典曲線；在 Node.js Serverfull 下（因內建標準庫暫無 `node:quic`）自動使用原生 **HTTP/2**（RFC 8484 §5.2），TLS 組按 **`X25519MLKEM768:X25519:prime256v1:secp384r1`** 優先協商 PQC，遇舊 OpenSSL 或不支援 PQC 的對端時自動降級為 `X25519` / `P-256` / `auto`。
+    * **`tls://` 上游**：當執行環境暴露原生 QUIC 時優先使用 DoQ，否則自動降級為攜帶上述 PQC 優先組的 **DoT（RFC 7858，853 連接埠）**。
+* **強制策略：開啟 `FORCE_PQC=true`（支援 `SERVERFULL_FORCE_PQC=true` 或 `--force-pqc`）**
+  * **Serverfull 模式**：對全部**入站**（HTTPS/DoH、DoT）與**出站**（DoH、DoT、`fetch`）TLS 連線強制鎖定為 **TLS 1.3 + 僅允許 `X25519MLKEM768`**，拒絕任何不支援 PQC 的客戶端或上游；同時自動跳過明文 Classic UDP/TCP `:53` 監聽並拒絕未加密 HTTP 入站與 `http://` / `tcp://` 明文上游（若執行環境 OpenSSL 不支援 `X25519MLKEM768` 則依 Fail-Closed 原則直接拒絕啟動）。
+  * **Cloudflare Workers 模式**：邊緣 TLS 協商由 Cloudflare 平台託管，Worker 程式碼無法在邊緣阻斷非 PQC 連線；建議搭配下方 **PQC E2EE** 保障落庫日誌的零知識後量子隱私。
+
+---
+
+## 後量子零知識 E2EE（DNS 查詢日誌）
+
 **DNS Worker** 為 DNS 查詢日誌提供可選的**後量子零知識端到端加密（PQC E2EE）**。啟用後，服務端僅持有公鑰用於寫入前加密封裝，查詢記錄私鑰僅在授權客戶端瀏覽器內解密，確保儲存的密文在面對儲存洩露或未來量子計算攻擊時仍保持不可逆性。
 
-## 密碼學引數概覽
+### 密碼學引數概覽
 
 | 元件 | 規範 / 實現機制 | 說明 |
 | :--- | :--- | :--- |
@@ -18,7 +53,7 @@ import mfaImg from '../../../../../screenshots/dns_worker-mfa.webp';
 | **私鑰保護與解鎖** | WebAuthn 通行金鑰（Touch ID / Face ID / Hello / YubiKey）或恢復金鑰 | 私鑰解密運算嚴格限制在客戶端瀏覽器 Web Worker 內執行 |
 | **預設狀態** | 預設關閉（按賬號按需開啟） | 關閉狀態下以明文寫入查詢日誌，保留跨裝置直接查閱且無前端解密開銷 |
 
-## 預設狀態與開啟方式
+### 預設狀態與開啟方式
 
 <Aside type="note" title="預設停用">
 系統為所有新註冊賬戶**預設關閉**端到端加密。在此預設模式下，DNS 查詢日誌以明文直接儲存，跨裝置可直接查閱且無前端解密開銷。
@@ -35,9 +70,7 @@ import mfaImg from '../../../../../screenshots/dns_worker-mfa.webp';
 3. 初始化成功後，所有新入庫的 DNS 日誌將自動在服務端使用 NIST FIPS 203 **P256-MLKEM768** 後量子金鑰加密後再持久化。
 4. 您可以隨時在卡片中暫停或重啟 E2EE，歷史金鑰與已加密日誌將被完整保留。
 
----
-
-## 核心安全支柱
+### 核心安全支柱
 
 1. **零知識儲存保證**：
    - DNS Worker 後臺僅持有使用者的公開公鑰用於加密入庫日誌；

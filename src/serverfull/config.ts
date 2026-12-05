@@ -16,6 +16,7 @@ import {
   DEFAULT_LOG_RETENTION_LIMITS
 } from '../constants/presets';
 import { DEFAULT_MIN_HTTP_VERSION_STRING } from '../lib/httpVersion';
+import { isForcePqcEnabled } from '../utils/tlsConfig';
 import { getDatabaseService, DatabaseServiceType } from '../lib/turso';
 import {
   getPackageRoot,
@@ -50,6 +51,7 @@ export interface ServerfullCliArgs {
   'ech-config'?: string;
   'ech-fronting-domain'?: string;
   'min-http-version'?: string;
+  'force-pqc'?: boolean;
   'turso-url'?: string;
   'turso-token'?: string;
   workers?: string;
@@ -85,6 +87,7 @@ export interface ServerfullConfig {
   workers: number;
   dnsCacheSize: number;
   minHttpVersion: string;
+  forcePqc: boolean;
   packageRoot: string;
 }
 
@@ -199,6 +202,9 @@ export function getServerfullConfig(cliArgs?: ServerfullCliArgs): { config: Serv
     process.env.SERVERFULL_MIN_HTTP_VERSION ||
     DEFAULT_MIN_HTTP_VERSION_STRING
   ).trim();
+  const forcePqc = cliArgs?.['force-pqc'] !== undefined
+    ? Boolean(cliArgs['force-pqc'])
+    : isForcePqcEnabled();
 
   const config: ServerfullConfig = {
     tlsKeyPath: effectiveKeyPath,
@@ -224,6 +230,7 @@ export function getServerfullConfig(cliArgs?: ServerfullCliArgs): { config: Serv
     workers,
     dnsCacheSize,
     minHttpVersion,
+    forcePqc,
     packageRoot
   };
 
@@ -236,6 +243,7 @@ export function getServerfullConfig(cliArgs?: ServerfullCliArgs): { config: Serv
     JWT_SECRET: getOrInitPersistentJwtSecret(),
     FAIL_OPEN_UPSTREAM: process.env.FAIL_OPEN_UPSTREAM || DEFAULT_FAIL_OPEN_UPSTREAM,
     MIN_HTTP_VERSION: minHttpVersion,
+    FORCE_PQC: forcePqc,
     SUBSTITUTE_DOMAIN: process.env.SUBSTITUTE_DOMAIN || DEFAULT_SUBSTITUTE_DOMAIN,
     PRESET_UPSTREAMS: process.env.PRESET_UPSTREAMS || JSON.stringify(DEFAULT_PRESET_UPSTREAMS),
     PRESET_EXTERNAL_FILTERS: process.env.PRESET_EXTERNAL_FILTERS || JSON.stringify(DEFAULT_PRESET_EXTERNAL_FILTERS),

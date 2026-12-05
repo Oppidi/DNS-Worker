@@ -183,6 +183,10 @@ export async function showServerfullStatus(config: ServerfullConfig, envJwtSecre
     ? `Enabled (RFC 9460, Outer SNI: ${config.echFrontingDomain || 'cloudflare-ech.com'})`
     : 'Disabled';
 
+  const pqcPolicyText = config.forcePqc
+    ? 'Strict (FORCE_PQC=true: TLS 1.3 + X25519MLKEM768 only)'
+    : 'Preferred (X25519MLKEM768 -> X25519 / P-256 fallback)';
+
   const envSection = formatKeyValueSection({
     title: '\nEnvironment & Security:',
     items: [
@@ -195,6 +199,7 @@ export async function showServerfullStatus(config: ServerfullConfig, envJwtSecre
       { label: 'HTTP/3 (h3)', value: http3Status },
       { label: 'DNS over QUIC (DoQ)', value: doqStatus },
       { label: 'ECH (Encrypted Client Hello)', value: echStatus },
+      { label: 'TLS PQC Policy', value: pqcPolicyText },
       { label: 'Default Profile Key', value: defaultProfileText }
     ]
   });

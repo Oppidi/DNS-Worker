@@ -6,11 +6,60 @@ import type * as TlsTypes from 'node:tls';
  */
 export const PQC_PREFERRED_TLS_GROUPS = 'X25519MLKEM768:X25519:prime256v1:secp384r1';
 
+/** Strict post-quantum-only TLS 1.3 key exchange group when FORCE_PQC=true. */
+export const PQC_STRICT_TLS_GROUP = 'X25519MLKEM768';
+
 /** Fallback TLS curve setting for runtimes running older OpenSSL builds (< 3.5). */
 export const FALLBACK_TLS_GROUPS = 'auto';
 
+export interface PqcTlsContextOptions {
+  ecdhCurve: string;
+  minVersion?: 'TLSv1.3';
+}
+
 let cachedPreferredEcdhCurve: string | null = null;
+let cachedStrictEcdhCurve: string | null = null;
 let cachedPqcTlsSupported: boolean | null = null;
+let forcePqcMode = false;
+
+/**
+ * Parses a boolean environment or config flag value (`true`, `'true'`, `'1'`).
+ *
+ * @param value - Raw boolean or string flag value.
+ * @returns True if enabled.
+ */
+export function parsePqcBoolFlag(value: unknown): boolean {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return value === 1;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    return normalized === 'true' || normalized === '1' || normalized === 'yes';
+  }
+  return false;
+}
+
+/**
+ * Resolves whether strict PQC enforcement (`FORCE_PQC`) is enabled via explicit env
+ * or process-level Serverfull policy.
+ *
+ * @param env - Optional environment object containing `FORCE_PQC` or `SERVERFULL_FORCE_PQC`.
+ * @returns True when strict PQC enforcement is active.
+ */
+export function isForcePqcEnabled(env?: {
+  FORCE_PQC?: string | boolean;
+  SERVERFULL_FORCE_PQC?: string | boolean;
+}): boolean {
+  if (env && (env.FORCE_PQC !== undefined || env.SERVERFULL_FORCE_PQC !== undefined)) {
+    return parsePqcBoolFlag(env.FORCE_PQC ?? env.SERVERFULL_FORCE_PQC);
+  }
+  if (forcePqcMode) {
+    return true;
+  }
+  if (isNodeRuntime() && typeof process !== 'undefined' && process.env) {
+    return parsePqcBoolFlag(process.env.FORCE_PQC ?? process.env.SERVERFULL_FORCE_PQC);
+  }
+  return false;
+}
 
 /**
  * Determines whether the current execution environment is a native Node.js/Serverfull
@@ -26,13 +75,36 @@ export function isNodeRuntime(): boolean {
 }
 
 /**
- * Probes OpenSSL/TLS group support once per process and returns the highest-priority
- * `ecdhCurve` string supported by the runtime (`X25519MLKEM768` first when available).
+ * Probes OpenSSL/TLS group support once per process and returns the `ecdhCurve` string
+ * for either preferred-with-fallback mode or strict PQC-only mode.
+ * Throws if `strictPqc` is true and the runtime OpenSSL build lacks `X25519MLKEM768`.
  *
  * @param tlsModule - Loaded `node:tls` module instance.
- * @returns Preferred `ecdhCurve` configuration string.
+ * @param strictPqc - Whether to enforce strict PQC-only (`X25519MLKEM768`) without fallback.
+ * @returns Resolved `ecdhCurve` configuration string.
  */
-export function resolvePreferredTlsEcdhCurveSync(tlsModule: typeof TlsTypes): string {
+export function resolvePreferredTlsEcdhCurveSync(
+  tlsModule: typeof TlsTypes,
+  strictPqc: boolean = isForcePqcEnabled()
+): string {
+  if (strictPqc) {
+    if (cachedStrictEcdhCurve !== null) {
+      return cachedStrictEcdhCurve;
+    }
+    try {
+      tlsModule.createSecureContext({ ecdhCurve: PQC_STRICT_TLS_GROUP, minVersion: 'TLSv1.3' });
+      cachedStrictEcdhCurve = PQC_STRICT_TLS_GROUP;
+      cachedPqcTlsSupported = true;
+      return cachedStrictEcdhCurve;
+    } catch (err) {
+      cachedPqcTlsSupported = false;
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new Error(
+        `FORCE_PQC=true requires runtime TLS support for ${PQC_STRICT_TLS_GROUP} (OpenSSL >= 3.5): ${msg}`
+      );
+    }
+  }
+
   if (cachedPreferredEcdhCurve !== null) {
     return cachedPreferredEcdhCurve;
   }
@@ -51,41 +123,65 @@ export function resolvePreferredTlsEcdhCurveSync(tlsModule: typeof TlsTypes): st
 }
 
 /**
- * Asynchronously resolves the preferred PQC-first TLS `ecdhCurve` string in Node.js.
- * Returns `'auto'` in non-Node runtimes such as Cloudflare Workers.
+ * Returns TLS server/client options enforcing PQC-first (or strict PQC-only when `strictPqc` is true).
  *
- * @returns Preferred `ecdhCurve` string.
+ * @param tlsModule - Loaded `node:tls` module instance.
+ * @param strictPqc - Optional override for strict PQC enforcement.
+ * @returns Object containing `ecdhCurve` and (when strict) `minVersion: 'TLSv1.3'`.
  */
-export async function resolvePreferredTlsEcdhCurve(): Promise<string> {
-  if (!isNodeRuntime()) {
-    return FALLBACK_TLS_GROUPS;
-  }
-
-  const tlsModule = await import('node:tls');
-  return resolvePreferredTlsEcdhCurveSync(tlsModule);
+export function getPqcTlsOptionsSync(
+  tlsModule: typeof TlsTypes,
+  strictPqc: boolean = isForcePqcEnabled()
+): PqcTlsContextOptions {
+  const ecdhCurve = resolvePreferredTlsEcdhCurveSync(tlsModule, strictPqc);
+  return strictPqc ? { ecdhCurve, minVersion: 'TLSv1.3' } : { ecdhCurve };
 }
 
 /**
- * Applies the PQC-first key exchange policy as the Node.js process default (`tls.DEFAULT_ECDH_CURVE`)
- * so built-in `fetch()`, `https`, `http2`, and `tls` connections prefer X25519MLKEM768.
+ * Asynchronously resolves the preferred PQC-first TLS `ecdhCurve` string in Node.js.
+ * Returns `'auto'` in non-Node runtimes such as Cloudflare Workers.
  *
- * @returns Resolved `ecdhCurve` policy applied to the runtime.
+ * @param strictPqc - Optional override for strict PQC enforcement.
+ * @returns Preferred `ecdhCurve` string.
  */
-export async function applyDefaultNodePqcTlsPolicy(): Promise<string> {
+export async function resolvePreferredTlsEcdhCurve(
+  strictPqc: boolean = isForcePqcEnabled()
+): Promise<string> {
   if (!isNodeRuntime()) {
     return FALLBACK_TLS_GROUPS;
   }
 
   const tlsModule = await import('node:tls');
-  const preferred = resolvePreferredTlsEcdhCurveSync(tlsModule);
+  return resolvePreferredTlsEcdhCurveSync(tlsModule, strictPqc);
+}
+
+/**
+ * Applies the PQC TLS policy as the Node.js process default (`tls.DEFAULT_ECDH_CURVE` and
+ * `tls.DEFAULT_MIN_VERSION` when `forcePqc` is true) so built-in `fetch()`, `https`, `http2`,
+ * and `tls` connections honor PQC priority or strict enforcement.
+ *
+ * @param forcePqc - When true, enforces strict `X25519MLKEM768` + `TLSv1.3` only.
+ * @returns Resolved `ecdhCurve` policy applied to the runtime.
+ */
+export async function applyDefaultNodePqcTlsPolicy(forcePqc: boolean = isForcePqcEnabled()): Promise<string> {
+  forcePqcMode = forcePqc;
+  if (!isNodeRuntime()) {
+    return FALLBACK_TLS_GROUPS;
+  }
+
+  const tlsModule = await import('node:tls');
+  const preferred = resolvePreferredTlsEcdhCurveSync(tlsModule, forcePqc);
 
   try {
     const targetTls = (tlsModule as typeof TlsTypes & { default?: typeof TlsTypes }).default ?? tlsModule;
     if (preferred !== FALLBACK_TLS_GROUPS && targetTls.DEFAULT_ECDH_CURVE !== preferred) {
       (targetTls as { DEFAULT_ECDH_CURVE: string }).DEFAULT_ECDH_CURVE = preferred;
     }
+    if (forcePqc && targetTls.DEFAULT_MIN_VERSION !== 'TLSv1.3') {
+      (targetTls as { DEFAULT_MIN_VERSION: string }).DEFAULT_MIN_VERSION = 'TLSv1.3';
+    }
   } catch {
-    // Ignore if runtime freezes tls.DEFAULT_ECDH_CURVE; callers still pass ecdhCurve explicitly
+    // Ignore if runtime freezes tls defaults; callers still pass explicit options
   }
 
   return preferred;

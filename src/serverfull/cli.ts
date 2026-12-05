@@ -56,6 +56,7 @@ export async function parseCli(): Promise<ServerfullCliArgs> {
         'ech-config': { type: 'string' },
         'ech-fronting-domain': { type: 'string' },
         'min-http-version': { type: 'string' },
+        'force-pqc': { type: 'boolean' },
         user: { type: 'string', short: 'u' },
         status: { type: 'boolean', short: 's' },
         force: { type: 'boolean', short: 'f' },

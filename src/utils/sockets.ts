@@ -5,7 +5,7 @@
  */
 
 import { Buffer } from 'node:buffer';
-import { isNodeRuntime, resolvePreferredTlsEcdhCurveSync } from './tlsConfig';
+import { isNodeRuntime, getPqcTlsOptionsSync, isForcePqcEnabled } from './tlsConfig';
 
 export interface UniversalSocket {
   readable: ReadableStream<Uint8Array>;
@@ -17,6 +17,7 @@ export interface ConnectOptions {
   hostname: string;
   port: number;
   secureTransport?: 'off' | 'on' | 'starttls';
+  forcePqc?: boolean;
 }
 
 /**
@@ -26,19 +27,24 @@ export interface ConnectOptions {
  * @returns An object containing readable and writable Web Streams and a close method.
  */
 export async function connectUniversal(options: ConnectOptions): Promise<UniversalSocket> {
+  const strictPqc = options.forcePqc ?? isForcePqcEnabled();
+  if (strictPqc && options.secureTransport !== 'on') {
+    throw new Error('FORCE_PQC=true forbids unencrypted TCP upstream socket connections');
+  }
+
   // Check if running under Cloudflare Workers / Pages runtime vs. native Node.js
   if (isNodeRuntime()) {
     if (options.secureTransport === 'on') {
       const tls = await import('node:tls');
       const net = await import('node:net');
       const { safeNodeDnsLookup } = await import('./validator');
-      const ecdhCurve = resolvePreferredTlsEcdhCurveSync(tls);
+      const tlsPqcOptions = getPqcTlsOptionsSync(tls, strictPqc);
       return new Promise<UniversalSocket>((resolve, reject) => {
         const client = tls.connect({
           host: options.hostname,
           port: options.port,
           servername: net.isIP(options.hostname) ? undefined : options.hostname,
-          ecdhCurve,
+          ...tlsPqcOptions,
           lookup: safeNodeDnsLookup as any
         }, () => {
           let isClosed = false;

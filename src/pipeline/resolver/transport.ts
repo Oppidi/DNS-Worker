@@ -1,7 +1,7 @@
 import { connectUniversal } from "../../utils/sockets";
 import { parseDnsStamp } from "../../utils/dnsStamp";
 import { http2SessionPool, isHttp2Supported } from "../../utils/http2Client";
-import { supportsOutboundQuic } from "../../utils/tlsConfig";
+import { supportsOutboundQuic, isForcePqcEnabled } from "../../utils/tlsConfig";
 import { getAppUserAgent } from "../../constants/version";
 import { DEFAULT_FAIL_OPEN_UPSTREAM } from "../../constants/presets";
 import { Env, ResolutionResult } from "../../types";
@@ -125,12 +125,14 @@ export async function queryDoT(
   host: string,
   port = 853,
   queryRaw: Uint8Array,
-  timeoutMs = 5000
+  timeoutMs = 5000,
+  forcePqc?: boolean
 ): Promise<Uint8Array> {
   const socket = await connectUniversal({
     hostname: host,
     port,
-    secureTransport: "on"
+    secureTransport: "on",
+    forcePqc
   });
 
   try {
@@ -295,11 +297,21 @@ export function resolveUpstreamEndpoint(rawUpstreamUrl: string): UpstreamEndpoin
 export async function fetchFromUpstream(
   endpoint: UpstreamEndpointInfo,
   queryRaw: Uint8Array,
-  onFetchStart?: () => void
+  onFetchStart?: () => void,
+  forcePqc?: boolean
 ): Promise<UpstreamTransportResult> {
   const { effectiveUrl, diagMethod, diagTarget } = endpoint;
+  const strictPqc = forcePqc ?? isForcePqcEnabled();
   if (!(await isSafeUrlWithDnsCheck(effectiveUrl))) {
     throw new Error("Blocked unsafe upstream URL");
+  }
+  if (
+    strictPqc &&
+    !effectiveUrl.startsWith("https://") &&
+    !effectiveUrl.startsWith("tls://") &&
+    !effectiveUrl.startsWith("dot://")
+  ) {
+    throw new Error("FORCE_PQC=true requires an encrypted TLS/HTTPS upstream");
   }
   onFetchStart?.();
   const startFetch = Date.now();
@@ -310,7 +322,7 @@ export async function fetchFromUpstream(
     const rawHost = effectiveUrl.replace(/^(tls|dot):\/\//, "");
     const { host: dotHost, port: dotPort } = parseHostAndPort(rawHost, 853);
     void supportsOutboundQuic();
-    answer = await queryDoT(dotHost, dotPort, queryRaw, 5000);
+    answer = await queryDoT(dotHost, dotPort, queryRaw, 5000, strictPqc);
   } else if (
     !effectiveUrl.startsWith("http://") &&
     !effectiveUrl.startsWith("https://")
@@ -326,7 +338,7 @@ export async function fetchFromUpstream(
     // 1. In Node.js Serverfull without native QUIC/H3, degrade automatically to HTTP/2 (H2) with PQC TLS
     if (isHttp2Supported() && !supportsOutboundQuic()) {
       try {
-        const h2Res = await http2SessionPool.request(dohUrl, queryRaw, 5000);
+        const h2Res = await http2SessionPool.request(dohUrl, queryRaw, 5000, strictPqc);
         if (h2Res.status >= 200 && h2Res.status < 300) {
           const latency = Date.now() - startFetch;
           return {
@@ -405,5 +417,5 @@ export async function resolveFailOpenFallback(
 ): Promise<UpstreamTransportResult> {
   const failOpenUpstream = env.FAIL_OPEN_UPSTREAM || DEFAULT_FAIL_OPEN_UPSTREAM;
   const endpoint = resolveUpstreamEndpoint(failOpenUpstream);
-  return fetchFromUpstream(endpoint, queryRaw);
+  return fetchFromUpstream(endpoint, queryRaw, undefined, isForcePqcEnabled(env));
 }
