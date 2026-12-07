@@ -7,6 +7,7 @@
 export const DEFAULT_MAX_TEXT_LEN = 256;
 export const DEFAULT_MAX_LIST_ITEMS = 50;
 
+// eslint-disable-next-line no-control-regex -- matching control characters is the purpose of this pattern
 const CONTROL_AND_BIDI_REGEX = /[\u0000-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g;
 
 /**
