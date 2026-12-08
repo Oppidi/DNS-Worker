@@ -214,24 +214,46 @@ DEMO_DOMAIN=dns.worker.domain
 
 ### 方案 1：Caddy 反向代理配置 (推荐首选)
 
-Caddy 原生支持自动申请和续期 Let's Encrypt / ZeroSSL 证书，并在 UDP 443 端口开启 HTTP/3 (QUIC) 支持，同时兼容 HTTP/2。配置简洁，编辑 `/etc/caddy/Caddyfile`：
+Caddy 原生支持自动申请和续期 Let's Encrypt / ZeroSSL 证书，并在 UDP 443 端口开启 HTTP/3 (QUIC) 支持，同时兼容 HTTP/2。编辑 `/etc/caddy/Caddyfile`：
+
+**场景 A：客户端直连 Caddy（前端无 Cloudflare 等 CDN 代理）**
 
 ```caddy
 dns.example.com {
     reverse_proxy 127.0.0.1:10080 {
-        header_up Host {host}
         header_up X-Real-IP {remote_host}
-        header_up X-Forwarded-For {remote_host}
-        header_up X-Forwarded-Proto {scheme}
-        header_up CF-Connecting-IP {remote_host}
+        header_up -CF-Connecting-IP
+        header_up -True-Client-IP
         header_up X-Http-Version {http.request.proto}
     }
 }
 ```
 
+**场景 B：Cloudflare Proxy（小黄云）+ Caddy 多级代理**
+
+```caddy
+{
+    servers {
+        trusted_proxies static 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+        client_ip_headers CF-Connecting-IP X-Forwarded-For
+    }
+}
+
+dns.example.com {
+    reverse_proxy 127.0.0.1:10080 {
+        header_up X-Real-IP {client_ip}
+        header_up CF-Connecting-IP {client_ip}
+        header_up X-Http-Version {http.request.proto}
+    }
+}
+```
+
+> [!WARNING]
+> **开启 Cloudflare 代理时切勿用 `{remote_host}` 覆盖请求头**：当 Cloudflare 位于 Caddy 前端时，Caddy 看到的 `{remote_host}` 是 Cloudflare 边缘节点 IP（如 `104.22.x.x`、`172.70.x.x`、`162.158.x.x`），而非真实客户端。切勿在 Caddyfile 中配置 `header_up CF-Connecting-IP {remote_host}` 或 `header_up X-Forwarded-For {remote_host}`，否则会覆盖 Cloudflare 传入的真实 `CF-Connecting-IP`，导致日志与统计全部记录成 Cloudflare 节点 IP。Caddy 默认即会自动维护 `Host`、`X-Forwarded-Proto` 与 `X-Forwarded-For`。
+
 > [!NOTE]
-> - `header_up X-Http-Version {http.request.proto}` 会把客户端与 Caddy 之间真实的 HTTP/2 或 HTTP/3 协议版本透传给 DNS Worker，避免经过本地 `127.0.0.1:10080` 的 HTTP/1.1 回源跳时触发 RFC 8484 §5.2 的 `505 HTTP Version Not Supported`。若 Caddy 部署在 Docker 网桥或其他机器而非 `127.0.0.1`，请在 `.env` 中将 Caddy 的源 IP 加入 `TRUSTED_PROXIES`。
-> - DNS Worker 会自动识别并解析反代请求中的 `CF-Connecting-IP`、`X-Real-IP` 以及 `X-Forwarded-For`（最左侧源 IP）。无论使用 Caddy 还是 Nginx，DNS 查询日志、活跃登录会话与安全审计记录均会准确记录客户端真实外网 IP，而非 `127.0.0.1`。
+> - `header_up X-Http-Version {http.request.proto}` 会把客户端与 Caddy 之间真实的 HTTP/2 或 HTTP/3 协议版本透传给 DNS Worker，避免经过本地 `127.0.0.1:10080` 的 HTTP/1.1 回源跳时触发 RFC 8484 §5.2 的 `505 HTTP Version Not Supported`。DNS Worker 已自动信任本地回环与 RFC 1918 内网地址段（含 Docker 网桥），仅当 Caddy 位于其他公网 IP 主机时才需将该 IP 加入 `.env` 的 `TRUSTED_PROXIES`。
+> - 场景 A 通过 `header_up -CF-Connecting-IP` 与 `-True-Client-IP` 剥离客户端伪造头；场景 B 通过 Caddy 的 `trusted_proxies` 校验仅信任来自 Cloudflare 节点 IP 的 `CF-Connecting-IP` 解析出 `{client_ip}`（直连访问时自动回退为 `{remote_host}`），兼顾多级透传与防伪造。
 
 重载 Caddy 即可生效：
 ```bash
