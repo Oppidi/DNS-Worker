@@ -214,46 +214,24 @@ In production setups, in addition to binding port `10080` directly or using buil
 
 ### Option 1: Caddy Reverse Proxy (Recommended)
 
-Caddy natively provisions and renews Let's Encrypt / ZeroSSL certificates automatically, enabling preferred HTTP/3 (QUIC) on UDP port 443 by default while maintaining seamless HTTP/2 compatibility. Edit `/etc/caddy/Caddyfile`:
-
-**Standard Setup (Direct client access to Caddy, no CDN proxy in front):**
+Caddy natively provisions and renews Let's Encrypt / ZeroSSL certificates automatically, enabling preferred HTTP/3 (QUIC) on UDP port 443 by default while maintaining seamless HTTP/2 compatibility. The minimal configuration below works cleanly for **both direct access and Cloudflare Proxy + Caddy** without hardcoding CDN IP lists—edit `/etc/caddy/Caddyfile`:
 
 ```caddy
 dns.example.com {
     reverse_proxy 127.0.0.1:10080 {
         header_up X-Real-IP {remote_host}
-        header_up -CF-Connecting-IP
-        header_up -True-Client-IP
-        header_up X-Http-Version {http.request.proto}
-    }
-}
-```
-
-**Cloudflare Proxy + Caddy Setup (Cloudflare orange-cloud CDN in front of Caddy):**
-
-```caddy
-{
-    servers {
-        trusted_proxies static 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
-        client_ip_headers CF-Connecting-IP X-Forwarded-For
-    }
-}
-
-dns.example.com {
-    reverse_proxy 127.0.0.1:10080 {
-        header_up X-Real-IP {client_ip}
-        header_up CF-Connecting-IP {client_ip}
         header_up X-Http-Version {http.request.proto}
     }
 }
 ```
 
 > [!WARNING]
-> **Avoid `{remote_host}` overrides behind Cloudflare**: When Cloudflare Proxy is enabled in front of Caddy, Caddy's `{remote_host}` is Cloudflare's edge IP (e.g. `104.22.x.x`, `172.70.x.x`, `162.158.x.x`), NOT the end client. Never set `header_up CF-Connecting-IP {remote_host}` or `header_up X-Forwarded-For {remote_host}` behind Cloudflare—doing so overwrites Cloudflare's genuine `CF-Connecting-IP` header and causes DNS Worker to log Cloudflare proxy IPs instead of real client IPs. Caddy automatically sets `Host`, `X-Forwarded-Proto`, and `X-Forwarded-For` without manual `header_up` overrides.
+> **Never override `CF-Connecting-IP` or `X-Forwarded-For` with `{remote_host}`**: When Cloudflare Proxy sits in front of Caddy, `{remote_host}` is Cloudflare's edge IP (`104.22.x.x`, `172.70.x.x`, etc.). Leaving `CF-Connecting-IP` untouched lets Caddy pass Cloudflare's genuine client IP straight through to DNS Worker, while direct requests without Cloudflare fall back cleanly to `X-Real-IP` / `X-Forwarded-For`.
 
 > [!NOTE]
+> - **Preventing header spoofing**: Behind Cloudflare, restrict origin ports `80/443` via your firewall / Cloudflare Tunnel / Authenticated Origin Pulls (or use `caddy-cloudflare-ip` / Caddy `trusted_proxies` if port `443` must remain open globally without origin filtering). If you deploy Caddy directly without any CDN in front, add `header_up -CF-Connecting-IP` and `header_up -True-Client-IP` inside `reverse_proxy` to strip forged headers.
 > - `header_up X-Http-Version {http.request.proto}` forwards the client's actual HTTP/2 or HTTP/3 protocol to DNS Worker so RFC 8484 §5.2 checks succeed over the local `127.0.0.1:10080` HTTP/1.1 proxy hop instead of returning `505 HTTP Version Not Supported`. DNS Worker automatically trusts loopback and RFC 1918 private networks (such as Docker bridge IPs); only add a proxy IP to `TRUSTED_PROXIES` in `.env` if Caddy runs on an external public IP.
-> - In the Standard Setup above, `header_up -CF-Connecting-IP` and `header_up -True-Client-IP` strip client-supplied headers so direct visitors cannot spoof their IP. In the Cloudflare + Caddy Setup, Caddy validates the incoming socket against Cloudflare CIDRs and resolves `{client_ip}` from `CF-Connecting-IP` (or falls back to `{remote_host}` if accessed directly).
+> - Caddy automatically manages `Host`, `X-Forwarded-Proto`, and `X-Forwarded-For` without manual `header_up` overrides.
 
 Reload Caddy to apply:
 ```bash

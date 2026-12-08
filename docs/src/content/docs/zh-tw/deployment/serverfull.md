@@ -214,48 +214,26 @@ DEMO_DOMAIN=dns.worker.domain
 
 ### 方案 1：Caddy 反向代理配置 (推薦首選)
 
-Caddy 原生支援自動申請和續期 Let's Encrypt / ZeroSSL 證書，並在 UDP 443 埠開啟 HTTP/3 (QUIC) 支援，同時相容 HTTP/2。編輯 `/etc/caddy/Caddyfile`：
-
-**場景 A：用戶端直連 Caddy（前端無 Cloudflare 等 CDN 代理）**
+Caddy 原生支援自動申請和續期 Let's Encrypt / ZeroSSL 證書，並在 UDP 443 埠開啟 HTTP/3 (QUIC) 支援，同時相容 HTTP/2。下面這份精簡配置**同時支援直連與 Cloudflare Proxy（小黃雲）+ Caddy 多級代理**，無需在配置中硬編碼 CDN IP 段，編輯 `/etc/caddy/Caddyfile`：
 
 ```caddy
 dns.example.com {
     reverse_proxy 127.0.0.1:10080 {
         header_up X-Real-IP {remote_host}
-        header_up -CF-Connecting-IP
-        header_up -True-Client-IP
-        header_up X-Http-Version {http.request.proto}
-    }
-}
-```
-
-**場景 B：Cloudflare Proxy（小黃雲）+ Caddy 多級代理**
-
-```caddy
-{
-    servers {
-        trusted_proxies static 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
-        client_ip_headers CF-Connecting-IP X-Forwarded-For
-    }
-}
-
-dns.example.com {
-    reverse_proxy 127.0.0.1:10080 {
-        header_up X-Real-IP {client_ip}
-        header_up CF-Connecting-IP {client_ip}
         header_up X-Http-Version {http.request.proto}
     }
 }
 ```
 
 > [!WARNING]
-> **開啟 Cloudflare 代理時切勿用 `{remote_host}` 覆寫標頭**：當 Cloudflare 位於 Caddy 前端時，Caddy 看到的 `{remote_host}` 是 Cloudflare 邊緣節點 IP（如 `104.22.x.x`、`172.70.x.x`、`162.158.x.x`），而非真實用戶端。切勿在 Caddyfile 中設定 `header_up CF-Connecting-IP {remote_host}` 或 `header_up X-Forwarded-For {remote_host}`，否則會覆寫 Cloudflare 傳入的真實 `CF-Connecting-IP`，導致日誌與統計全部記錄成 Cloudflare 節點 IP。Caddy 預設即會自動維護 `Host`、`X-Forwarded-Proto` 與 `X-Forwarded-For`。
+> **切勿使用 `{remote_host}` 覆寫 `CF-Connecting-IP` 或 `X-Forwarded-For`**：當 Cloudflare 代理位於 Caddy 前端時，Caddy 看到的 `{remote_host}` 是 Cloudflare 邊緣節點 IP（如 `104.22.x.x`、`172.70.x.x`）。保持不覆寫 `CF-Connecting-IP` 時，Caddy 會原樣透傳 Cloudflare 傳入的真實用戶端 IP；而用戶端直連時，DNS Worker 會自動回退讀取 `X-Real-IP` / `X-Forwarded-For`。
 
 > [!NOTE]
+> - **防標頭偽造建議**：若前端啟用了 Cloudflare 代理，建議透過源站防火牆僅放行 Cloudflare 回源 / Cloudflare Tunnel / Authenticated Origin Pulls（或在 443 必須全網暴露且無源站防火牆時按需使用 `caddy-cloudflare-ip` 動態外掛或 `trusted_proxies`）；若確定**純直連、無任何 CDN 前置**，可在 `reverse_proxy` 內加入 `header_up -CF-Connecting-IP` 與 `header_up -True-Client-IP` 剝離用戶端偽造標頭。
 > - `header_up X-Http-Version {http.request.proto}` 會把用戶端與 Caddy 之間真實的 HTTP/2 或 HTTP/3 協議版本透傳給 DNS Worker，避免經過本地 `127.0.0.1:10080` 的 HTTP/1.1 回源跳時觸發 RFC 8484 §5.2 的 `505 HTTP Version Not Supported`。DNS Worker 已自動信任本地回環與 RFC 1918 內網位址段（含 Docker 網橋），僅當 Caddy 位於其他公網 IP 主機時才需將該 IP 加入 `.env` 的 `TRUSTED_PROXIES`。
-> - 場景 A 透過 `header_up -CF-Connecting-IP` 與 `-True-Client-IP` 剝離用戶端偽造標頭；場景 B 透過 Caddy 的 `trusted_proxies` 校驗僅信任來自 Cloudflare 節點 IP 的 `CF-Connecting-IP` 解析出 `{client_ip}`（直連存取時自動回退為 `{remote_host}`），兼顧多級透傳與防偽造。
+> - Caddy 預設會自動維護 `Host`、`X-Forwarded-Proto` 與 `X-Forwarded-For`，無需額外手動覆寫。
 
-過載 Caddy 即可生效：
+重載 Caddy 即可生效：
 ```bash
 sudo systemctl reload caddy
 ```
