@@ -8,7 +8,7 @@ import assert from "node:assert";
 import { processBestEffortEch } from "../src/pipeline/resolver/ech";
 import { buildDNSQuery, buildResponse, parseDNSAnswer } from "../src/utils/dns";
 import { Context, DNSQuery, ProfileSettings } from "../src/types";
-import { updateActiveCfProxyCidrs, extractEchPublicName } from "../src/utils/ech";
+import { updateActiveCfProxyCidrs, extractEchPublicName, setEchAcceptanceProbeOverride, clearEchSupportCache } from "../src/utils/ech";
 import { CLOUDFLARE_DEFAULT_ECH_BASE64 } from "../src/utils/ech/constants";
 
 async function runTests() {
@@ -486,7 +486,118 @@ async function runTests() {
     console.log("   ✓ Verified: Matching fronting_domain avoids redundant rewrite.");
   }
 
-  console.log("\nAll 10 ECH tests passed successfully!");
+  // ---------------------------------------------------------------------------
+  // Test 11: Serverfull probe detects ECH-disabled Cloudflare zone (e.g. ko-fi.com)
+  // Expected: Skips ECH injection so browsers do not fail with ERR_ECH_NOT_NEGOTIATED
+  // ---------------------------------------------------------------------------
+  console.log("11. Testing Serverfull ECH probe skips injection when Cloudflare zone rejects ECH...");
+  try {
+    clearEchSupportCache();
+    let probedArgs: string[] = [];
+    setEchAcceptanceProbeOverride(async (targetIp, innerHostname, frontingDomain) => {
+      probedArgs = [targetIp, innerHostname, frontingDomain];
+      return false;
+    });
+
+    const targetDomain = "ech-disabled.example.com";
+    const queryRaw = buildDNSQuery(targetDomain, "HTTPS");
+    const query: DNSQuery = { name: targetDomain, type: "HTTPS", raw: queryRaw };
+    const context = createTestContext({
+      SERVERFULL_DOT_DOMAIN: serverDomain,
+      DB: mockDb
+    });
+    const settings: ProfileSettings = {
+      ...createTestSettings(true),
+      best_effort_ech: {
+        enabled: true,
+        fronting_domain: "cloudflare-ech.com",
+        skip_existing: false
+      }
+    };
+
+    const initialAnswer = buildResponse(
+      queryRaw,
+      "HTTPS",
+      "1 . alpn=h2 ipv4hint=104.20.38.66",
+      300,
+      0
+    );
+    const initialParsedAnswers = parseDNSAnswer(initialAnswer);
+
+    const res = await processBestEffortEch(
+      query,
+      initialParsedAnswers,
+      initialAnswer,
+      context,
+      settings,
+      dummyRequest,
+      mockProbeResolver,
+      "Pass"
+    );
+
+    assert.deepStrictEqual(probedArgs, ["104.20.38.66", "ech-disabled.example.com", "cloudflare-ech.com"]);
+    assert.strictEqual(res.answer, initialAnswer, "Must skip ECH injection when edge rejects ECH");
+    assert.strictEqual(res.effectiveReason, "Pass", "Must not report ECH Rewritten when skipped");
+    console.log("   ✓ Verified: ECH-disabled Cloudflare zone skips rewrite cleanly.");
+  } finally {
+    setEchAcceptanceProbeOverride(null);
+    clearEchSupportCache();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Test 12: Serverfull probe confirms ECH-enabled Cloudflare zone lacking DNS ech=
+  // Expected: Injects ECHConfig and reports ECH Rewritten
+  // ---------------------------------------------------------------------------
+  console.log("12. Testing Serverfull ECH probe injects ECH when Cloudflare edge accepts ECH...");
+  try {
+    clearEchSupportCache();
+    setEchAcceptanceProbeOverride(async () => true);
+
+    const targetDomain = "ech-accepted.example.com";
+    const queryRaw = buildDNSQuery(targetDomain, "HTTPS");
+    const query: DNSQuery = { name: targetDomain, type: "HTTPS", raw: queryRaw };
+    const context = createTestContext({
+      SERVERFULL_DOT_DOMAIN: serverDomain,
+      DB: mockDb
+    });
+    const settings: ProfileSettings = {
+      ...createTestSettings(true),
+      best_effort_ech: {
+        enabled: true,
+        fronting_domain: "cloudflare-ech.com",
+        skip_existing: false
+      }
+    };
+
+    const initialAnswer = buildResponse(
+      queryRaw,
+      "HTTPS",
+      "1 . alpn=h2 ipv4hint=104.18.32.47",
+      300,
+      0
+    );
+    const initialParsedAnswers = parseDNSAnswer(initialAnswer);
+
+    const res = await processBestEffortEch(
+      query,
+      initialParsedAnswers,
+      initialAnswer,
+      context,
+      settings,
+      dummyRequest,
+      mockProbeResolver,
+      "Pass"
+    );
+
+    assert.strictEqual(res.effectiveReason, "ECH Rewritten");
+    assert.ok(res.parsedAnswers[0].data.includes("ech="), "Must inject ech= when edge confirms acceptance");
+    console.log("   ✓ Verified: Edge-confirmed Cloudflare zone gets ECH Rewritten.");
+  } finally {
+    setEchAcceptanceProbeOverride(null);
+    clearEchSupportCache();
+  }
+
+  console.log("\nAll 12 ECH tests passed successfully!");
 }
 
 runTests().catch(err => {

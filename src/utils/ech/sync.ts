@@ -6,6 +6,8 @@ import { DEFAULT_CF_PROXY_CIDRS } from "./constants";
 import { getAppUserAgent } from "../../constants/version";
 
 let cachedActiveCfEchConfig: string | null = null;
+let lastCfEchRefreshMs = 0;
+let echRefreshPromise: Promise<string | null> | null = null;
 let isRangesInitialized = false;
 let loadPromise: Promise<void> | null = null;
 
@@ -15,9 +17,55 @@ let loadPromise: Promise<void> | null = null;
  * @param echBase64 - Live Base64 ECHConfigList from Cloudflare.
  */
 export function setActiveCfEchConfig(echBase64: string): void {
-  if (echBase64 && echBase64 !== cachedActiveCfEchConfig) {
+  if (echBase64) {
     cachedActiveCfEchConfig = echBase64;
+    lastCfEchRefreshMs = Date.now();
   }
+}
+
+/**
+ * Refreshes Cloudflare's live active ECHConfigList from `cloudflare-ech.com` if the in-memory
+ * config is missing or older than `maxAgeSec`. Deduplicates concurrent refreshes.
+ *
+ * @param maxAgeSec - Maximum age in seconds before refreshing (default: 300 seconds).
+ * @returns Active Base64 ECHConfigList or null if unavailable.
+ */
+export async function refreshActiveCfEchConfigIfStale(maxAgeSec: number = 300): Promise<string | null> {
+  const nowMs = Date.now();
+  if (cachedActiveCfEchConfig && nowMs - lastCfEchRefreshMs < maxAgeSec * 1000) {
+    return cachedActiveCfEchConfig;
+  }
+  if (echRefreshPromise) {
+    return echRefreshPromise;
+  }
+
+  echRefreshPromise = (async (): Promise<string | null> => {
+    try {
+      const res = await fetch("https://cloudflare-dns.com/dns-query?name=cloudflare-ech.com&type=HTTPS", {
+        headers: { Accept: "application/dns-json" },
+        signal: AbortSignal.timeout(2000),
+      });
+      if (!res.ok) return cachedActiveCfEchConfig;
+      const json: { Answer?: Array<{ data?: unknown }> } = await res.json();
+      if (Array.isArray(json.Answer)) {
+        for (const ans of json.Answer) {
+          const match = String(ans.data ?? "").match(/\bech=([A-Za-z0-9+/=]+)/);
+          if (match?.[1]) {
+            cachedActiveCfEchConfig = match[1];
+            lastCfEchRefreshMs = Date.now();
+            return cachedActiveCfEchConfig;
+          }
+        }
+      }
+    } catch {
+      // Fail open to existing cached/default ECH config if offline or throttled
+    } finally {
+      echRefreshPromise = null;
+    }
+    return cachedActiveCfEchConfig;
+  })();
+
+  return echRefreshPromise;
 }
 
 /**
@@ -104,7 +152,13 @@ export async function ensureCloudflareIpRangesLoaded(db: D1Database): Promise<vo
 export async function initCloudflareIpRanges(db: D1Database): Promise<void> {
   try {
     const settingsModel = new SystemSettingsModel(db);
-    const cachedJson = await settingsModel.get("cf_proxy_cidrs");
+    const [cachedJson, cachedEch] = await Promise.all([
+      settingsModel.get("cf_proxy_cidrs"),
+      settingsModel.get("cf_active_ech_config"),
+    ]);
+    if (cachedEch) {
+      cachedActiveCfEchConfig = cachedEch;
+    }
     if (cachedJson) {
       const parsed = JSON.parse(cachedJson);
       if (Array.isArray(parsed) && parsed.length >= 10) {
@@ -197,6 +251,7 @@ export async function syncCloudflareIpRanges(
       if (fetchedEch) {
         updates.cf_active_ech_config = fetchedEch;
         cachedActiveCfEchConfig = fetchedEch;
+        lastCfEchRefreshMs = Date.now();
       }
 
       await settingsModel.setMany(updates);

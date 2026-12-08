@@ -51,6 +51,7 @@ When configuring custom upstreams via the Profile API or Web UI (`src/api/profil
 
 For client devices querying **HTTPS (Type 65)** or **SVCB (Type 64)** records on Cloudflare-fronted domains, DNS Worker implements **Best-Effort ECH injection (`src/pipeline/resolver/ech.ts`)**:
 - When a target domain resolves to Cloudflare IP ranges and lacks a native ECHConfig in its upstream `HTTPS`/`SVCB` response, DNS Worker synthesizes an `ECHConfig` parameter pointing to the configured fronting domain (default `cloudflare-ech.com`) so compatible clients (such as Chromium/Firefox) can encrypt their TLS ClientHello SNI toward those target sites.
+- In Serverfull mode, before injecting `ech=` into a domain whose upstream `HTTPS`/`SVCB` record omits `ech=`, DNS Worker performs a cached lightweight TLS 1.3 ECH handshake verification (`src/utils/ech/probe.ts`) against Cloudflare's edge IP. If the domain's Cloudflare zone has explicitly disabled ECH (which would reject ECH without `retry_configs` and cause `ERR_ECH_NOT_NEGOTIATED` in browsers), DNS Worker automatically skips ECH injection and returns the clean upstream response.
 - In Serverfull mode, DNS Worker also responds to Discovery of Designated Resolvers (`_dns.resolver.arpa` SVCB) queries with ALPN hints (`h2`, `doq`, `dot`) and ECH parameters when enabled.
 
 *(Note: Outbound upstream DoH connections from DNS Worker itself use standard TLS over `fetch` or HTTP/2 sessions, rather than ECH-tunneled upstream lookups.)*
