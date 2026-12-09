@@ -302,15 +302,15 @@ PRESET_ECH_FRONTING_DOMAINS = """
 ]
 """
 
-# Bloom Filter false positive rate (0.001 = 0.1%, 1 in 1,000)
-# Balances memory (~25% smaller vs 0.0001) and FNV-1a hashing CPU time (k=10) at 3M scale.
-BLOOM_FALSE_POSITIVE_RATE = 0.001
+# Bloom Filter false positive rate (0.0001 = 0.01%, 1 in 10,000)
+# Dramatically suppresses false blocks across multi-million-domain NRD & adblock merges (k=13, ~11.98 MB @ 5M).
+BLOOM_FALSE_POSITIVE_RATE = 0.0001
 
-# 3M domains @ p=0.001: bitArray ≈ 5.14 MB (4 × 1.5MB D1 chunks max)
-MAX_SYNC_DOMAINS = 3000000
+# 5M domains @ p=0.0001: accommodates full 7d NRD (~3.57M) + merged adlists without saturation.
+MAX_SYNC_DOMAINS = 5000000
 
 # Maximum domains processed from a single list.
-MAX_LIST_DOMAINS = 3000000
+MAX_LIST_DOMAINS = 5000000
 
 # Maximum uncompressed bytes processed from a single list (64 MB) & Range segment size (4 MB)
 MAX_LIST_BYTES = 67108864

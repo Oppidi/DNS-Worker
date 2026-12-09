@@ -203,14 +203,14 @@ Configure these variables in `.env` (Serverfull) or `wrangler.toml` (Cloudflare 
 
 ### `BLOOM_FALSE_POSITIVE_RATE`
 - **Supported in**: Serverless & Serverfull
-- **Default (`wrangler.toml`)**: `0.001` (1 in 1,000)
-- **Default (`.env.serverfull`)**: `0.001`
-- **Description**: Configures bitset size calculation for Bloom filters (`3M` domains at `0.001` ≈ `5.14 MB`).
+- **Default (`wrangler.toml`)**: `0.0001` (1 in 10,000)
+- **Default (`.env.serverfull`)**: `0.0001`
+- **Description**: Configures bitset size calculation for Bloom filters (`5M` domains at `0.0001` ≈ `11.98 MB`, `k = 13`), eliminating saturated false positives across large NRD + adblock merges.
 
 ### `MAX_SYNC_DOMAINS`, `MAX_LIST_DOMAINS` & `MAX_LIST_BYTES`
 - **Supported in**: Serverless & Serverfull
-- **Defaults**: `MAX_SYNC_DOMAINS=3000000` (3 million total), `MAX_LIST_DOMAINS=3000000` (3 million per list), & `MAX_LIST_BYTES=67108864` (64 MB per list).
-- **Description**: Safety boundaries to prevent unbounded memory allocation and excessive network downloads during external filter fetching. Lists exceeding `MAX_LIST_BYTES` or `MAX_LIST_DOMAINS` are parsed safely up to the limit and marked with a truncation warning in sync status.
+- **Defaults**: `MAX_SYNC_DOMAINS=5000000` (5 million total), `MAX_LIST_DOMAINS=5000000` (5 million per list), & `MAX_LIST_BYTES=67108864` (64 MB per list).
+- **Description**: Safety boundaries to prevent unbounded memory allocation and excessive network downloads during external filter fetching. Accommodates full `7d` NRD feeds (~3.57M domains) alongside merged blocklists; lists exceeding either `MAX_LIST_BYTES` or `MAX_LIST_DOMAINS` are parsed safely up to the limit and report the exact truncation reason in sync status.
 
 ### `SYNC_SEGMENT_BYTES`, `SYNC_MAX_DOMAINS_PER_RUN` & `SYNC_MAX_BYTES_PER_RUN`
 - **Supported in**: Serverless & Serverfull

@@ -93,24 +93,31 @@ export async function handleProfileListsRequest(
       let isSelf = true;
       let matched: string | null = null;
       if (bloom) {
-        while (currentDomain) {
-          if (isSelf) {
-            // 精确自身测试：匹配单域名黑名单 或 带有 || 的自身
-            if (bloom.test(currentDomain) || bloom.test(`||${currentDomain}`)) {
-              matched = currentDomain;
-              break;
-            }
-            isSelf = false;
-          } else {
-            // 父级子域测试：仅当父域名是以 || 前缀注册时才拦截子域！
-            if (bloom.test(`||${currentDomain}`)) {
-              matched = currentDomain;
-              break;
-            }
+        const checkSubdomainRules = adguardEngine ? adguardEngine.hasSubdomainBloomRules() : true;
+        if (!checkSubdomainRules) {
+          if (bloom.test(domain)) {
+            matched = domain;
           }
-          const firstDot = currentDomain.indexOf('.');
-          if (firstDot === -1) break;
-          currentDomain = currentDomain.substring(firstDot + 1);
+        } else {
+          while (currentDomain) {
+            if (isSelf) {
+              // 精确自身测试：匹配单域名黑名单 或 带有 || 的自身
+              if (bloom.test(currentDomain) || bloom.test(`||${currentDomain}`)) {
+                matched = currentDomain;
+                break;
+              }
+              isSelf = false;
+            } else {
+              // 父级子域测试：仅当父域名是以 || 前缀注册时才拦截子域！
+              if (bloom.test(`||${currentDomain}`)) {
+                matched = currentDomain;
+                break;
+              }
+            }
+            const firstDot = currentDomain.indexOf('.');
+            if (firstDot === -1) break;
+            currentDomain = currentDomain.substring(firstDot + 1);
+          }
         }
       }
 
@@ -135,7 +142,7 @@ export async function handleProfileListsRequest(
         blocked: matched !== null,
         whitelisted: false,
         matchedEntry: matched,
-        falsePositiveRate: matched && bloom ? (Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.001) : 0,
+        falsePositiveRate: matched && bloom ? (Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.0001) : 0,
         enabled: !!list.enabled,
         synced: true
       }), { headers: { 'Content-Type': 'application/json' } });

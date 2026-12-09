@@ -97,8 +97,8 @@ async function _executeSyncNextListForProfile(
       .filter((l) => (l.last_synced_at ?? 0) <= lastFullSync)
       .sort((a, b) => (a.last_synced_at ?? 0) - (b.last_synced_at ?? 0));
 
-    const maxDomains = Number(env.MAX_SYNC_DOMAINS) || 3000000;
-    const falsePositiveRate = Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.001;
+    const maxDomains = Number(env.MAX_SYNC_DOMAINS) || 5000000;
+    const falsePositiveRate = Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.0001;
 
     if (pendingLists.length === 0) {
       await profileModel.updateListUpdatedAt(profileId, now);
@@ -210,8 +210,8 @@ async function _executeSyncAllListsForProfile(
       profileModel,
       ctx,
       now,
-      Number(env.MAX_SYNC_DOMAINS) || 3000000,
-      Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.001,
+      Number(env.MAX_SYNC_DOMAINS) || 5000000,
+      Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.0001,
       env
     );
     updateInFlightProgress(profileId, { stage: "done", percent: 100 });
@@ -298,8 +298,8 @@ async function _executeSyncSingleListForProfile(
         profileModel,
         ctx,
         now,
-        Number(env.MAX_SYNC_DOMAINS) || 3000000,
-        Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.001,
+        Number(env.MAX_SYNC_DOMAINS) || 5000000,
+        Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.0001,
         env
       );
     }
@@ -378,8 +378,8 @@ async function _executeRebuildProfileBloom(
     profileModel,
     ctx,
     Math.floor(Date.now() / 1000),
-    Number(env.MAX_SYNC_DOMAINS) || 3000000,
-    Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.001,
+    Number(env.MAX_SYNC_DOMAINS) || 5000000,
+    Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.0001,
     env
   );
 

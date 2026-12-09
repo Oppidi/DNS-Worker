@@ -203,13 +203,13 @@ flowchart TD
 
 ### `BLOOM_FALSE_POSITIVE_RATE`
 - **支援模式**：Serverless & Serverfull
-- **預設值**：`0.001`（千分之一）
-- **說明**：布隆過濾器的誤報率閾值，用於權衡記憶體點陣圖體積與雜湊次數（300 萬條域名 @ `0.001` 約佔 `5.14 MB`、`k = 10`）。
+- **預設值**：`0.0001`（萬分之一）
+- **說明**：布隆過濾器的誤報率閾值，用於權衡記憶體點陣圖體積與雜湊次數（500 萬條域名 @ `0.0001` 約佔 `11.98 MB`、`k = 13`），大幅抑制大體積 NRD 與廣告列表合併後的假陽性誤殺。
 
 ### `MAX_SYNC_DOMAINS`、`MAX_LIST_DOMAINS` & `MAX_LIST_BYTES`
 - **支援模式**：Serverless & Serverfull
-- **預設值**：`MAX_SYNC_DOMAINS=3000000`（總計 300 萬條上限），`MAX_LIST_DOMAINS=3000000`（單列表 300 萬條上限），`MAX_LIST_BYTES=67108864`（單列表 64 MB 上限）。
-- **說明**：安全保護邊界，防止抓取過大規則源時發生無節制記憶體佔用與大流量耗盡。若外部列表超出 `MAX_LIST_BYTES` 或 `MAX_LIST_DOMAINS`，系統將安全截斷至上限並於列表同步狀態明確標註警告。
+- **預設值**：`MAX_SYNC_DOMAINS=5000000`（總計 500 萬條上限），`MAX_LIST_DOMAINS=5000000`（單列表 500 萬條上限），`MAX_LIST_BYTES=67108864`（單列表 64 MB 上限）。
+- **說明**：安全保護邊界，預設容納完整的 7d NRD 列表（約 357 萬條）與常規列表合併；防止抓取過大規則源時發生無節制記憶體佔用與流量耗盡。若超出 `MAX_LIST_BYTES` 或 `MAX_LIST_DOMAINS`，系統將安全截斷並按實際觸發上限明確標註截斷原因。
 
 ### `SYNC_SEGMENT_BYTES`、`SYNC_MAX_DOMAINS_PER_RUN` & `SYNC_MAX_BYTES_PER_RUN`
 - **支援模式**：Serverless & Serverfull

@@ -25,9 +25,13 @@ export class AdGuardProfileEngine {
   private subdomainRewrites: Map<string, RewriteAction & { raw?: string }> = new Map();
   private indexedPatterns: Map<string, CompiledPattern[]> = new Map();
   private globalPatterns: CompiledPattern[] = [];
+  private hasSubdomainRules: boolean = true;
 
   constructor(payload?: AdGuardPayload | null) {
     if (!payload) return;
+    if (typeof payload.hasSubdomainRules === "boolean") {
+      this.hasSubdomainRules = payload.hasSubdomainRules;
+    }
 
     // 1. Exception rules (@@)
     if (Array.isArray(payload.exceptions)) {
@@ -221,5 +225,12 @@ export class AdGuardProfileEngine {
     }
 
     return null;
+  }
+
+  /**
+   * Returns true if any active external list includes `||domain` wildcard-subdomain Bloom rules.
+   */
+  hasSubdomainBloomRules(): boolean {
+    return this.hasSubdomainRules;
   }
 }

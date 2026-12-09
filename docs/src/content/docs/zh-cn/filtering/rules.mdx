@@ -203,13 +203,13 @@ flowchart TD
 
 ### `BLOOM_FALSE_POSITIVE_RATE`
 - **支持模式**：Serverless & Serverfull
-- **默认值**：`0.001`（千分之一）
-- **说明**：布隆过滤器的误报率阈值，用于权衡内存位图体积与哈希次数（300 万条域名 @ `0.001` 约占 `5.14 MB`、`k = 10`）。
+- **默认值**：`0.0001`（万分之一）
+- **说明**：布隆过滤器的误报率阈值，用于权衡内存位图体积与哈希次数（500 万条域名 @ `0.0001` 约占 `11.98 MB`、`k = 13`），大幅抑制大体积 NRD 与广告列表合并后的假阳性误杀。
 
 ### `MAX_SYNC_DOMAINS`、`MAX_LIST_DOMAINS` & `MAX_LIST_BYTES`
 - **支持模式**：Serverless & Serverfull
-- **默认值**：`MAX_SYNC_DOMAINS=3000000`（总计 300 万条上限），`MAX_LIST_DOMAINS=3000000`（单列表 300 万条上限），`MAX_LIST_BYTES=67108864`（单列表 64 MB 上限）。
-- **说明**：安全保护边界，防止抓取过大规则源时发生无节制内存占用与大流量耗尽。若外部列表超出 `MAX_LIST_BYTES` 或 `MAX_LIST_DOMAINS`，系统将安全截断至上限并于列表同步状态明确标注警告。
+- **默认值**：`MAX_SYNC_DOMAINS=5000000`（总计 500 万条上限），`MAX_LIST_DOMAINS=5000000`（单列表 500 万条上限），`MAX_LIST_BYTES=67108864`（单列表 64 MB 上限）。
+- **说明**：安全保护边界，默认容纳完整的 7d NRD 列表（约 357 万条）与常规列表合并；防止抓取过大规则源时发生无节制内存占用与流量耗尽。若超出 `MAX_LIST_BYTES` 或 `MAX_LIST_DOMAINS`，系统将安全截断并按实际触发上限明确标注截断原因。
 
 ### `SYNC_SEGMENT_BYTES`、`SYNC_MAX_DOMAINS_PER_RUN` & `SYNC_MAX_BYTES_PER_RUN`
 - **支持模式**：Serverless & Serverfull

@@ -8,8 +8,9 @@ import { AdGuardRuleKind, AdGuardPayload, ParsedAdGuardRule } from "../../lib/ad
 
 const DEFAULT_MAX_LIST_BYTES = 64 * 1024 * 1024; // 64 MB default limit (supports full NRD 7d / large Range lists)
 const DEFAULT_SEGMENT_BYTES = 4 * 1024 * 1024; // 4 MB HTTP Range slice size
-const DEFAULT_MAX_SYNC_DOMAINS = 3000000;
-const DEFAULT_MAX_LIST_DOMAINS = 3000000;
+const DEFAULT_MAX_SYNC_DOMAINS = 5000000;
+const DEFAULT_MAX_LIST_DOMAINS = 5000000;
+const DEFAULT_BLOOM_FALSE_POSITIVE_RATE = 0.0001;
 const CHECKPOINT_MAX_AGE_SEC = 86400;
 
 export interface SingleListSyncResult {
@@ -65,7 +66,7 @@ export async function syncGlobalList(
   const maxDomains = Number(env.MAX_SYNC_DOMAINS) || DEFAULT_MAX_SYNC_DOMAINS;
   const maxListBytes = Number(env.MAX_LIST_BYTES) || DEFAULT_MAX_LIST_BYTES;
   const segmentBytes = Number(env.SYNC_SEGMENT_BYTES) || DEFAULT_SEGMENT_BYTES;
-  const falsePositiveRate = Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.001;
+  const falsePositiveRate = Number(env.BLOOM_FALSE_POSITIVE_RATE) || DEFAULT_BLOOM_FALSE_POSITIVE_RATE;
   const maxRegexRules = Number(env.MAX_REGEX_RULES) || 1000;
   const maxExceptions = Number(env.MAX_ADGUARD_EXCEPTIONS) || 50000;
   const maxRewrites = Number(env.MAX_ADGUARD_REWRITES) || 50000;
@@ -164,6 +165,7 @@ export async function syncGlobalList(
   const {
     error: fetchError,
     truncated,
+    truncationReason,
     partial,
     supportsRange,
     nextByteOffset,
@@ -184,11 +186,11 @@ export async function syncGlobalList(
       }
 
       if (rule.kind === AdGuardRuleKind.BLOOM_DOMAIN && rule.domain) {
-        listBloom.add(rule.domain);
         if (rule.includeSubdomains) {
           listBloom.addPipePipe(rule.domain);
           stats.subdomain_rules++;
         } else {
+          listBloom.add(rule.domain);
           stats.exact_rules++;
         }
         count++;
@@ -323,12 +325,18 @@ export async function syncGlobalList(
     stats.comment_lines = (activeCheckpoint?.supports_range ? stats.comment_lines : 0) + (commentLines ?? 0);
     stats.unsupported_lines = (activeCheckpoint?.supports_range ? stats.unsupported_lines : 0) + (unsupportedLines ?? 0);
     stats.total_bytes = totalBytes;
-    stats.truncated = Boolean(truncated || count >= maxListDomains);
+    const hitRuleCap = count >= maxListDomains || truncationReason === "rules";
+    stats.truncated = Boolean(truncated || hitRuleCap);
+    adguardPayload.hasSubdomainRules = stats.subdomain_rules > 0;
 
-    if (truncated) {
-      syncError = `List truncated at ${(maxListBytes / 1024 / 1024).toFixed(0)} MB: Maximum list size reached. Excess rules were omitted.`;
+    if (stats.truncated) {
+      if (truncationReason === "bytes" && !hitRuleCap) {
+        syncError = `List truncated at ${(maxListBytes / 1024 / 1024).toFixed(0)} MB: Maximum list size reached. Excess rules were omitted.`;
+      } else {
+        syncError = `List truncated at ${maxListDomains.toLocaleString()} rules: Maximum rule capacity reached. Excess rules were omitted.`;
+      }
       console.warn(
-        `[Sync Global] URL ${canonicalUrl} truncated at ${(maxListBytes / 1024 / 1024).toFixed(0)} MB with ${count} rules. Warning: ${syncError}`
+        `[Sync Global] URL ${canonicalUrl} truncated (${truncationReason ?? "rules"}) with ${count} rules and ${totalBytes ?? 0} bytes. Warning: ${syncError}`
       );
     }
 

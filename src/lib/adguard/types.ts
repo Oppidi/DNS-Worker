@@ -37,6 +37,8 @@ export interface ParsedAdGuardRule {
 
 /** Serialized compact AdGuard rules payload for a profile or list */
 export interface AdGuardPayload {
+  /** Whether any subscribed list includes `||domain` subdomain-matching Bloom rules (defaults to true for legacy payloads). */
+  hasSubdomainRules?: boolean;
   /** Whitelist exceptions */
   exceptions: Array<{
     domain: string;

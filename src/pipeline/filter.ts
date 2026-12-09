@@ -108,26 +108,35 @@ export const pipelineFilter = {
 
     // ── 阶段 4：Bloom 过滤器双态前缀防线 (海量静态黑名单 ~90%) ────────────────
     if (bloom) {
-      let currentDomain = domainLower;
-      let isSelf = true;
-      while (currentDomain) {
-        if (isSelf) {
-          // 精确自身测试：匹配单域名黑名单 或 带有 || 的自身（零分配流式种子）
-          if (bloom.test(currentDomain) || bloom.testPipePipe(currentDomain)) {
-            track('bloom_check');
-            return pipelineResolver.block(request, query, context, settings, "BLOCK", `External List: ${currentDomain}`, undefined, undefined, track);
-          }
-          isSelf = false;
-        } else {
-          // 父级子域测试：仅当父域名是以 || 前缀注册时才拦截子域！
-          if (bloom.testPipePipe(currentDomain)) {
-            track('bloom_check');
-            return pipelineResolver.block(request, query, context, settings, "BLOCK", `External List: ||${currentDomain}`, undefined, undefined, track);
-          }
+      const checkSubdomainRules = adguard ? adguard.hasSubdomainBloomRules() : true;
+      if (!checkSubdomainRules) {
+        // 订阅列表中仅包含精确域名规则（例如 NRD 7d.txt），跳过 testPipePipe 与父域遍历以杜绝误杀
+        if (bloom.test(domainLower)) {
+          track('bloom_check');
+          return pipelineResolver.block(request, query, context, settings, "BLOCK", `External List: ${domainLower}`, undefined, undefined, track);
         }
-        const firstDot = currentDomain.indexOf('.');
-        if (firstDot === -1) break;
-        currentDomain = currentDomain.substring(firstDot + 1);
+      } else {
+        let currentDomain = domainLower;
+        let isSelf = true;
+        while (currentDomain) {
+          if (isSelf) {
+            // 精确自身测试：匹配单域名黑名单 或 带有 || 的自身（零分配流式种子）
+            if (bloom.test(currentDomain) || bloom.testPipePipe(currentDomain)) {
+              track('bloom_check');
+              return pipelineResolver.block(request, query, context, settings, "BLOCK", `External List: ${currentDomain}`, undefined, undefined, track);
+            }
+            isSelf = false;
+          } else {
+            // 父级子域测试：仅当父域名是以 || 前缀注册时才拦截子域！
+            if (bloom.testPipePipe(currentDomain)) {
+              track('bloom_check');
+              return pipelineResolver.block(request, query, context, settings, "BLOCK", `External List: ||${currentDomain}`, undefined, undefined, track);
+            }
+          }
+          const firstDot = currentDomain.indexOf('.');
+          if (firstDot === -1) break;
+          currentDomain = currentDomain.substring(firstDot + 1);
+        }
       }
       track('bloom_check');
     }
