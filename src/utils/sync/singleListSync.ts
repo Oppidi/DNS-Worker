@@ -8,8 +8,9 @@ import { AdGuardRuleKind, AdGuardPayload, ParsedAdGuardRule } from "../../lib/ad
 
 const DEFAULT_MAX_LIST_BYTES = 64 * 1024 * 1024; // 64 MB default limit (supports full NRD 7d / large Range lists)
 const DEFAULT_SEGMENT_BYTES = 4 * 1024 * 1024; // 4 MB HTTP Range slice size
-const DEFAULT_MAX_SYNC_DOMAINS = 3000000;
-const DEFAULT_MAX_LIST_DOMAINS = 3000000;
+const DEFAULT_MAX_SYNC_DOMAINS = 5000000;
+const DEFAULT_MAX_LIST_DOMAINS = 5000000;
+const DEFAULT_BLOOM_FALSE_POSITIVE_RATE = 0.0001;
 const CHECKPOINT_MAX_AGE_SEC = 86400;
 
 export interface SingleListSyncResult {
@@ -40,6 +41,50 @@ function createEmptyStats(): ListMetadataStats {
 }
 
 /**
+ * Evaluates whether a globally cached filter list has a healthy, non-truncated,
+ * error-free snapshot whose Bloom filter dimensions match the active runtime limits.
+ *
+ * @param url - External filter list URL (canonicalized internally).
+ * @param listModel - List metadata data-access model.
+ * @param listBloomModel - Global per-list Bloom chunk model.
+ * @param maxDomains - Expected Bloom capacity (`MAX_SYNC_DOMAINS`).
+ * @param falsePositiveRate - Expected Bloom false-positive rate (`BLOOM_FALSE_POSITIVE_RATE`).
+ * @returns Cache health boolean alongside the fetched global list metadata row.
+ */
+export async function isGlobalListCacheHealthy(
+  url: string,
+  listModel: ListModel,
+  listBloomModel: ListBloomModel,
+  maxDomains: number,
+  falsePositiveRate: number
+): Promise<{
+  healthy: boolean;
+  meta: Awaited<ReturnType<ListModel["getGlobalListMetadata"]>>;
+}> {
+  const canonicalUrl = ListModel.normalizeUrl(url);
+  const [meta, existingBloomBuf] = await Promise.all([
+    listModel.getGlobalListMetadata(canonicalUrl),
+    listBloomModel.getListBloom(canonicalUrl),
+  ]);
+
+  if (!meta?.stats || meta.stats.truncated || Boolean(meta.sync_error) || !existingBloomBuf) {
+    return { healthy: false, meta };
+  }
+
+  const headerDims = BloomFilter.readHeaderDimensions(new Uint8Array(existingBloomBuf));
+  if (!headerDims) {
+    return { healthy: false, meta };
+  }
+
+  const expectedDims = BloomFilter.computeDimensions(maxDomains, falsePositiveRate);
+  const dimsMatch =
+    headerDims.size === expectedDims.size &&
+    headerDims.hashes === expectedDims.hashes;
+
+  return { healthy: dimsMatch, meta };
+}
+
+/**
  * Synchronizes an external blocklist URL globally on the system side.
  *
  * Performance and Architectural Guarantees:
@@ -65,7 +110,7 @@ export async function syncGlobalList(
   const maxDomains = Number(env.MAX_SYNC_DOMAINS) || DEFAULT_MAX_SYNC_DOMAINS;
   const maxListBytes = Number(env.MAX_LIST_BYTES) || DEFAULT_MAX_LIST_BYTES;
   const segmentBytes = Number(env.SYNC_SEGMENT_BYTES) || DEFAULT_SEGMENT_BYTES;
-  const falsePositiveRate = Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.001;
+  const falsePositiveRate = Number(env.BLOOM_FALSE_POSITIVE_RATE) || DEFAULT_BLOOM_FALSE_POSITIVE_RATE;
   const maxRegexRules = Number(env.MAX_REGEX_RULES) || 1000;
   const maxExceptions = Number(env.MAX_ADGUARD_EXCEPTIONS) || 50000;
   const maxRewrites = Number(env.MAX_ADGUARD_REWRITES) || 50000;
@@ -78,7 +123,13 @@ export async function syncGlobalList(
   const yieldBatchSize = Number(env.SYNC_YIELD_BATCH_SIZE) || 5000;
   const yieldSleepMs = Number(env.SYNC_YIELD_SLEEP_MS) || 10;
 
-  const meta = await listModel.getGlobalListMetadata(canonicalUrl);
+  const { healthy: cacheHealthy, meta } = await isGlobalListCacheHealthy(
+    canonicalUrl,
+    listModel,
+    listBloomModel,
+    maxDomains,
+    falsePositiveRate
+  );
   const existingCheckpoint =
     typeof listModel.getSyncState === "function"
       ? await listModel.getSyncState(canonicalUrl)
@@ -154,16 +205,18 @@ export async function syncGlobalList(
     stats = createEmptyStats();
   };
 
-  // Skip conditional 304 headers when resuming an incomplete checkpoint or backfilling missing stats
+  // Skip conditional 304 headers when resuming an incomplete checkpoint, missing stats,
+  // recovering from a previous truncation/sync error, or rebuilding mismatched Bloom dimensions.
   const conditionalValidator = activeCheckpoint
     ? { etag: activeCheckpoint.etag, lastModified: activeCheckpoint.last_modified }
-    : meta?.stats
+    : cacheHealthy && meta
       ? { etag: meta.etag, lastModified: meta.last_modified }
       : undefined;
 
   const {
     error: fetchError,
     truncated,
+    truncationReason,
     partial,
     supportsRange,
     nextByteOffset,
@@ -184,11 +237,11 @@ export async function syncGlobalList(
       }
 
       if (rule.kind === AdGuardRuleKind.BLOOM_DOMAIN && rule.domain) {
-        listBloom.add(rule.domain);
         if (rule.includeSubdomains) {
           listBloom.addPipePipe(rule.domain);
           stats.subdomain_rules++;
         } else {
+          listBloom.add(rule.domain);
           stats.exact_rules++;
         }
         count++;
@@ -323,12 +376,18 @@ export async function syncGlobalList(
     stats.comment_lines = (activeCheckpoint?.supports_range ? stats.comment_lines : 0) + (commentLines ?? 0);
     stats.unsupported_lines = (activeCheckpoint?.supports_range ? stats.unsupported_lines : 0) + (unsupportedLines ?? 0);
     stats.total_bytes = totalBytes;
-    stats.truncated = Boolean(truncated || count >= maxListDomains);
+    const hitRuleCap = count >= maxListDomains || truncationReason === "rules";
+    stats.truncated = Boolean(truncated || hitRuleCap);
+    adguardPayload.hasSubdomainRules = stats.subdomain_rules > 0;
 
-    if (truncated) {
-      syncError = `List truncated at ${(maxListBytes / 1024 / 1024).toFixed(0)} MB: Maximum list size reached. Excess rules were omitted.`;
+    if (stats.truncated) {
+      if (truncationReason === "bytes" && !hitRuleCap) {
+        syncError = `List truncated at ${(maxListBytes / 1024 / 1024).toFixed(0)} MB: Maximum list size reached. Excess rules were omitted.`;
+      } else {
+        syncError = `List truncated at ${maxListDomains.toLocaleString()} rules: Maximum rule capacity reached. Excess rules were omitted.`;
+      }
       console.warn(
-        `[Sync Global] URL ${canonicalUrl} truncated at ${(maxListBytes / 1024 / 1024).toFixed(0)} MB with ${count} rules. Warning: ${syncError}`
+        `[Sync Global] URL ${canonicalUrl} truncated (${truncationReason ?? "rules"}) with ${count} rules and ${totalBytes ?? 0} bytes. Warning: ${syncError}`
       );
     }
 

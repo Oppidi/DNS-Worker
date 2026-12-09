@@ -9,7 +9,7 @@ import { ListModel } from "../../../models/list";
 import { ProfileBloomModel } from "../../../models/profileBloom";
 import { ListBloomModel } from "../../../models/listBloom";
 import { combineAndPromote } from "../combine";
-import { syncSingleList, syncGlobalList } from "../singleListSync";
+import { syncSingleList, syncGlobalList, isGlobalListCacheHealthy } from "../singleListSync";
 import { inFlightSyncs, updateInFlightProgress, type SyncProgress } from "./progress";
 
 function runSerializedProfileTask(
@@ -97,8 +97,8 @@ async function _executeSyncNextListForProfile(
       .filter((l) => (l.last_synced_at ?? 0) <= lastFullSync)
       .sort((a, b) => (a.last_synced_at ?? 0) - (b.last_synced_at ?? 0));
 
-    const maxDomains = Number(env.MAX_SYNC_DOMAINS) || 3000000;
-    const falsePositiveRate = Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.001;
+    const maxDomains = Number(env.MAX_SYNC_DOMAINS) || 5000000;
+    const falsePositiveRate = Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.0001;
 
     if (pendingLists.length === 0) {
       await profileModel.updateListUpdatedAt(profileId, now);
@@ -181,15 +181,21 @@ async function _executeSyncAllListsForProfile(
       return;
     }
 
+    const maxDomains = Number(env.MAX_SYNC_DOMAINS) || 5000000;
+    const falsePositiveRate = Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.0001;
+
     updateInFlightProgress(profileId, { stage: "fetching", current: 0, total: activeLists.length, percent: 10 });
 
     for (let idx = 0; idx < activeLists.length; idx++) {
       const list = activeLists[idx];
-      const [hasBloom, meta] = await Promise.all([
-        listBloomModel.hasListBloom(list.url),
-        listModel.getGlobalListMetadata(list.url)
-      ]);
-      if (!hasBloom || !meta?.stats) {
+      const { healthy } = await isGlobalListCacheHealthy(
+        list.url,
+        listModel,
+        listBloomModel,
+        maxDomains,
+        falsePositiveRate
+      );
+      if (!healthy) {
         await syncGlobalList(list.url, env, listModel, listBloomModel, now, { allowPartial: false });
       }
       updateInFlightProgress(profileId, {
@@ -210,8 +216,8 @@ async function _executeSyncAllListsForProfile(
       profileModel,
       ctx,
       now,
-      Number(env.MAX_SYNC_DOMAINS) || 3000000,
-      Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.001,
+      maxDomains,
+      falsePositiveRate,
       env
     );
     updateInFlightProgress(profileId, { stage: "done", percent: 100 });
@@ -278,12 +284,18 @@ async function _executeSyncSingleListForProfile(
       return;
     }
 
+    const maxDomains = Number(env.MAX_SYNC_DOMAINS) || 5000000;
+    const falsePositiveRate = Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.0001;
+
     updateInFlightProgress(profileId, { stage: "fetching", current: 0, total: 1, percent: 25 });
-    const [hasBloom, meta] = await Promise.all([
-      listBloomModel.hasListBloom(list.url),
-      listModel.getGlobalListMetadata(list.url)
-    ]);
-    if (!hasBloom || !meta?.stats) {
+    const { healthy } = await isGlobalListCacheHealthy(
+      list.url,
+      listModel,
+      listBloomModel,
+      maxDomains,
+      falsePositiveRate
+    );
+    if (!healthy) {
       await syncGlobalList(list.url, env, listModel, listBloomModel, now, { allowPartial: false });
     }
     updateInFlightProgress(profileId, { stage: "combining", current: 1, total: 1, percent: 75 });
@@ -298,8 +310,8 @@ async function _executeSyncSingleListForProfile(
         profileModel,
         ctx,
         now,
-        Number(env.MAX_SYNC_DOMAINS) || 3000000,
-        Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.001,
+        maxDomains,
+        falsePositiveRate,
         env
       );
     }
@@ -378,8 +390,8 @@ async function _executeRebuildProfileBloom(
     profileModel,
     ctx,
     Math.floor(Date.now() / 1000),
-    Number(env.MAX_SYNC_DOMAINS) || 3000000,
-    Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.001,
+    Number(env.MAX_SYNC_DOMAINS) || 5000000,
+    Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.0001,
     env
   );
 

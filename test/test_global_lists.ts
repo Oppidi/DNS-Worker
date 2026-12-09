@@ -194,13 +194,13 @@ async function runGlobalListTests() {
   const filterB = BloomFilter.fromUint8Array(new Uint8Array(bloomBBytes!));
 
   // Alice has shared + alice_special
-  assert.strictEqual(filterA.test("ad-tracker.com"), true, "Alice blocks ad-tracker.com");
-  assert.strictEqual(filterA.test("alice-block.org"), true, "Alice blocks alice-block.org");
+  assert.strictEqual(filterA.testPipePipe("ad-tracker.com"), true, "Alice blocks ad-tracker.com");
+  assert.strictEqual(filterA.testPipePipe("alice-block.org"), true, "Alice blocks alice-block.org");
   assert.strictEqual(filterA.test("safe-site.com"), false, "Alice allows safe-site.com");
 
   // Bob only has shared
-  assert.strictEqual(filterB.test("ad-tracker.com"), true, "Bob blocks ad-tracker.com");
-  assert.strictEqual(filterB.test("alice-block.org"), false, "Bob DOES NOT block alice-block.org");
+  assert.strictEqual(filterB.testPipePipe("ad-tracker.com"), true, "Bob blocks ad-tracker.com");
+  assert.strictEqual(filterB.testPipePipe("alice-block.org"), false, "Bob DOES NOT block alice-block.org");
   assert.strictEqual(filterB.test("safe-site.com"), false, "Bob allows safe-site.com");
   console.log("   ✓ Profile bloom separation and filter correctness verified.\n");
 
@@ -259,8 +259,8 @@ async function runGlobalListTests() {
   const newFilterA = BloomFilter.fromUint8Array(new Uint8Array(newBloomA!));
   const newFilterB = BloomFilter.fromUint8Array(new Uint8Array(newBloomB!));
 
-  assert.strictEqual(newFilterA.test("new-zero-day-threat.com"), true, "Alice automatically updated with new threat");
-  assert.strictEqual(newFilterB.test("new-zero-day-threat.com"), true, "Bob automatically updated with new threat");
+  assert.strictEqual(newFilterA.testPipePipe("new-zero-day-threat.com"), true, "Alice automatically updated with new threat");
+  assert.strictEqual(newFilterB.testPipePipe("new-zero-day-threat.com"), true, "Bob automatically updated with new threat");
   console.log("   ✓ Automatic subscriber fan-out verified: both profiles received upstream update.\n");
 
   // 7. Test Domain Check API Endpoint querying global bloom

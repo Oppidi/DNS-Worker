@@ -167,17 +167,17 @@ if (typeof window !== "undefined" && "caches" in window) {
 if (typeof window !== "undefined") {
   window.addEventListener("dns-worker:e2ee-updated", () => {
     if (e2ee.isUnlocked()) {
-      void localDb.enforceMemoryOnlyMode();
+      void localDb.setCiphertextAtRestMode(true);
     } else {
-      void localDb.clearAll().catch(() => {});
+      void localDb.clearEphemeralPlaintext().catch(() => {});
       purgeClientCaches();
     }
   });
 
   window.addEventListener("pagehide", () => {
-    if (e2ee.isUnlocked() || localDb.isMemoryOnlyMode()) {
+    if (e2ee.isUnlocked() || localDb.isCiphertextAtRestMode() || localDb.isMemoryOnlyMode()) {
       e2ee.clearStorage();
-      void localDb.clearAll().catch(() => {});
+      void localDb.clearEphemeralPlaintext().catch(() => {});
       purgeClientCaches();
     }
   });

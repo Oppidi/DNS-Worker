@@ -4,7 +4,12 @@
  * vacuuming, storage statistics inspection, and profile cache purging.
  */
 
-import { getDatabase, isOpfsStorage } from './database';
+import {
+  clearEphemeralPlaintext,
+  getDatabase,
+  isCiphertextAtRestMode,
+  isOpfsStorage,
+} from './database';
 import type {
   CleanupPayload,
   ClearProfilePayload,
@@ -30,6 +35,14 @@ export function handleCleanup(payload: CleanupPayload): { deleted: number } {
     sql: 'DELETE FROM local_logs WHERE timestamp < ?;',
     bind: [cutoff]
   });
+  try {
+    db.exec({
+      sql: 'DELETE FROM mem_plain.decrypted_logs WHERE timestamp < ?;',
+      bind: [cutoff]
+    });
+  } catch {
+    // Ignore if mem_plain is unattached
+  }
 
   const afterCountObj = db.selectObject('SELECT count(*) as count FROM local_logs;') as { count?: number } | undefined;
   const afterCount = afterCountObj?.count ? Number(afterCountObj.count) : 0;
@@ -88,9 +101,14 @@ export function handleGetStorageInfo(): WorkerStorageInfo {
     stmt.finalize();
   }
 
+  const memCountObj = db.selectObject('SELECT count(*) as count FROM mem_plain.decrypted_logs;') as { count?: number } | undefined;
+  const ephemeralPlaintextRows = memCountObj?.count ? Number(memCountObj.count) : 0;
+
   return {
     totalRows,
     isOpfs: isOpfsStorage(),
+    ciphertextAtRest: isCiphertextAtRestMode(),
+    ephemeralPlaintextRows,
     profileStats
   };
 }
@@ -105,6 +123,10 @@ export function handleClearProfile(payload: ClearProfilePayload): { success: boo
   const db = getDatabase();
   db.exec({
     sql: 'DELETE FROM local_logs WHERE profile_id = ?;',
+    bind: [payload.profileId]
+  });
+  db.exec({
+    sql: 'DELETE FROM mem_plain.decrypted_logs WHERE profile_id = ?;',
     bind: [payload.profileId]
   });
   db.exec({
@@ -123,6 +145,7 @@ export function handleClearProfile(payload: ClearProfilePayload): { success: boo
 export function handleClearAll(): { success: boolean } {
   const db = getDatabase();
   db.exec({ sql: 'DELETE FROM local_logs;' });
+  clearEphemeralPlaintext();
   db.exec({ sql: 'DELETE FROM sync_watermarks;' });
   return { success: true };
 }

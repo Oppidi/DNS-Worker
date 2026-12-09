@@ -57,14 +57,38 @@ export async function combineAndPromote(
       adguardRulesModel ? adguardRulesModel.getListRules(single.url) : Promise.resolve(null)
     ]);
 
+    const expected = BloomFilter.create(maxDomains, falsePositiveRate);
+    let promotionBuf = buf;
+    if (promotionBuf) {
+      try {
+        const parsed = BloomFilter.fromUint8Array(new Uint8Array(promotionBuf));
+        if (parsed.getSize() !== expected.getSize() || parsed.getHashes() !== expected.getHashes()) {
+          console.warn(
+            `[Sync] Dimension mismatch for single list ${single.url} (got m=${parsed.getSize()}, k=${parsed.getHashes()}; expected m=${expected.getSize()}, k=${expected.getHashes()}). Invalidating cache for re-sync.`
+          );
+          if (typeof listModel.invalidateGlobalListCache === "function") {
+            await listModel.invalidateGlobalListCache(single.url);
+          }
+          promotionBuf = null;
+        }
+      } catch {
+        promotionBuf = null;
+      }
+    }
+
     const saveOps: Promise<any>[] = [];
-    if (buf) {
-      saveOps.push(profileBloomModel.upsertProfileBloom(profileId, buf, now));
+    if (promotionBuf) {
+      saveOps.push(profileBloomModel.upsertProfileBloom(profileId, promotionBuf, now));
     } else {
       saveOps.push(profileBloomModel.clearProfileBlooms(profileId));
     }
     if (adguardRulesModel) {
-      const payload: AdGuardPayload = listRules || { exceptions: [], rewrites: {}, patterns: [] };
+      const payload: AdGuardPayload = listRules
+        ? {
+            ...listRules,
+            hasSubdomainRules: listRules.hasSubdomainRules ?? true,
+          }
+        : { exceptions: [], rewrites: {}, patterns: [], hasSubdomainRules: true };
       saveOps.push(adguardRulesModel.upsertProfileRules(profileId, payload, now));
     }
     await Promise.all(saveOps);
@@ -74,6 +98,7 @@ export async function combineAndPromote(
     let hasMergedAny = false;
 
     const mergedAdguard: AdGuardPayload = {
+      hasSubdomainRules: false,
       exceptions: [],
       rewrites: {},
       patterns: []
@@ -107,6 +132,9 @@ export async function combineAndPromote(
         if (adguardRulesModel) {
           const listRules = await adguardRulesModel.getListRules(list.url);
           if (listRules) {
+            if (listRules.hasSubdomainRules !== false) {
+              mergedAdguard.hasSubdomainRules = true;
+            }
             if (Array.isArray(listRules.exceptions)) {
               for (const exc of listRules.exceptions) {
                 if (mergedAdguard.exceptions.length >= maxExceptions) break;

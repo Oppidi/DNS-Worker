@@ -11,6 +11,8 @@ import type { LogEntry } from '../../views/LogsView/types';
 export interface LocalStorageInfo {
   totalRows: number;
   isOpfs: boolean;
+  ciphertextAtRest?: boolean;
+  ephemeralPlaintextRows?: number;
   profileStats: {
     profile_id: string;
     count: number;

@@ -18,16 +18,23 @@ export interface LocalBridgeRequester {
 
 export const REDECRYPT_BATCH_SIZE = 500;
 export const MAX_REDECRYPT_BATCHES = 100;
+export const UNLOCK_WARMUP_MAX_BATCHES = 10;
+export const WINDOW_MATERIALIZE_MAX_ROWS = 50_000;
 
-/**
- * Re-decrypts all pending encrypted local logs for a profile in newest-first order
- * using keyset cursor pagination (`beforeTimestamp`, `beforeId`).
- */
-export async function runCursorReDecrypt(
+interface PaginatedDecryptOptions {
+  profileId: string;
+  since?: number;
+  until?: number;
+  maxBatches: number;
+  batchSize?: number;
+}
+
+async function runPaginatedReDecrypt(
   bridge: LocalBridgeRequester,
   cryptoProvider: LogE2eeProvider,
-  profileId: string
+  options: PaginatedDecryptOptions
 ): Promise<number> {
+  const { profileId, since, until, maxBatches, batchSize = REDECRYPT_BATCH_SIZE } = options;
   if (!cryptoProvider.isProfileUnlocked(profileId)) return 0;
 
   await bridge.init();
@@ -35,10 +42,13 @@ export async function runCursorReDecrypt(
   let beforeTimestamp: number | undefined;
   let beforeId: number | undefined;
 
-  for (let batchIdx = 0; batchIdx < MAX_REDECRYPT_BATCHES; batchIdx++) {
+  for (let batchIdx = 0; batchIdx < maxBatches; batchIdx++) {
     const res = await bridge.sendRequest<{ rows: LogEntry[] }>('GET_ENCRYPTED_LOGS', {
       profileId,
-      limit: REDECRYPT_BATCH_SIZE,
+      limit: batchSize,
+      excludeCachedInMemory: true,
+      ...(since !== undefined ? { since } : {}),
+      ...(until !== undefined ? { until } : {}),
       ...(beforeTimestamp !== undefined && beforeId !== undefined
         ? { beforeTimestamp, beforeId }
         : {}),
@@ -63,7 +73,7 @@ export async function runCursorReDecrypt(
       totalUpdated += updateRes.updated;
     }
 
-    if (res.rows.length < REDECRYPT_BATCH_SIZE || isNaN(nextTs) || isNaN(nextId)) {
+    if (res.rows.length < batchSize || isNaN(nextTs) || isNaN(nextId)) {
       break;
     }
 
@@ -72,6 +82,44 @@ export async function runCursorReDecrypt(
   }
 
   return totalUpdated;
+}
+
+/**
+ * Warms up volatile `mem_plain` L0 cache with the newest encrypted OPFS rows on unlock,
+ * bounded to keep unlock latency low while full target windows materialize on demand.
+ */
+export async function runCursorReDecrypt(
+  bridge: LocalBridgeRequester,
+  cryptoProvider: LogE2eeProvider,
+  profileId: string
+): Promise<number> {
+  return runPaginatedReDecrypt(bridge, cryptoProvider, {
+    profileId,
+    maxBatches: UNLOCK_WARMUP_MAX_BATCHES,
+    batchSize: REDECRYPT_BATCH_SIZE,
+  });
+}
+
+/**
+ * Materializes all uncached encrypted OPFS logs within `[since, until]` into volatile `mem_plain`
+ * so search (`LIKE`), country/ISP filters, and analytics (`GROUP BY`) execute against plaintext in RAM.
+ */
+export async function ensureWindowDecrypted(
+  bridge: LocalBridgeRequester,
+  cryptoProvider: LogE2eeProvider,
+  profileId: string,
+  since?: number,
+  until?: number,
+  maxRows: number = WINDOW_MATERIALIZE_MAX_ROWS
+): Promise<number> {
+  const maxBatches = Math.max(1, Math.min(MAX_REDECRYPT_BATCHES, Math.ceil(maxRows / REDECRYPT_BATCH_SIZE)));
+  return runPaginatedReDecrypt(bridge, cryptoProvider, {
+    profileId,
+    since,
+    until,
+    maxBatches,
+    batchSize: REDECRYPT_BATCH_SIZE,
+  });
 }
 
 /**

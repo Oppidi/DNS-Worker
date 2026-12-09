@@ -21,10 +21,14 @@ interface Sqlite3InitReturn {
   }>;
 }
 
+/** Maximum decrypted rows retained in volatile `:memory:` L0 cache to avoid OOM. */
+export const MAX_EPHEMERAL_PLAINTEXT_ROWS = 50_000;
+
 let db: SqliteDatabase | null = null;
 let sqlite3Ref: Sqlite3InitReturn | null = null;
 let isOpfs = false;
 let memoryOnlyMode = false;
+let ciphertextAtRestMode = false;
 let initPromise: Promise<boolean> | null = null;
 
 const LOCAL_DB_SCHEMA_SQL = `
@@ -77,8 +81,71 @@ const LOCAL_DB_SCHEMA_SQL = `
   );
 `;
 
+const MEM_PLAIN_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS mem_plain.decrypted_logs (
+    profile_id TEXT NOT NULL,
+    timestamp INTEGER NOT NULL,
+    id INTEGER NOT NULL,
+    domain TEXT NOT NULL,
+    client_ip TEXT NOT NULL,
+    geo_country TEXT,
+    answer TEXT,
+    dest_geoip TEXT,
+    dest_country_code TEXT,
+    dest_country TEXT,
+    dest_isp TEXT,
+    ecs TEXT,
+    upstream TEXT,
+    reason TEXT,
+    has_ciphertext INTEGER NOT NULL DEFAULT 1,
+    action TEXT NOT NULL DEFAULT 'PASS',
+    record_type TEXT NOT NULL DEFAULT 'A',
+    protocol TEXT,
+    access_point_id TEXT,
+    access_point_name TEXT,
+    latency INTEGER,
+    kem_key_id TEXT,
+    kem_ct TEXT,
+    last_accessed_at INTEGER NOT NULL,
+    PRIMARY KEY (profile_id, timestamp, id)
+  );
+
+  CREATE INDEX IF NOT EXISTS mem_plain.idx_mem_plain_time
+    ON decrypted_logs (profile_id, timestamp DESC);
+  CREATE INDEX IF NOT EXISTS mem_plain.idx_mem_plain_domain
+    ON decrypted_logs (profile_id, domain);
+  CREATE INDEX IF NOT EXISTS mem_plain.idx_mem_plain_client
+    ON decrypted_logs (profile_id, client_ip);
+`;
+
+function attachMemPlainSchema(database: SqliteDatabase): void {
+  try {
+    database.exec("ATTACH DATABASE ':memory:' AS mem_plain;");
+  } catch {
+    // mem_plain already attached on this connection
+  }
+  database.exec(MEM_PLAIN_SCHEMA_SQL);
+}
+
+/**
+ * Purges any non-ciphertext plaintext rows from persistent `local_logs` so enabling E2EE
+ * strictly guarantees zero plaintext DNS records remain in OPFS storage.
+ */
+function scrubPlaintextOpfsRows(database: SqliteDatabase): number {
+  const countObj = database.selectObject(
+    "SELECT count(*) as count FROM local_logs WHERE encrypt_version = 0 OR encrypted_payload IS NULL OR encrypted_payload = '';"
+  ) as { count?: number } | undefined;
+  const count = countObj?.count ? Number(countObj.count) : 0;
+  if (count > 0) {
+    console.log(`[SQLite Worker] Scrubbing ${count} historical plaintext row(s) from OPFS under E2EE ciphertext-at-rest mode.`);
+    database.exec("DELETE FROM local_logs WHERE encrypt_version = 0 OR encrypted_payload IS NULL OR encrypted_payload = ''; DELETE FROM sync_watermarks;");
+  }
+  return count;
+}
+
 function applyLocalSchema(database: SqliteDatabase): void {
   database.exec(LOCAL_DB_SCHEMA_SQL);
+  attachMemPlainSchema(database);
 
   // Migration: Add columns if missing from earlier local OPFS schema versions
   const legacyAlterColumns = [
@@ -109,16 +176,30 @@ function applyLocalSchema(database: SqliteDatabase): void {
   } catch (e) {
     console.warn('[SQLite Worker] Clean stale logs check skipped:', e);
   }
+
+  if (ciphertextAtRestMode) {
+    scrubPlaintextOpfsRows(database);
+  }
+}
+
+interface OpfsDirectoryHandle {
+  removeEntry(name: string, options?: { recursive?: boolean }): Promise<void>;
+}
+
+interface NavigatorWithOpfs {
+  storage?: {
+    getDirectory?: () => Promise<OpfsDirectoryHandle>;
+  };
 }
 
 /**
- * Best-effort removal of persisted OPFS SQLite database files so decrypted E2EE logs
- * never linger on browser disk once E2EE volatile memory mode is enforced.
+ * Best-effort removal of persisted OPFS SQLite database files when pure memory-only fallback is explicitly enforced.
  */
 async function scrubPersistedOpfsFiles(): Promise<void> {
   try {
-    if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) return;
-    const root = await navigator.storage.getDirectory();
+    const nav = typeof navigator !== 'undefined' ? (navigator as unknown as NavigatorWithOpfs) : undefined;
+    if (!nav?.storage?.getDirectory) return;
+    const root = await nav.storage.getDirectory();
     for (const target of ['dns_worker_local_logs.sqlite3', 'dns_worker-sahpool']) {
       try {
         await root.removeEntry(target, { recursive: true });
@@ -154,18 +235,78 @@ export function isOpfsStorage(): boolean {
 }
 
 /**
+ * Indicates whether OPFS ciphertext-at-rest (L1) + volatile RAM (L0) isolation is active.
+ */
+export function isCiphertextAtRestMode(): boolean {
+  return ciphertextAtRestMode;
+}
+
+/**
+ * Clears all decrypted plaintext rows from volatile `:memory:` L0 cache while preserving L1 OPFS ciphertext.
+ */
+export function clearEphemeralPlaintext(): { cleared: boolean } {
+  if (!db) return { cleared: true };
+  try {
+    db.exec('DELETE FROM mem_plain.decrypted_logs;');
+  } catch (err) {
+    console.warn('[SQLite Worker] Failed to clear mem_plain.decrypted_logs:', err);
+  }
+  return { cleared: true };
+}
+
+/**
+ * Updates E2EE ciphertext-at-rest enforcement at runtime and scrubs any pre-existing OPFS plaintext rows when enabled.
+ */
+export function setCiphertextAtRestMode(enabled: boolean): {
+  ready: boolean;
+  isOpfs: boolean;
+  ciphertextAtRest: boolean;
+} {
+  ciphertextAtRestMode = Boolean(enabled);
+  if (db && ciphertextAtRestMode) {
+    scrubPlaintextOpfsRows(db);
+  } else if (db && !ciphertextAtRestMode) {
+    clearEphemeralPlaintext();
+  }
+  return {
+    ready: Boolean(db),
+    isOpfs,
+    ciphertextAtRest: ciphertextAtRestMode,
+  };
+}
+
+/**
+ * Enforces zero-plaintext OPFS scrubbing on the active database handle if ciphertext-at-rest mode is enabled.
+ */
+function enforceCiphertextAtRestIfReady(): void {
+  if (db && ciphertextAtRestMode) {
+    scrubPlaintextOpfsRows(db);
+  }
+}
+
+/**
  * Initializes the SQLite WASM runtime with automated progressive storage fallback:
  * 1. Standard OpfsDb (supports multi-tab concurrency when cross-origin isolated).
  * 2. OpfsSAHPool VFS (works in dedicated workers without SharedArrayBuffer/COOP/COEP).
  * 3. In-memory SQLite DB (fallback for incognito, restricted, or unsupported environments).
  *
+ * When `ciphertextAtRest` is enabled (E2EE active), OPFS stores ONLY server-encrypted L1 rows
+ * while decrypted plaintext lives strictly in the volatile `mem_plain` L0 attached database.
+ *
  * @returns {Promise<boolean>} Resolves to true if persistent OPFS was established.
  */
-export async function initDatabase(memoryOnly: boolean = false): Promise<boolean> {
+export async function initDatabase(
+  memoryOnly: boolean = false,
+  ciphertextAtRest: boolean = false
+): Promise<boolean> {
   if (memoryOnly) {
     memoryOnlyMode = true;
   }
+  if (ciphertextAtRest) {
+    ciphertextAtRestMode = true;
+  }
   if (db) {
+    enforceCiphertextAtRestIfReady();
     if (memoryOnlyMode && isOpfs) {
       return await switchToMemoryOnly();
     }
@@ -173,6 +314,7 @@ export async function initDatabase(memoryOnly: boolean = false): Promise<boolean
   }
   if (initPromise) {
     const readyOpfs = await initPromise;
+    enforceCiphertextAtRestIfReady();
     if (memoryOnlyMode && readyOpfs) {
       return await switchToMemoryOnly();
     }
@@ -187,12 +329,11 @@ export async function initDatabase(memoryOnly: boolean = false): Promise<boolean
       sqlite3Ref = sqlite3;
 
       if (memoryOnlyMode) {
-        // E2EE active: purge any historical persistent OPFS file and run purely in RAM
         await scrubPersistedOpfsFiles();
         if (sqlite3.oo1?.DB) {
           db = new sqlite3.oo1.DB('/dns_worker_local_logs_mem.sqlite3', 'c');
           isOpfs = false;
-          console.log('[SQLite Worker] E2EE active: running ephemeral in-memory SQLite (OPFS disabled)');
+          console.log('[SQLite Worker] Memory-only mode: running ephemeral in-memory SQLite (OPFS disabled)');
         }
       } else {
         // 1. Try persistent OPFS storage
@@ -266,5 +407,21 @@ export async function switchToMemoryOnly(): Promise<boolean> {
   isOpfs = false;
   initPromise = null;
   await scrubPersistedOpfsFiles();
-  return await initDatabase(true);
+  return await initDatabase(true, ciphertextAtRestMode);
+}
+
+/**
+ * Test-only dependency injection hook binding an in-memory/custom SqliteDatabase adapter
+ * and initializing schema + `mem_plain` attachment without a Web Worker WASM environment.
+ */
+export function _initWithCustomDatabaseForTesting(
+  customDb: SqliteDatabase,
+  options?: { isOpfs?: boolean; memoryOnly?: boolean; ciphertextAtRest?: boolean }
+): void {
+  db = customDb;
+  isOpfs = options?.isOpfs ?? true;
+  memoryOnlyMode = options?.memoryOnly ?? false;
+  ciphertextAtRestMode = options?.ciphertextAtRest ?? false;
+  initPromise = Promise.resolve(isOpfs);
+  applyLocalSchema(customDb);
 }

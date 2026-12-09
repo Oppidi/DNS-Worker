@@ -86,17 +86,18 @@ export class SyncLogFetcher {
       return { logs: [], inserted: 0 };
     }
 
-    // Decrypt any encrypted logs before inserting into local SQLite
+    // Decrypt for in-session display & volatile RAM L0, while persisting raw ciphertext to OPFS L1
     const logs = await e2ee.decryptLogsBatch(profileId, rawLogs);
 
     if (signal?.aborted) {
       return { logs: [], inserted: 0 };
     }
 
-    // Insert this batch into local SQLite atomically
+    // Insert raw ciphertext into OPFS L1 and decrypted payloads into volatile RAM L0 atomically
     const { inserted } = await this.bridge.sendRequest<{ inserted: number }>("SYNC_BATCH", {
       profileId,
-      logs
+      logs: rawLogs,
+      decryptedLogs: logs
     });
 
     const oldestTimestamp = Number(logs[logs.length - 1].timestamp);
@@ -139,7 +140,8 @@ export class SyncLogFetcher {
     const logs = await e2ee.decryptLogsBatch(profileId, rawLogs);
     await this.bridge.sendRequest<{ inserted: number }>("SYNC_BATCH", {
       profileId,
-      logs
+      logs: rawLogs,
+      decryptedLogs: logs
     });
     return logs;
   }
@@ -148,15 +150,21 @@ export class SyncLogFetcher {
    * Inserts a batch of log entries directly into local SQLite storage.
    *
    * @param profileId - Profile identifier.
-   * @param logs - Array of LogEntry records to insert.
+   * @param logs - Array of LogEntry records (raw ciphertext preserved when available).
+   * @param decryptedLogs - Optional paired decrypted entries for volatile RAM L0 cache.
    * @returns Number of inserted rows.
    */
-  async batchInsertLogs(profileId: string, logs: LogEntry[]): Promise<number> {
+  async batchInsertLogs(
+    profileId: string,
+    logs: LogEntry[],
+    decryptedLogs?: LogEntry[]
+  ): Promise<number> {
     if (!logs || logs.length === 0) return 0;
     await this.bridge.init();
     const res = await this.bridge.sendRequest<{ inserted: number }>("SYNC_BATCH", {
       profileId,
-      logs
+      logs,
+      ...(decryptedLogs ? { decryptedLogs } : {})
     });
     return res?.inserted || 0;
   }

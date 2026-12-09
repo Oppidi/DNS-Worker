@@ -11,7 +11,7 @@ import {
   Alert,
   OverlayToaster
 } from "@blueprintjs/core";
-import { Database, HardDrive, Trash2 } from "lucide-react";
+import { Database, HardDrive, ShieldCheck, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { localDb } from "../../../services";
 
@@ -22,12 +22,13 @@ export interface LocalRetentionCardProps {
 
 /**
  * LocalRetentionCard allows users to configure client-side SQLite log persistence,
- * view local cache storage status (OPFS vs in-memory), and purge local cached logs.
+ * view local cache storage status (OPFS vs E2EE memory-only vs browser fallback), and purge local cached logs.
  */
 export const LocalRetentionCard: React.FC<LocalRetentionCardProps> = ({ profileId, toasterRef }) => {
   const { t } = useTranslation();
   const [retentionDays, setRetentionDays] = useState<number>(() => localDb.getLocalRetentionDays());
   const [isOpfs, setIsOpfs] = useState<boolean>(false);
+  const [isCiphertextAtRest, setIsCiphertextAtRest] = useState<boolean>(() => localDb.isCiphertextAtRestMode());
   const [rowCount, setRowCount] = useState<number | null>(null);
   const [isAlertOpen, setIsAlertOpen] = useState<boolean>(false);
   const [clearing, setClearing] = useState<boolean>(false);
@@ -37,11 +38,13 @@ export const LocalRetentionCard: React.FC<LocalRetentionCardProps> = ({ profileI
       await localDb.init();
       const info = await localDb.getStorageInfo();
       setIsOpfs(info?.isOpfs ?? localDb.getIsOpfs());
+      setIsCiphertextAtRest(info?.ciphertextAtRest ?? localDb.isCiphertextAtRestMode());
       const profileStat = info.profileStats.find((s) => s.profile_id === profileId);
       setRowCount(profileStat ? profileStat.count : 0);
     } catch (err) {
       console.error("[LocalRetentionCard] Failed to load storage info:", err);
       setIsOpfs(localDb.getIsOpfs());
+      setIsCiphertextAtRest(localDb.isCiphertextAtRestMode());
       setRowCount(0);
     }
   }, [profileId]);
@@ -118,10 +121,41 @@ export const LocalRetentionCard: React.FC<LocalRetentionCardProps> = ({ profileI
               className="text-[11px]"
             >
               {isOpfs
-                ? t("settings.localEngineOpfs", "OPFS 本地持久化")
+                ? isCiphertextAtRest
+                  ? t("settings.localEngineCiphertextOpfs", "OPFS 密文持久化 (E2EE 零明文落盘)")
+                  : t("settings.localEngineOpfs", "OPFS 本地持久化")
                 : t("settings.localEngineMemory", "内存临时存储 (无痕/私密模式)")}
             </Tag>
           </div>
+
+          {((isOpfs && isCiphertextAtRest) || !isOpfs) && (
+            <div
+              className={`text-[11px] leading-relaxed rounded px-2.5 py-2 border ${
+                isOpfs && isCiphertextAtRest
+                  ? "bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200/70 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200"
+                  : "bg-amber-50/70 dark:bg-amber-950/30 border-amber-200/70 dark:border-amber-800/60 text-amber-800 dark:text-amber-200"
+              }`}
+            >
+              {isOpfs && isCiphertextAtRest ? (
+                <span className="flex items-start gap-1.5">
+                  <ShieldCheck size={14} className="shrink-0 mt-0.5 text-emerald-500" />
+                  <span>
+                    {t(
+                      "settings.localEngineCiphertextOpfsDesc",
+                      "已启用端到端加密 (E2EE)。浏览器本地 OPFS (L1 缓存) 仅持久化服务端加密后的密文日志与非敏感索引，解密明文仅在解锁后暂存于易失内存中，锁定或关闭标签页立即销毁。"
+                    )}
+                  </span>
+                </span>
+              ) : (
+                <span>
+                  {t(
+                    "settings.localEngineUnavailableDesc",
+                    "当前浏览器会话不支持或已禁用 OPFS 持久化存储（常见于无痕/隐私浏览模式、非 HTTPS 环境或存储配额受限），本地日志仅临时缓存在内存中。"
+                  )}
+                </span>
+              )}
+            </div>
+          )}
 
           <div className="flex items-center justify-between text-xs">
             <span className="opacity-70">{t("settings.localCachedCount", "本地已缓存日志")}:</span>

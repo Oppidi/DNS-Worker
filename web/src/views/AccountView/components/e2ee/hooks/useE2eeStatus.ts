@@ -83,7 +83,7 @@ export function useE2eeStatus({
       setProcessing(true);
       try {
         await e2ee.enableUserE2ee();
-        await localDb.enforceMemoryOnlyMode();
+        await localDb.setCiphertextAtRestMode(true);
         toasterRef.current?.show({
           message: t("account.e2ee.enableSuccess"),
           intent: Intent.SUCCESS,
@@ -110,6 +110,7 @@ export function useE2eeStatus({
     setProcessing(true);
     try {
       await e2ee.disableUserE2ee();
+      await localDb.setCiphertextAtRestMode(false);
       toasterRef.current?.show({
         message: t("account.e2ee.disableSuccess"),
         intent: Intent.WARNING,
@@ -132,7 +133,7 @@ export function useE2eeStatus({
 
   const handleLockDevice = () => {
     e2ee.clearStorage();
-    void localDb.clearAll();
+    void localDb.clearEphemeralPlaintext();
     if (typeof window !== "undefined" && "caches" in window) {
       void caches.delete("dns-worker-logs-v1").catch(() => {});
       void caches.delete("dns-worker-icons-v2").catch(() => {});

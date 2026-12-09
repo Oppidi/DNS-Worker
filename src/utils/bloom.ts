@@ -57,20 +57,63 @@ export class BloomFilter {
   }
 
   /**
+   * Computes optimal Bloom filter bit array length (m) and hash count (k)
+   * without allocating the backing bit array.
+   *
+   * @param expectedItems - Expected number of distinct items (n).
+   * @param errorRate - Target false-positive rate (p), defaults to 0.001.
+   * @returns Optimal bit length (`size`) and hash function count (`hashes`).
+   */
+  static computeDimensions(
+    expectedItems: number,
+    errorRate: number = 0.001
+  ): { size: number; hashes: number } {
+    const n = Math.max(expectedItems, 100);
+    const p = errorRate;
+    const size = Math.ceil(-(n * Math.log(p)) / (Math.log(2) ** 2)) >>> 0;
+    const hashes = Math.round((size / n) * Math.log(2)) >>> 0;
+    return { size, hashes };
+  }
+
+  /**
+   * Parses `(size, hashes)` from a serialized compressed (`BLMZ`) or legacy raw Bloom binary
+   * header without inflating or copying the bit array.
+   *
+   * @param buffer - Serialized Bloom filter binary bytes.
+   * @returns Parsed dimensions or `null` if the buffer header is invalid.
+   */
+  static readHeaderDimensions(buffer: Uint8Array): { size: number; hashes: number } | null {
+    if (buffer.byteLength < 8) return null;
+    try {
+      if (buffer.byteLength >= BLMZ_HEADER_SIZE) {
+        const view = new DataView(buffer.buffer, buffer.byteOffset, BLMZ_HEADER_SIZE);
+        if (view.getUint32(0, true) === BLMZ_MAGIC) {
+          if (view.getUint8(4) !== 1) return null;
+          const size = view.getUint32(8, true);
+          const hashes = view.getUint32(12, true);
+          const expectedWords = view.getUint32(16, true);
+          if (size === 0 || hashes === 0 || expectedWords === 0) return null;
+          return { size, hashes };
+        }
+      }
+      const view = new DataView(buffer.buffer, buffer.byteOffset, 8);
+      const size = view.getUint32(0, true);
+      const hashes = view.getUint32(4, true);
+      if (size === 0 || hashes === 0) return null;
+      return { size, hashes };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * 初始化布隆过滤器
    * @param expectedItems 预期存储的条目数 (n)
    * @param errorRate 假阳性率 (p)，默认 10^-3 (0.001)
    */
   static create(expectedItems: number, errorRate: number = 0.001): BloomFilter {
-    const n = Math.max(expectedItems, 100);
-    const p = errorRate;
-    
-    // 公式: m = -(n * ln(p)) / (ln(2)^2)
-    const m = Math.ceil(-(n * Math.log(p)) / (Math.log(2) ** 2));
-    // 公式: k = (m / n) * ln(2)
-    const k = Math.round((m / n) * Math.log(2));
-    
-    return new BloomFilter(m, k);
+    const { size, hashes } = BloomFilter.computeDimensions(expectedItems, errorRate);
+    return new BloomFilter(size, hashes);
   }
 
   /**

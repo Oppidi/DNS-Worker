@@ -241,11 +241,11 @@ class LogsWsService {
         const msg = JSON.parse(event.data as string) as LogWsMessage;
 
         if (msg.type === 'NEW_LOGS' && Array.isArray(msg.logs) && msg.logs.length > 0) {
-          // Decrypt any E2EE fields
+          // Decrypt any E2EE fields for RAM L0 and live UI
           const decryptedLogs = await e2ee.decryptLogsBatch(profileId, msg.logs);
 
-          // Ingest into local SQLite database
-          await localDb.batchInsertLogs(profileId, decryptedLogs);
+          // Persist raw ciphertext into OPFS L1 while caching decrypted rows in RAM L0
+          await localDb.batchInsertLogs(profileId, msg.logs, decryptedLogs);
 
           // Update cursor to newest entry
           if (msg.latestTimestamp) {
@@ -259,7 +259,7 @@ class LogsWsService {
           this.newLogsListeners.forEach((fn) => fn(decryptedLogs));
         } else if (msg.type === 'SYNC_DATA' && Array.isArray(msg.logs)) {
           const decryptedLogs = await e2ee.decryptLogsBatch(profileId, msg.logs);
-          await localDb.batchInsertLogs(profileId, decryptedLogs);
+          await localDb.batchInsertLogs(profileId, msg.logs, decryptedLogs);
 
           if (this.syncResolver) {
             this.syncResolver(decryptedLogs);

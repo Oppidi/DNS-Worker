@@ -5,6 +5,7 @@
  */
 
 import { getDatabase } from './database';
+import { resolveEffectiveLogsSource } from './querySource';
 import type {
   WorkerQueryLogsParams,
   WorkerQueryResult,
@@ -13,7 +14,8 @@ import type {
 } from './types';
 
 /**
- * Executes a filtered, paginated query against local_logs with total counts and action breakdown.
+ * Executes a filtered, paginated query against local_logs (merged with volatile `mem_plain` under E2EE)
+ * with total counts and action breakdown.
  *
  * @param params - Search, filter, boundary, and pagination options.
  * @returns WorkerQueryResult containing matched log records, total count, and action summary stats.
@@ -34,39 +36,49 @@ export function handleQueryLogs(params: WorkerQueryLogsParams): WorkerQueryResul
     offset = 0
   } = params;
 
-  const conditions: string[] = ['profile_id = ?'];
-  const binds: (string | number)[] = [profileId];
+  const src = resolveEffectiveLogsSource(db, profileId);
+  const tsCol = src.col('timestamp');
+  const idCol = src.col('id');
+  const actionCol = src.col('action');
+  const domainCol = src.col('domain');
+  const clientIpCol = src.col('client_ip');
+  const reasonCol = src.col('reason');
+  const destCountryCol = src.col('dest_country');
+  const destIspCol = src.col('dest_isp');
+
+  const conditions: string[] = [`${src.col('profile_id')} = ?`];
+  const binds: (string | number)[] = [...src.cteBinds, profileId];
 
   if (since !== undefined) {
-    conditions.push('timestamp >= ?');
+    conditions.push(`${tsCol} >= ?`);
     binds.push(since);
   }
   if (until !== undefined) {
-    conditions.push('timestamp <= ?');
+    conditions.push(`${tsCol} <= ?`);
     binds.push(until);
   }
   if (before !== undefined) {
-    conditions.push('timestamp < ?');
+    conditions.push(`${tsCol} < ?`);
     binds.push(before);
   }
   if (action && action !== 'ALL') {
-    conditions.push('action = ?');
+    conditions.push(`${actionCol} = ?`);
     binds.push(action);
   }
   if (accessPointId) {
-    conditions.push('access_point_id = ?');
+    conditions.push(`${src.col('access_point_id')} = ?`);
     binds.push(accessPointId);
   }
   if (destCountry) {
-    conditions.push('dest_country = ?');
+    conditions.push(`${destCountryCol} = ?`);
     binds.push(destCountry);
   }
   if (isp) {
-    conditions.push('dest_isp = ?');
+    conditions.push(`${destIspCol} = ?`);
     binds.push(isp);
   }
   if (search && search.trim()) {
-    conditions.push('(domain LIKE ? OR client_ip LIKE ? OR reason LIKE ?)');
+    conditions.push(`(${domainCol} LIKE ? OR ${clientIpCol} LIKE ? OR ${reasonCol} LIKE ?)`);
     const likePattern = `%${search.trim()}%`;
     binds.push(likePattern, likePattern, likePattern);
   }
@@ -75,7 +87,7 @@ export function handleQueryLogs(params: WorkerQueryLogsParams): WorkerQueryResul
 
   // 1. Get total count
   const countObj = db.selectObject(
-    `SELECT count(*) as total FROM local_logs WHERE ${whereClause};`,
+    `${src.ctePrefix} SELECT count(*) as total FROM ${src.fromClause} WHERE ${whereClause};`,
     binds
   ) as { total?: number } | undefined;
   const total = countObj?.total ? Number(countObj.total) : 0;
@@ -83,7 +95,7 @@ export function handleQueryLogs(params: WorkerQueryLogsParams): WorkerQueryResul
   // 2. Calculate action summary stats (PASS, BLOCK, REDIRECT)
   const stats: ActionSummaryStats = { total: 0, pass: 0, block: 0, redirect: 0 };
   const statStmt = db.prepare(
-    `SELECT action, count(*) as count FROM local_logs WHERE ${whereClause} GROUP BY action;`
+    `${src.ctePrefix} SELECT ${actionCol} as action, count(*) as count FROM ${src.fromClause} WHERE ${whereClause} GROUP BY ${actionCol};`
   );
   try {
     statStmt.bind(binds);
@@ -104,9 +116,10 @@ export function handleQueryLogs(params: WorkerQueryLogsParams): WorkerQueryResul
   const rows: WorkerLogEntry[] = [];
 
   const stmt = db.prepare(`
-    SELECT * FROM local_logs 
-    WHERE ${whereClause} 
-    ORDER BY timestamp DESC, id DESC 
+    ${src.ctePrefix}
+    SELECT ${src.selectAllColumns} FROM ${src.fromClause}
+    WHERE ${whereClause}
+    ORDER BY ${tsCol} DESC, ${idCol} DESC
     LIMIT ? OFFSET ?;
   `);
 

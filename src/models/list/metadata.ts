@@ -169,7 +169,7 @@ export class ListMetadataModel {
     try {
       const res = await this.db
         .prepare(
-          "UPDATE global_list_metadata SET etag = NULL, last_modified = NULL, last_synced_at = NULL, stats = NULL WHERE url = ?"
+          "UPDATE global_list_metadata SET etag = NULL, last_modified = NULL, last_synced_at = NULL, stats = NULL, sync_error = NULL WHERE url = ?"
         )
         .bind(canonicalUrl)
         .run();

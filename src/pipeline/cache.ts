@@ -93,8 +93,8 @@ export class SizeCappedMap<K, V> extends Map<K, V> {
 }
 
 // --- L1 Memory Cache (Isolate 全局，容量硬性限制) ---
-// 布隆过滤器占用较大（每个 ~2.4MB），限制最多缓存 3 个 Profile，内存硬顶为 ~7.2MB，规避 GC 抖动崩溃
-export const bloomMemoryMap = new SizeCappedMap<string, { bloom: BloomFilter; ts: number }>(3);
+// 布隆过滤器占用较大（5M @ p=0.0001 约 ~12MB），限制最多缓存 2 个 Profile，内存硬顶约 ~24MB
+export const bloomMemoryMap = new SizeCappedMap<string, { bloom: BloomFilter; ts: number }>(2);
 
 // 基础配置体积较小，允许缓存 200 个 Profile
 export const configCache = new SizeCappedMap<string, ConfigCacheEntry>(200);
