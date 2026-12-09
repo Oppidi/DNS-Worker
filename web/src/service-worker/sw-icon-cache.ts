@@ -60,10 +60,22 @@ export async function fetchIcon(url: string): Promise<Response> {
 }
 
 /**
- * Checks if a given request URL matches the DuckDuckGo icon prefix.
+ * Checks if a given request URL strictly targets the DuckDuckGo `/ip3/` icon origin and path.
  */
 export function isIconRequest(url: string): boolean {
-  return url.startsWith(DUCKDUCKGO_ICON_PREFIX);
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === "https:" &&
+      parsed.hostname === "icons.duckduckgo.com" &&
+      parsed.port === "" &&
+      !parsed.username &&
+      !parsed.password &&
+      parsed.pathname.startsWith("/ip3/")
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**

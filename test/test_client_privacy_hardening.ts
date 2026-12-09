@@ -181,12 +181,25 @@ function testCspHardeningHeaders(): void {
 
   const connectSrcSources = (connectSrcDirective ?? "").split(/\s+/).slice(1);
   assert.ok(
-    connectSrcSources.includes("'self'"),
+    connectSrcSources.some((src) => src === "'self'"),
     `Expected connect-src to include 'self': ${csp}`
   );
+  const allowsDuckDuckGoOrigin = connectSrcSources.some((src) => {
+    try {
+      const parsed = new URL(src);
+      return (
+        parsed.protocol === "https:" &&
+        parsed.hostname === "icons.duckduckgo.com" &&
+        parsed.port === "" &&
+        parsed.pathname === "/"
+      );
+    } catch {
+      return false;
+    }
+  });
   assert.ok(
-    connectSrcSources.includes("https://icons.duckduckgo.com"),
-    `Expected connect-src to include https://icons.duckduckgo.com: ${csp}`
+    allowsDuckDuckGoOrigin,
+    `Expected connect-src to include DuckDuckGo icon origin: ${csp}`
   );
 
   console.log("   ✓ Security headers enforce strict CSP directives and allow DuckDuckGo connect-src.");
