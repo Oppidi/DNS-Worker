@@ -8,6 +8,7 @@
  */
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import { build } from "esbuild";
 import { normalizeIconDomain, getDomainIconUrl } from "../web/src/utils/domainIcon";
@@ -97,7 +98,10 @@ async function testServiceWorkerIconMatcher(): Promise<void> {
   const code = bundled.outputFiles[0].text;
   const mod = (await import(
     `data:text/javascript;base64,${Buffer.from(code, "utf8").toString("base64")}`
-  )) as { isIconRequest: (url: string) => boolean };
+  )) as {
+    isIconRequest: (url: string) => boolean;
+    fetchIcon: (url: string) => Promise<Response>;
+  };
 
   assert.equal(
     mod.isIconRequest("https://icons.duckduckgo.com/ip3/example.com.ico"),
@@ -120,7 +124,39 @@ async function testServiceWorkerIconMatcher(): Promise<void> {
     "Must reject non-DuckDuckGo icon origins"
   );
 
-  console.log("   ✓ SW icon matcher accepts DuckDuckGo ip3 URLs and rejects legacy/foreign origins.");
+  interface BrowserFetchInit {
+    mode?: string;
+    credentials?: string;
+    referrerPolicy?: string;
+  }
+
+  const origFetch = globalThis.fetch;
+  let capturedInit: BrowserFetchInit | undefined;
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit & BrowserFetchInit) => {
+    capturedInit = init;
+    return new Response(new Uint8Array([0]), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    await mod.fetchIcon("https://icons.duckduckgo.com/ip3/example.com.ico");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  assert.equal(capturedInit?.mode, "no-cors", "DuckDuckGo fetch must use mode: 'no-cors' to avoid CORS errors");
+  assert.equal(capturedInit?.credentials, "omit", "DuckDuckGo fetch must omit credentials");
+  assert.equal(capturedInit?.referrerPolicy, "no-referrer", "DuckDuckGo fetch must suppress referrer");
+
+  const domainIconSource = fs.readFileSync(
+    path.join(repoRoot, "web/src/components/DomainIcon.tsx"),
+    "utf8"
+  );
+  assert.ok(
+    !domainIconSource.includes('crossOrigin="anonymous"'),
+    "DomainIcon must not force CORS mode on DuckDuckGo <img> tags"
+  );
+
+  console.log("   ✓ SW icon matcher & no-cors/credential-less fetch behavior verified.");
 }
 
 /**

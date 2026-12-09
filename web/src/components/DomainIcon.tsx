@@ -40,7 +40,6 @@ export const DomainIcon: React.FC<DomainIconProps> = ({
       className={className}
       alt=""
       referrerPolicy="no-referrer"
-      crossOrigin="anonymous"
       onError={() => setFailed(true)}
     />
   );

@@ -46,24 +46,17 @@ export function getPlaceholderResponse(): Response {
 }
 
 /**
- * Fetches the direct DuckDuckGo icon URL without cookies/Referer using CORS first
- * (to distinguish 200 vs 404), falling back to credential-less `no-cors` if CORS headers are absent.
+ * Fetches the direct DuckDuckGo icon URL without cookies, Referer, or CORS preflight.
+ * DuckDuckGo's icon endpoint does not return `Access-Control-Allow-Origin` headers, so
+ * using `no-cors` matches `<img referrerPolicy="no-referrer">` under COEP `credentialless`
+ * and prevents browser console CORS errors.
  */
 export async function fetchIcon(url: string): Promise<Response> {
-  try {
-    return await fetch(url, {
-      mode: "cors",
-      credentials: "omit",
-      referrerPolicy: "no-referrer",
-    });
-  } catch {
-    // Fallback to no-cors (returns opaque response with status: 0)
-    return fetch(url, {
-      mode: "no-cors",
-      credentials: "omit",
-      referrerPolicy: "no-referrer",
-    });
-  }
+  return fetch(url, {
+    mode: "no-cors",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+  });
 }
 
 /**
@@ -108,8 +101,9 @@ export async function getCacheAge(cache: Cache, request: Request): Promise<numbe
  * Handles fetching of icon requests with Timed Stale-While-Revalidate policy.
  */
 export async function handleIconFetch(event: FetchEvent): Promise<Response> {
+  const iconUrl = event.request.url;
   const cache = await caches.open(CACHE_NAME);
-  const cachedResponse = await cache.match(event.request);
+  const cachedResponse = await cache.match(iconUrl);
 
   if (cachedResponse) {
     const age = await getCacheAge(cache, event.request);
@@ -120,14 +114,13 @@ export async function handleIconFetch(event: FetchEvent): Promise<Response> {
     }
 
     // Stale cache (between fresh threshold and expiry): serve immediately,
-    // trigger a background revalidation — do NOT cache 404 placeholders.
+    // trigger a background revalidation — do NOT cache network failures.
     if (age < ICON_EXPIRY_THRESHOLD) {
-      fetchIcon(event.request.url)
+      fetchIcon(iconUrl)
         .then((networkResponse) => {
           if (networkResponse && (networkResponse.ok || networkResponse.status === 0)) {
-            putInCache(cache, event.request, networkResponse);
+            putInCache(cache, iconUrl, networkResponse);
           }
-          // 404 → let the stale cached entry remain until it expires naturally
         })
         .catch(() => {
           /* Ignore background update errors */
@@ -138,13 +131,11 @@ export async function handleIconFetch(event: FetchEvent): Promise<Response> {
 
   // Expired or not cached: fetch from network.
   try {
-    const networkResponse = await fetchIcon(event.request.url);
+    const networkResponse = await fetchIcon(iconUrl);
     if (networkResponse && (networkResponse.ok || networkResponse.status === 0)) {
-      await putInCache(cache, event.request, networkResponse.clone());
+      await putInCache(cache, iconUrl, networkResponse.clone());
       return networkResponse;
     }
-    // 404 or other error → return in-memory placeholder, do NOT persist to cache.
-    // This prevents accumulating timestamp+body entries for domains with no icon.
     return cachedResponse ?? getPlaceholderResponse();
   } catch {
     return cachedResponse ?? getPlaceholderResponse();
@@ -159,18 +150,14 @@ export function handleIconPrefetch(domains: string[] = []): void {
     domains.forEach((domain) => {
       const url = getDomainIconUrl(domain);
       if (!url) return;
-      const request = new Request(url, {
-        credentials: "omit",
-        referrerPolicy: "no-referrer",
-      });
 
-      cache.match(request).then((res) => {
+      cache.match(url).then((res) => {
         if (!res) {
           fetchIcon(url)
             .then((networkResponse) => {
-              // Only cache successfully retrieved icons; skip 404s and errors.
+              // Only cache successfully retrieved icons (2xx or opaque no-cors response).
               if (networkResponse && (networkResponse.ok || networkResponse.status === 0)) {
-                putInCache(cache, request, networkResponse);
+                putInCache(cache, url, networkResponse);
               }
             })
             .catch(() => {
@@ -202,7 +189,7 @@ export async function cleanExpiredCache(): Promise<void> {
         // Delete entries that have exceeded the configured expiry threshold.
         if (!isNaN(cachedTime) && now - cachedTime > ICON_EXPIRY_THRESHOLD) {
           const resourceUrl = tsReq.url.split("?")[0];
-          await cache.delete(new Request(resourceUrl));
+          await cache.delete(resourceUrl);
           await cache.delete(tsReq);
         }
       }
