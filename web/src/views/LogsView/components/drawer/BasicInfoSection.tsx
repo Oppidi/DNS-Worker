@@ -28,7 +28,7 @@ export const BasicInfoSection: React.FC<BasicInfoSectionProps> = ({
     effectiveEncryptVersion > 0 ||
     Boolean(selectedLog.kem_key_id || selectedLog.encrypted_payload || detailedLog?.kem_key_id || detailedLog?.encrypted_payload);
   const isPqc =
-    effectiveEncryptVersion === 2 ||
+    effectiveEncryptVersion >= 2 ||
     Boolean(selectedLog.kem_key_id || detailedLog?.kem_key_id);
   const isEncryptedLocked = isEncrypted && (!selectedLog.domain || selectedLog.domain === "[Encrypted]");
 

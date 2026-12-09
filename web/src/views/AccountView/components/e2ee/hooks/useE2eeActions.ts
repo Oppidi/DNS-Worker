@@ -90,7 +90,7 @@ export function useE2eeActions({
     try {
       await e2ee.rotateUserE2eeKey();
       toasterRef.current?.show({
-        message: t("account.e2ee.upgradePqcSuccess", "已成功升级到后量子混合加密 (P256-MLKEM768)"),
+        message: t("account.e2ee.upgradePqcSuccess", "已成功升级到 CNSA 2.0 后量子加密 (ML-KEM-1024)"),
         intent: Intent.SUCCESS,
         icon: "tick"
       });

@@ -16,6 +16,13 @@ import {
   unwrapPrivateKeyWithKek,
 } from "./keyOperations";
 import {
+  extractLegacyCarryover,
+  isKeyDescriptorCompatibleWithServer,
+  summarizeUnlockedKey,
+  type E2eeKeyAlgorithm,
+  type UnlockedKeySummary,
+} from "./keyCompatibility";
+import {
   wrapPrivateKeyWithRecoveryKey,
   unwrapPrivateKeyWithRecoveryKey,
   type WrappedRecoveryKey,
@@ -45,7 +52,7 @@ export class E2eeCryptoSandbox {
   // Lightweight non-secret metadata mirror on main thread for synchronous UI checks
   private accountUnlocked = false;
   private profileUnlockedSet = new Set<string>();
-  private cachedKeyIsPqc = false;
+  private cachedKeySummary: UnlockedKeySummary = { keyAlg: null, hasLegacyV2: false };
   private lastTouchedAt = 0;
   private lastWorkerTouchSentAt = 0;
   private idleTtlMs = DEFAULT_E2EE_IDLE_TTL_MS;
@@ -108,7 +115,7 @@ export class E2eeCryptoSandbox {
     const wasUnlocked = this.accountUnlocked || this.profileUnlockedSet.size > 0;
     this.accountUnlocked = false;
     this.profileUnlockedSet.clear();
-    this.cachedKeyIsPqc = false;
+    this.cachedKeySummary = { keyAlg: null, hasLegacyV2: false };
     this.lastTouchedAt = 0;
     this.lastWorkerTouchSentAt = 0;
     if (notifyOnUnexpectedLoss && wasUnlocked && typeof window !== "undefined") {
@@ -116,13 +123,30 @@ export class E2eeCryptoSandbox {
     }
   }
 
-  private markUnlocked(profileOrAccountKey: string, isPqc: boolean): void {
+  private normalizeWorkerSummary(res: {
+    keyAlg?: E2eeKeyAlgorithm | null;
+    hasLegacyV2?: boolean;
+    isPqc?: boolean;
+  }): UnlockedKeySummary {
+    if (res.keyAlg !== undefined) {
+      return {
+        keyAlg: res.keyAlg,
+        hasLegacyV2: Boolean(res.hasLegacyV2),
+      };
+    }
+    return {
+      keyAlg: res.isPqc ? "P256-MLKEM768" : "ECDH-P256",
+      hasLegacyV2: false,
+    };
+  }
+
+  private markUnlocked(profileOrAccountKey: string, summary: UnlockedKeySummary): void {
     const now = Date.now();
     this.accountUnlocked = true;
     if (profileOrAccountKey && profileOrAccountKey !== "account") {
       this.profileUnlockedSet.add(profileOrAccountKey);
     }
-    this.cachedKeyIsPqc = isPqc;
+    this.cachedKeySummary = summary;
     this.lastTouchedAt = now;
     this.lastWorkerTouchSentAt = now;
   }
@@ -203,14 +227,7 @@ export class E2eeCryptoSandbox {
       return current ? this.fallbackKeyStore.isKeyCompatibleWithServer(current, serverPublicKeyJson) : false;
     }
     if (!this.isUnlocked()) return false;
-    if (!serverPublicKeyJson) return true;
-    try {
-      const parsed = typeof serverPublicKeyJson === "string" ? JSON.parse(serverPublicKeyJson) : serverPublicKeyJson;
-      const serverIsPqc = parsed.alg === "P256-MLKEM768" || Boolean(parsed.pqc_pk);
-      return !(serverIsPqc && !this.cachedKeyIsPqc);
-    } catch {
-      return true;
-    }
+    return isKeyDescriptorCompatibleWithServer(this.cachedKeySummary, serverPublicKeyJson);
   }
 
   async validateStatus(status: ProfileE2eeStatus): Promise<void> {
@@ -223,14 +240,16 @@ export class E2eeCryptoSandbox {
       return;
     }
     if (!this.worker || !this.isUnlocked()) return;
-    const res = await this.sendWorkerRequest<{ unlocked: boolean; isPqc: boolean }>(
-      "VALIDATE_STATUS",
-      { status }
-    );
+    const res = await this.sendWorkerRequest<{
+      unlocked: boolean;
+      keyAlg?: E2eeKeyAlgorithm | null;
+      hasLegacyV2?: boolean;
+      isPqc?: boolean;
+    }>("VALIDATE_STATUS", { status });
     if (!res.unlocked) {
       this.resetMirror(true);
     } else {
-      this.cachedKeyIsPqc = res.isPqc;
+      this.cachedKeySummary = this.normalizeWorkerSummary(res);
       const now = Date.now();
       this.lastTouchedAt = now;
       this.lastWorkerTouchSentAt = now;
@@ -240,13 +259,13 @@ export class E2eeCryptoSandbox {
   async generateAndWrapWithKek(
     profileKey: string,
     kek: Uint8Array
-  ): Promise<{ publicKeyPayload: { alg: "P256-MLKEM768"; pqc_pk: string }; encryptedSk: string; iv: string }> {
+  ): Promise<{ publicKeyPayload: { alg: "ML-KEM-1024"; pqc_pk: string }; encryptedSk: string; iv: string }> {
     if (!this.hasWorkerSupport()) {
       try {
         const { publicKeyPayload, privateKeyObj } = generatePqcKeyPairPayload();
         const wrapped = await wrapPrivateKeyWithKek(kek, privateKeyObj);
         this.fallbackKeyStore.setPrivateKey(profileKey, privateKeyObj);
-        this.markUnlocked(profileKey, true);
+        this.markUnlocked(profileKey, summarizeUnlockedKey(privateKeyObj));
         return { publicKeyPayload, ...wrapped };
       } finally {
         zeroizeBuffers(kek);
@@ -255,13 +274,18 @@ export class E2eeCryptoSandbox {
 
     const kekBuffer = toDetachedCopy(kek);
     const res = await this.sendWorkerRequest<{
-      publicKeyPayload: { alg: "P256-MLKEM768"; pqc_pk: string };
+      publicKeyPayload: { alg: "ML-KEM-1024"; pqc_pk: string };
       encryptedSk: string;
       iv: string;
-      isPqc: boolean;
+      keyAlg?: E2eeKeyAlgorithm | null;
+      hasLegacyV2?: boolean;
+      isPqc?: boolean;
     }>("GENERATE_AND_WRAP_KEK", { profileKey, kekBuffer }, [kekBuffer]);
 
-    this.markUnlocked(profileKey, res.isPqc);
+    this.markUnlocked(
+      profileKey,
+      res.keyAlg !== undefined ? this.normalizeWorkerSummary(res) : { keyAlg: "ML-KEM-1024", hasLegacyV2: false }
+    );
     return {
       publicKeyPayload: res.publicKeyPayload,
       encryptedSk: res.encryptedSk,
@@ -271,22 +295,27 @@ export class E2eeCryptoSandbox {
 
   async generateAndWrapWithRecovery(
     plaintextRecoveryKey: string
-  ): Promise<{ publicKeyPayload: { alg: "P256-MLKEM768"; pqc_pk: string }; recovery: WrappedRecoveryKey }> {
+  ): Promise<{ publicKeyPayload: { alg: "ML-KEM-1024"; pqc_pk: string }; recovery: WrappedRecoveryKey }> {
     if (!this.hasWorkerSupport()) {
       const { publicKeyPayload, privateKeyObj } = generatePqcKeyPairPayload();
       const recovery = await wrapPrivateKeyWithRecoveryKey(privateKeyObj, plaintextRecoveryKey);
       this.fallbackKeyStore.setPrivateKey("account", privateKeyObj);
-      this.markUnlocked("account", true);
+      this.markUnlocked("account", summarizeUnlockedKey(privateKeyObj));
       return { publicKeyPayload, recovery };
     }
 
     const res = await this.sendWorkerRequest<{
-      publicKeyPayload: { alg: "P256-MLKEM768"; pqc_pk: string };
+      publicKeyPayload: { alg: "ML-KEM-1024"; pqc_pk: string };
       recovery: WrappedRecoveryKey;
-      isPqc: boolean;
+      keyAlg?: E2eeKeyAlgorithm | null;
+      hasLegacyV2?: boolean;
+      isPqc?: boolean;
     }>("GENERATE_AND_WRAP_RECOVERY", { plaintextRecoveryKey });
 
-    this.markUnlocked("account", res.isPqc);
+    this.markUnlocked(
+      "account",
+      res.keyAlg !== undefined ? this.normalizeWorkerSummary(res) : { keyAlg: "ML-KEM-1024", hasLegacyV2: false }
+    );
     return {
       publicKeyPayload: res.publicKeyPayload,
       recovery: res.recovery,
@@ -295,20 +324,15 @@ export class E2eeCryptoSandbox {
 
   async rotateAndWrapWithKek(
     kek: Uint8Array
-  ): Promise<{ publicKeyPayload: { alg: "P256-MLKEM768"; pqc_pk: string }; encryptedSk: string; iv: string }> {
+  ): Promise<{ publicKeyPayload: { alg: "ML-KEM-1024"; pqc_pk: string }; encryptedSk: string; iv: string }> {
     if (!this.hasWorkerSupport()) {
       try {
         const currentKey = this.fallbackKeyStore.getPrivateKey("account");
-        let legacyKey: JsonWebKey | undefined;
-        if (currentKey && "kty" in currentKey) {
-          legacyKey = currentKey as JsonWebKey;
-        } else if (currentKey && "legacyKey" in currentKey) {
-          legacyKey = currentKey.legacyKey;
-        }
-        const { publicKeyPayload, privateKeyObj } = generatePqcKeyPairPayload(legacyKey);
+        const carryover = extractLegacyCarryover(currentKey);
+        const { publicKeyPayload, privateKeyObj } = generatePqcKeyPairPayload(carryover);
         const wrapped = await wrapPrivateKeyWithKek(kek, privateKeyObj);
         this.fallbackKeyStore.setPrivateKey("account", privateKeyObj);
-        this.markUnlocked("account", true);
+        this.markUnlocked("account", summarizeUnlockedKey(privateKeyObj));
         return { publicKeyPayload, ...wrapped };
       } finally {
         zeroizeBuffers(kek);
@@ -317,13 +341,18 @@ export class E2eeCryptoSandbox {
 
     const kekBuffer = toDetachedCopy(kek);
     const res = await this.sendWorkerRequest<{
-      publicKeyPayload: { alg: "P256-MLKEM768"; pqc_pk: string };
+      publicKeyPayload: { alg: "ML-KEM-1024"; pqc_pk: string };
       encryptedSk: string;
       iv: string;
-      isPqc: boolean;
+      keyAlg?: E2eeKeyAlgorithm | null;
+      hasLegacyV2?: boolean;
+      isPqc?: boolean;
     }>("ROTATE_AND_WRAP_KEK", { kekBuffer }, [kekBuffer]);
 
-    this.markUnlocked("account", res.isPqc);
+    this.markUnlocked(
+      "account",
+      res.keyAlg !== undefined ? this.normalizeWorkerSummary(res) : { keyAlg: "ML-KEM-1024", hasLegacyV2: false }
+    );
     return {
       publicKeyPayload: res.publicKeyPayload,
       encryptedSk: res.encryptedSk,
@@ -342,7 +371,7 @@ export class E2eeCryptoSandbox {
       try {
         const privKey = await unwrapPrivateKeyWithKek(kek, altKek, ciphertextBuf, ivBuf);
         this.fallbackKeyStore.setPrivateKey(profileKey, privKey);
-        this.markUnlocked(profileKey, "seedBase64" in privKey);
+        this.markUnlocked(profileKey, summarizeUnlockedKey(privKey));
         return true;
       } finally {
         zeroizeBuffers(kek, altKek, ciphertextBuf, ivBuf);
@@ -356,13 +385,18 @@ export class E2eeCryptoSandbox {
     const transfers: Transferable[] = [kekBuffer, ciphertextBuffer, ivBuffer];
     if (altKekBuffer) transfers.push(altKekBuffer);
 
-    const res = await this.sendWorkerRequest<{ unlocked: boolean; isPqc: boolean }>(
+    const res = await this.sendWorkerRequest<{
+      unlocked: boolean;
+      keyAlg?: E2eeKeyAlgorithm | null;
+      hasLegacyV2?: boolean;
+      isPqc?: boolean;
+    }>(
       "UNWRAP_WITH_KEK",
       { profileKey, kekBuffer, altKekBuffer, ciphertextBuffer, ivBuffer },
       transfers
     );
     if (res.unlocked) {
-      this.markUnlocked(profileKey, res.isPqc);
+      this.markUnlocked(profileKey, this.normalizeWorkerSummary(res));
     }
     return res.unlocked;
   }
@@ -381,16 +415,21 @@ export class E2eeCryptoSandbox {
         plaintextRecoveryKey
       );
       this.fallbackKeyStore.setPrivateKey("account", privKey);
-      this.markUnlocked("account", "seedBase64" in privKey);
+      this.markUnlocked("account", summarizeUnlockedKey(privKey));
       return true;
     }
 
-    const res = await this.sendWorkerRequest<{ unlocked: boolean; isPqc: boolean }>(
+    const res = await this.sendWorkerRequest<{
+      unlocked: boolean;
+      keyAlg?: E2eeKeyAlgorithm | null;
+      hasLegacyV2?: boolean;
+      isPqc?: boolean;
+    }>(
       "UNWRAP_WITH_RECOVERY",
       { encryptedSk, iv, salt, plaintextRecoveryKey }
     );
     if (res.unlocked) {
-      this.markUnlocked("account", res.isPqc);
+      this.markUnlocked("account", this.normalizeWorkerSummary(res));
     }
     return res.unlocked;
   }

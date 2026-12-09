@@ -12,6 +12,7 @@ import type { D1Database, ExecutionContext } from "@cloudflare/workers-types";
 import { NodeD1Database, runMigrations } from "../src/serverfull/db";
 import { zeroizeBuffer, zeroizeBuffers } from "../src/utils/memory";
 import {
+  buildDnsQueryVariantKey,
   computeDnsCacheKey,
   dnsCache,
   getCachedDnsEntry,
@@ -153,7 +154,7 @@ async function main(): Promise<void> {
   const pqcPair = generatePqcLogKeyPair();
   await db
     .prepare("INSERT INTO user_log_keys (profile_id, public_key, created_at, is_active) VALUES (?, ?, ?, 1)")
-    .bind(e2eeProfileId, JSON.stringify({ alg: "P256-MLKEM768", pqc_pk: pqcPair.publicKeyBase64 }), nowSec)
+    .bind(e2eeProfileId, JSON.stringify({ alg: "ML-KEM-1024", pqc_pk: pqcPair.publicKeyBase64 }), nowSec)
     .run();
   invalidateProfileLogKeyCache(e2eeProfileId);
 
@@ -207,7 +208,7 @@ async function main(): Promise<void> {
   assert.ok(persistedRow);
   assert.equal(persistedRow.domain, "");
   assert.equal(persistedRow.client_ip, "");
-  assert.equal(persistedRow.encrypt_version, 2);
+  assert.equal(persistedRow.encrypt_version, 3);
   assert.ok(persistedRow.kem_key_id);
   assert.ok(persistedRow.encrypted_payload && !persistedRow.encrypted_payload.includes("private-bank"));
 
@@ -299,7 +300,8 @@ async function main(): Promise<void> {
   );
   await ctxPlain.drain();
   assert.equal(dnsCache.size, 1);
-  const plainKey = await computeDnsCacheKey(plainProfileId, "normal.example.com", "A");
+  const plainVariant = buildDnsQueryVariantKey(req, sampleQueryRaw);
+  const plainKey = await computeDnsCacheKey(plainProfileId, "normal.example.com", "A", plainVariant);
   const plainEntry = getCachedDnsEntry(plainKey);
   assert.ok(plainEntry);
   assert.equal(plainEntry.ttl, MAX_DNS_CACHE_TTL_SEC);
@@ -309,8 +311,8 @@ async function main(): Promise<void> {
   // 5. Frontend KeyStore & DecryptEngine minimal residency lifecycle checks
   const mockSession = createMockWebStorage();
   const mockLocal = createMockWebStorage();
-  mockSession.setItem("dns_worker_e2ee_sk_account", JSON.stringify({ alg: "P256-MLKEM768", seedBase64: "legacy" }));
-  mockLocal.setItem("obex_e2ee_sk_prof1", JSON.stringify({ alg: "P256-MLKEM768", seedBase64: "legacy" }));
+  mockSession.setItem("dns_worker_e2ee_sk_account", JSON.stringify({ alg: "ML-KEM-1024", seedBase64: "legacy" }));
+  mockLocal.setItem("obex_e2ee_sk_prof1", JSON.stringify({ alg: "ML-KEM-1024", seedBase64: "legacy" }));
   (globalThis as unknown as { sessionStorage: Storage; localStorage: Storage }).sessionStorage = mockSession;
   (globalThis as unknown as { sessionStorage: Storage; localStorage: Storage }).localStorage = mockLocal;
 
@@ -318,7 +320,7 @@ async function main(): Promise<void> {
   assert.equal(mockSession.getItem("dns_worker_e2ee_sk_account"), null, "KeyStore must purge sessionStorage key");
   assert.equal(mockLocal.getItem("obex_e2ee_sk_prof1"), null, "KeyStore must purge legacy localStorage key");
 
-  const unlockedObj = { alg: "P256-MLKEM768" as const, seedBase64: pqcPair.secretKeyBase64 };
+  const unlockedObj = { alg: "ML-KEM-1024" as const, seedBase64: pqcPair.secretKeyBase64 };
   keyStore.setPrivateKey("account", unlockedObj);
   assert.equal(mockSession.getItem("dns_worker_e2ee_sk_account"), null, "KeyStore must never write private key to sessionStorage");
   assert.equal(keyStore.isUnlocked(), true);
@@ -336,7 +338,7 @@ async function main(): Promise<void> {
     domain: "",
     record_type: "A",
     action: "PASS",
-    encrypt_version: 2,
+    encrypt_version: 3,
     kem_key_id: persistedRow.kem_key_id,
     kem_ct: (
       await db
@@ -359,7 +361,7 @@ async function main(): Promise<void> {
   Date.now = () => fakeNow;
   try {
     const timedStore = new KeyStore(10_000);
-    timedStore.setPrivateKey("account", { alg: "P256-MLKEM768", seedBase64: "active-seed" });
+    timedStore.setPrivateKey("account", { alg: "ML-KEM-1024", seedBase64: "active-seed" });
     fakeNow += 8_000;
     assert.equal(timedStore.touch(), true, "touch() within TTL must keep key alive and return true");
     fakeNow += 8_000; // Total 16s since creation, but only 8s since touch()!

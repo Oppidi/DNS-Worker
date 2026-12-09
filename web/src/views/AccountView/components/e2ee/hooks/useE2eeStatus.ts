@@ -63,15 +63,20 @@ export function useE2eeStatus({
     (status?.userPasskeyCount || 0) > 0;
   const isLogsE2eeEnabled = Boolean(status?.enabled);
 
-  const isPqc = useMemo(() => {
-    if (!status?.publicKey) return false;
+  const keyAlg = useMemo<"ML-KEM-1024" | "P256-MLKEM768" | "ECDH-P256">(() => {
+    if (!status?.publicKey) return "ECDH-P256";
     try {
-      const parsed = JSON.parse(status.publicKey);
-      return parsed.alg === "P256-MLKEM768" || Boolean(parsed.pqc_pk);
+      const parsed = JSON.parse(status.publicKey) as { alg?: string; pqc_pk?: string };
+      if (parsed.alg === "ML-KEM-1024") return "ML-KEM-1024";
+      if (parsed.alg === "P256-MLKEM768" || Boolean(parsed.pqc_pk)) return "P256-MLKEM768";
+      return "ECDH-P256";
     } catch {
-      return false;
+      return "ECDH-P256";
     }
   }, [status?.publicKey]);
+
+  const isCnsa2 = keyAlg === "ML-KEM-1024";
+  const isPqc = isCnsa2 || keyAlg === "P256-MLKEM768";
 
   const handleToggleLogs = async (checked: boolean) => {
     if (checked) {
@@ -147,6 +152,8 @@ export function useE2eeStatus({
     isUnlocked,
     setIsUnlocked,
     isPqc,
+    keyAlg,
+    isCnsa2,
     isLogsE2eeEnabled,
     hasPasskey,
     loadStatus,

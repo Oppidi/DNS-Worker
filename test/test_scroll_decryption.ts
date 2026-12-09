@@ -18,7 +18,7 @@ import type { LogEntry } from "../web/src/views/LogsView/types";
 import {
   generatePqcLogKeyPair,
   encapsulatePqcDek,
-  deriveDekFromSharedSecret,
+  deriveCnsa2DekFromSharedSecret,
   encryptSensitiveLogDataWithDek,
 } from "../src/lib/crypto/e2ee/pqc";
 import { zeroizeBuffer } from "../src/utils/memory";
@@ -28,13 +28,13 @@ async function main(): Promise<void> {
   const nowSec = Math.floor(Date.now() / 1000);
   const keyPair = generatePqcLogKeyPair();
   const pkBytes = new Uint8Array(Buffer.from(keyPair.publicKeyBase64, "base64"));
-  const { kemCtBase64, sharedSecret } = encapsulatePqcDek(pkBytes);
-  const serverDek = await deriveDekFromSharedSecret(sharedSecret);
+  const { kemCtBase64, sharedSecret } = encapsulatePqcDek(pkBytes, "ML-KEM-1024");
+  const serverDek = await deriveCnsa2DekFromSharedSecret(sharedSecret);
   zeroizeBuffer(sharedSecret);
 
   const keyStore = new KeyStore();
   keyStore.setPrivateKey("account", {
-    alg: "P256-MLKEM768",
+    alg: "ML-KEM-1024",
     seedBase64: keyPair.secretKeyBase64,
   });
   const decryptEngine = new DecryptEngine(keyStore);
@@ -62,7 +62,7 @@ async function main(): Promise<void> {
       domain: "",
       record_type: "A",
       action: "PASS",
-      encrypt_version: 2,
+      encrypt_version: 3,
       kem_key_id: "kem_test_1",
       kem_ct: kemCtBase64,
       encrypted_payload: encryptedPayload,
@@ -78,7 +78,7 @@ async function main(): Promise<void> {
     domain: "[Encrypted]",
     record_type: "A",
     action: "PASS",
-    encrypt_version: 2,
+    encrypt_version: 3,
     kem_key_id: "kem_missing",
     kem_ct: null,
     encrypted_payload: '{"iv":"AA==","ciphertext":"AA=="}',

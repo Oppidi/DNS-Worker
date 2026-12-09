@@ -1,11 +1,14 @@
 /**
  * @file pqc.ts
- * @description Post-Quantum Cryptography (P256-MLKEM768 / NIST FIPS 203) hybrid encryption primitives.
+ * @description Post-Quantum Cryptography primitives: CNSA 2.0 pure ML-KEM-1024 (NIST FIPS 203)
+ * with HKDF-SHA384, plus backward-compatible P256-MLKEM768 decryption/encapsulation helpers.
  */
 
+import { ml_kem1024 } from "@noble/post-quantum/ml-kem.js";
 import { ml_kem768_p256 } from "@noble/post-quantum/hybrid.js";
 import {
   CompactEncryptedLogPayload,
+  PqcAlgorithm,
   PqcKeyPair,
   SensitiveLogData,
   WrappedKeyData,
@@ -20,33 +23,47 @@ import {
 import { zeroizeBuffer } from '../../../utils/memory';
 
 /**
- * Generates a post-quantum hybrid P256-MLKEM768 key pair.
+ * Generates a CNSA 2.0 pure ML-KEM-1024 key pair from a 64-byte CSPRNG seed.
  *
- * @returns Object with base64-encoded 1249-byte public key and 32-byte seed secret key.
+ * @returns Object with `alg: "ML-KEM-1024"`, 1568-byte Base64 public key, and 64-byte Base64 seed.
  */
 export function generatePqcLogKeyPair(): PqcKeyPair {
-  const keys = ml_kem768_p256.keygen();
+  const seed = crypto.getRandomValues(new Uint8Array(64));
+  const keys = ml_kem1024.keygen(seed);
   try {
     return {
+      alg: "ML-KEM-1024",
       publicKeyBase64: toBase64(keys.publicKey),
-      secretKeyBase64: toBase64(keys.secretKey),
+      secretKeyBase64: toBase64(seed),
     };
   } finally {
+    zeroizeBuffer(seed);
     zeroizeBuffer(keys.secretKey);
   }
 }
 
 /**
- * Encapsulates a shared secret using recipient's P256-MLKEM768 public key.
+ * Encapsulates a shared secret using recipient's ML-KEM-1024 (1,568 B) or legacy P256-MLKEM768 (1,249 B) public key.
  *
- * @param publicKeyBytes 1249-byte hybrid public key
- * @returns 1153-byte KEM ciphertext (Base64) and 32-byte high-entropy shared secret
+ * @param publicKeyBytes - Encoded recipient public key bytes.
+ * @param alg - Optional explicit algorithm hint; inferred from byte length if omitted.
+ * @returns KEM ciphertext (Base64: 1,568 B for ML-KEM-1024, 1,153 B for v2) and 32-byte shared secret.
  */
-export function encapsulatePqcDek(publicKeyBytes: Uint8Array): {
+export function encapsulatePqcDek(
+  publicKeyBytes: Uint8Array,
+  alg?: PqcAlgorithm
+): {
   kemCtBase64: string;
   sharedSecret: Uint8Array;
 } {
-  const res = ml_kem768_p256.encapsulate(publicKeyBytes);
+  const resolvedAlg: PqcAlgorithm =
+    alg ?? (publicKeyBytes.byteLength === 1568 ? "ML-KEM-1024" : "P256-MLKEM768");
+
+  const res =
+    resolvedAlg === "ML-KEM-1024"
+      ? ml_kem1024.encapsulate(publicKeyBytes)
+      : ml_kem768_p256.encapsulate(publicKeyBytes);
+
   return {
     kemCtBase64: toBase64(res.cipherText),
     sharedSecret: res.sharedSecret,
@@ -54,26 +71,51 @@ export function encapsulatePqcDek(publicKeyBytes: Uint8Array): {
 }
 
 /**
- * Decapsulates a shared secret using recipient's P256-MLKEM768 secret key.
+ * Decapsulates a shared secret using recipient's ML-KEM-1024 seed/secret key or legacy P256-MLKEM768 seed.
  *
- * @param kemCtBytes 1153-byte KEM ciphertext
- * @param secretKeyBytes 32-byte seed secret key
- * @returns 32-byte shared secret
+ * @param kemCtBytes - Encapsulated ciphertext bytes.
+ * @param secretKeyOrSeedBytes - 64-byte seed or 3,168-byte secret key (ML-KEM-1024), or 32-byte seed (v2).
+ * @param alg - Optional explicit algorithm hint; inferred from ciphertext length if omitted.
+ * @returns 32-byte shared secret.
  */
 export function decapsulatePqcDek(
   kemCtBytes: Uint8Array,
-  secretKeyBytes: Uint8Array
+  secretKeyOrSeedBytes: Uint8Array,
+  alg?: PqcAlgorithm
 ): Uint8Array {
-  return ml_kem768_p256.decapsulate(kemCtBytes, secretKeyBytes);
+  const resolvedAlg: PqcAlgorithm =
+    alg ?? (kemCtBytes.byteLength === 1568 ? "ML-KEM-1024" : "P256-MLKEM768");
+
+  if (resolvedAlg === "ML-KEM-1024") {
+    if (secretKeyOrSeedBytes.byteLength === 64) {
+      const expanded = ml_kem1024.keygen(secretKeyOrSeedBytes);
+      try {
+        return ml_kem1024.decapsulate(kemCtBytes, expanded.secretKey);
+      } finally {
+        zeroizeBuffer(expanded.secretKey);
+      }
+    }
+    return ml_kem1024.decapsulate(kemCtBytes, secretKeyOrSeedBytes);
+  }
+
+  return ml_kem768_p256.decapsulate(kemCtBytes, secretKeyOrSeedBytes);
 }
 
 /**
- * Derives a 256-bit AES-GCM DEK from a 32-byte KEM shared secret via HKDF-SHA256.
+ * Derives a 256-bit AES-GCM DEK from a 32-byte KEM shared secret via HKDF.
+ * Defaults to SHA-256 / `obex-pqc-dek-v2` for backward compatibility; use `deriveCnsa2DekFromSharedSecret`
+ * for CNSA 2.0 ML-KEM-1024 (`SHA-384` / `obex-cnsa2-dek-v3`).
  *
- * @param sharedSecret 32-byte high-entropy shared secret
- * @returns CryptoKey handle for AES-GCM encrypt/decrypt
+ * @param sharedSecret - 32-byte high-entropy shared secret.
+ * @param hash - HKDF digest algorithm (`"SHA-256"` or `"SHA-384"`).
+ * @param info - Domain separation context string.
+ * @returns Non-extractable AES-256-GCM CryptoKey handle.
  */
-export async function deriveDekFromSharedSecret(sharedSecret: Uint8Array): Promise<CryptoKey> {
+export async function deriveDekFromSharedSecret(
+  sharedSecret: Uint8Array,
+  hash: "SHA-256" | "SHA-384" = "SHA-256",
+  info: string = "obex-pqc-dek-v2"
+): Promise<CryptoKey> {
   const subtle = crypto.subtle;
   const hkdfKey = await subtle.importKey(
     "raw",
@@ -86,15 +128,25 @@ export async function deriveDekFromSharedSecret(sharedSecret: Uint8Array): Promi
   return await subtle.deriveKey(
     {
       name: "HKDF",
-      hash: "SHA-256",
+      hash,
       salt: new Uint8Array(0),
-      info: new TextEncoder().encode("obex-pqc-dek-v2"),
+      info: new TextEncoder().encode(info),
     },
     hkdfKey,
     { name: "AES-GCM", length: 256 },
     false,
     ["encrypt", "decrypt"]
   );
+}
+
+/**
+ * Derives a 256-bit AES-GCM DEK for CNSA 2.0 ML-KEM-1024 (`v3`) via HKDF-SHA384.
+ *
+ * @param sharedSecret - 32-byte ML-KEM-1024 shared secret.
+ * @returns Non-extractable AES-256-GCM CryptoKey handle.
+ */
+export async function deriveCnsa2DekFromSharedSecret(sharedSecret: Uint8Array): Promise<CryptoKey> {
+  return deriveDekFromSharedSecret(sharedSecret, "SHA-384", "obex-cnsa2-dek-v3");
 }
 
 /**

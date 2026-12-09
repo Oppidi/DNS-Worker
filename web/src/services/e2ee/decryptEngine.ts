@@ -1,12 +1,19 @@
 /**
  * @file decryptEngine.ts
- * @description Log entry and batch decryption engine for Classical ECDH and Post-Quantum P256-MLKEM768.
+ * @description Log entry and batch decryption engine for Classical ECDH (v1), P256-MLKEM768 (v2),
+ * and CNSA 2.0 ML-KEM-1024 (v3).
  */
 
+import { ml_kem1024 } from "@noble/post-quantum/ml-kem.js";
 import { ml_kem768_p256 } from "@noble/post-quantum/hybrid.js";
 import type { LogEntry } from "../../views/LogsView/types";
 import type { EncryptedPayload, SensitiveLogData } from "./types";
-import { fromBase64, deriveDekFromSharedSecret, decryptSensitiveLogDataWithDek } from "./crypto";
+import {
+  fromBase64,
+  deriveDekFromSharedSecret,
+  deriveCnsa2DekFromSharedSecret,
+  decryptSensitiveLogDataWithDek,
+} from "./crypto";
 import type { KeyStore } from "./keyStore";
 import { zeroizeBuffer, zeroizeBuffers } from "../../utils/memory";
 
@@ -93,21 +100,48 @@ export class DecryptEngine {
     }
 
     try {
-      if (version === 2) {
-        // Generation 2: P256-MLKEM768 Periodic Envelope Encryption
+      if (version === 3 || version === 2) {
         let dek: CryptoKey | undefined;
         if (log.kem_key_id) {
           dek = this.getCachedDek(log.kem_key_id);
           if (!dek && log.kem_ct && "seedBase64" in privKey) {
-            const seed = fromBase64(privKey.seedBase64);
-            const kemCt = fromBase64(log.kem_ct);
-            let sharedSecret: Uint8Array | null = null;
-            try {
-              sharedSecret = ml_kem768_p256.decapsulate(kemCt, seed);
-              dek = await deriveDekFromSharedSecret(sharedSecret);
-              this.setCachedDek(log.kem_key_id, dek);
-            } finally {
-              zeroizeBuffers(seed, kemCt, sharedSecret);
+            if (version === 3) {
+              // Generation 3: CNSA 2.0 ML-KEM-1024 + HKDF-SHA384 Periodic Envelope Encryption
+              if (privKey.alg === "ML-KEM-1024") {
+                const seedOrSk = fromBase64(privKey.seedBase64);
+                const kemCt = fromBase64(log.kem_ct);
+                let expandedSk: Uint8Array | null = null;
+                let sharedSecret: Uint8Array | null = null;
+                try {
+                  if (seedOrSk.byteLength === 64) {
+                    const expanded = ml_kem1024.keygen(seedOrSk);
+                    expandedSk = expanded.secretKey;
+                    sharedSecret = ml_kem1024.decapsulate(kemCt, expandedSk);
+                  } else {
+                    sharedSecret = ml_kem1024.decapsulate(kemCt, seedOrSk);
+                  }
+                  dek = await deriveCnsa2DekFromSharedSecret(sharedSecret);
+                  this.setCachedDek(log.kem_key_id, dek);
+                } finally {
+                  zeroizeBuffers(seedOrSk, kemCt, expandedSk, sharedSecret);
+                }
+              }
+            } else {
+              // Generation 2: Legacy P256-MLKEM768 + HKDF-SHA256 Periodic Envelope Encryption
+              const v2SeedB64 =
+                privKey.alg === "ML-KEM-1024" ? privKey.legacyV2SeedBase64 : privKey.seedBase64;
+              if (v2SeedB64) {
+                const seed = fromBase64(v2SeedB64);
+                const kemCt = fromBase64(log.kem_ct);
+                let sharedSecret: Uint8Array | null = null;
+                try {
+                  sharedSecret = ml_kem768_p256.decapsulate(kemCt, seed);
+                  dek = await deriveDekFromSharedSecret(sharedSecret);
+                  this.setCachedDek(log.kem_key_id, dek);
+                } finally {
+                  zeroizeBuffers(seed, kemCt, sharedSecret);
+                }
+              }
             }
           }
         }

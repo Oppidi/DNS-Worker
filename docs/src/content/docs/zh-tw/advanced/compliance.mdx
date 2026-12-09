@@ -14,7 +14,7 @@ DNS Worker 在身份認證、會話控制、密碼學與 DNS 傳輸協議上遵�
 | 領域 | 遵循標準 / 規範 | 應用模組 |
 | :--- | :--- | :--- |
 | **身份認證與會話控制** | **NIST SP 800-63B-4 (AAL2)** / **NIST SP 800-63A (IAL1)** | 登入鑑權、通行金鑰、TOTP、RTR 輪換、絕對會話上限 |
-| **抗量子日誌加密** | **NIST FIPS 203 (P256-MLKEM768)** | 後量子零知識 E2EE 查詢日誌封裝與輪換 DEK |
+| **抗量子日誌加密** | **CNSA 2.0 / NIST FIPS 203 (`ML-KEM-1024`)** | 後量子零知識 E2EE 查詢日誌封裝（`HKDF-SHA384` + `AES-256-GCM`）與週期輪換 DEK |
 | **無密碼與二次認證** | **WebAuthn / FIDO2**、**RFC 6238 (TOTP)** | 硬體通行金鑰、防重放 TOTP 令牌、一次性恢復金鑰 |
 | **DNS 傳輸與發現協議** | **RFC 1035 / 7766**、**RFC 7858 (DoT)**、**RFC 8484 (DoH)**、**RFC 9250 (DoQ 信令)**、**RFC 9460 (ECH / DDR)** | UDP/TCP 53、DoT 853 與 DoH 入站監聽；DDR SVCB `doq`/`dot` ALPN 宣告（`quic://`/`doq://` 上游對映至 DoT over TLS/TCP） |
 | **HTTP 協議升級引導** | **RFC 7838 (`Alt-Svc`)**、**RFC 9110 §7.8 (`Upgrade`)** | DoH 協議版本策略（`MIN_HTTP_VERSION`）與升級響應頭 |

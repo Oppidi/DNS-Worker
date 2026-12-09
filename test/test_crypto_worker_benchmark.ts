@@ -326,7 +326,7 @@ export default {
         results.pinCompat = true;
       }
 
-      // 5. Recovery Key HKDF-v1 + legacy PBKDF2-v1 unwrap compatibility (with P256-MLKEM768)
+      // 5. Recovery Key HKDF-v1 + legacy PBKDF2-v1 unwrap compatibility (with CNSA 2.0 ML-KEM-1024)
       {
         const pqc = generatePqcLogKeyPair();
         const recKey = "123453-678908-246802-135798-987659";

@@ -1,6 +1,6 @@
 ---
 title: 關於後量子抵禦
-description: 說明 DNS Worker 傳輸層啟用 PQC（X25519MLKEM768）的前提條件、預設優先與強制策略（FORCE_PQC），以及 NIST FIPS 203 P256-MLKEM768 零知識 E2EE 日誌加密方案。
+description: 說明 DNS Worker 傳輸層啟用 PQC（X25519MLKEM768）的前提條件、預設優先與強制策略（FORCE_PQC），以及 CNSA 2.0 ML-KEM-1024 零知識 E2EE 日誌加密方案。
 ---
 
 import { Image } from 'astro:assets';
@@ -10,7 +10,7 @@ import mfaImg from '../../../../../screenshots/dns_worker-mfa.webp';
 **DNS Worker** 從**網路傳輸層**與**日誌儲存層**兩個維度抵禦「先截獲、後解密（Harvest Now, Decrypt Later）」的後量子密碼學風險：
 
 1. **傳輸層（外部 HTTPS / TLS）**：入站接入與出站上游請求採用 TLS 1.3 混合金鑰交換 **`X25519MLKEM768`**。
-2. **儲存層（零知識日誌 E2EE）**：可選基於 NIST FIPS 203 **`P256-MLKEM768`** 的客戶端端到端加密日誌。
+2. **儲存層（零知識日誌 E2EE）**：可選基於 **CNSA 2.0 純 `ML-KEM-1024`**（NIST FIPS 203 + `HKDF-SHA384` + `AES-256-GCM`）的客戶端端到端加密日誌。
 
 ---
 
@@ -48,7 +48,7 @@ import mfaImg from '../../../../../screenshots/dns_worker-mfa.webp';
 
 | 元件 | 規範 / 實現機制 | 說明 |
 | :--- | :--- | :--- |
-| **金鑰封裝機制 (KEM)** | NIST FIPS 203 **P256-MLKEM768** 混合格密碼 | 兼顧經典橢圓曲線強度與抗 Shor 量子演算法能力 |
+| **金鑰封裝機制 (KEM)** | **CNSA 2.0 `ML-KEM-1024`**（NIST FIPS 203 純格密碼，1,568B 公鑰 / 密文） | 256-bit 後量子安全等級（Level 5），配合 `HKDF-SHA384` 派生 DEK 與 `AES-256-GCM`；同時向下相容歷史 `v2`（`P256-MLKEM768`）與 `v1`（`ECDH P-256`）日誌解密 |
 | **資料加密金鑰 (DEK) 輪換** | 每小時自動輪換 | 收斂單批金鑰暴露視窗，封裝密文（`kem_ct`）存入 `kem_keys` 表並由 `logs.kem_key_id` 關聯 |
 | **私鑰保護與解鎖** | WebAuthn 通行金鑰（Touch ID / Face ID / Hello / YubiKey）或恢復金鑰 | 私鑰解密運算嚴格限制在客戶端瀏覽器 Web Worker 內執行 |
 | **預設狀態** | 預設關閉（按賬號按需開啟） | 關閉狀態下以明文寫入查詢日誌，保留跨裝置直接查閱且無前端解密開銷 |
@@ -67,7 +67,7 @@ import mfaImg from '../../../../../screenshots/dns_worker-mfa.webp';
 
 1. 進入 **Account**（賬戶）中的 **End-to-End Encryption (E2EE)** 卡片。
 2. 點選 **Verify Existing Passkey to Generate Keypair**（使用通行金鑰生成金鑰對）或 **Generate Keypair with Recovery Key**（使用恢復金鑰生成）。
-3. 初始化成功後，所有新入庫的 DNS 日誌將自動在服務端使用 NIST FIPS 203 **P256-MLKEM768** 後量子金鑰加密後再持久化。
+3. 初始化成功後，所有新入庫的 DNS 日誌將自動在服務端使用 CNSA 2.0 **ML-KEM-1024**（`HKDF-SHA384` + `AES-256-GCM`）加密後再持久化。
 4. 您可以隨時在卡片中暫停或重啟 E2EE，歷史金鑰與已加密日誌將被完整保留。
 
 ### 核心安全支柱
@@ -75,10 +75,10 @@ import mfaImg from '../../../../../screenshots/dns_worker-mfa.webp';
 1. **零知識儲存保證**：
    - DNS Worker 後臺僅持有使用者的公開公鑰用於加密入庫日誌；
    - 服務端資料庫從未儲存解密私鑰，降低服務端儲存洩露影響。
-2. **NIST FIPS 203 混合格密碼**：
-   - 結合經典橢圓曲線與 **P256-MLKEM768**，防範 Shor 量子分解演算法破解。
+2. **CNSA 2.0 純格密碼體系（`ML-KEM-1024`）**：
+   - 將日誌封裝升級為符合 NSA CNSA 2.0 與 NIST FIPS 203 的 **`ML-KEM-1024`**（`v3`）+ **`HKDF-SHA384`** + **`AES-256-GCM`**，並相容解密歷史 `v1`/`v2` 日誌。
 3. **每小時動態輪換 KEM DEK**：
    - 資料加密金鑰（DEK）每小時自動輪換，收斂金鑰暴露視窗。
    - 封裝密文（`kem_ct`）與輪換記錄存入 `kem_keys` 表，並通過 `logs.kem_key_id` 與對應日誌行關聯。
 4. **硬體通行金鑰（WebAuthn）防護**：
-   - 使用者藉助裝置生物識別（Touch ID、Face ID、Windows Hello 或 YubiKey）解封 ML-KEM-768 主私鑰，私鑰解密僅在授權客戶端瀏覽器 Web Worker 內完成。
+   - 使用者藉助裝置生物識別（Touch ID、Face ID、Windows Hello 或 YubiKey）或恢復金鑰解封 64 位元組 **ML-KEM-1024** 種子（及隨金鑰輪換保留的歷史 `v2`/`v1` 金鑰），在客戶端 Web Worker 內確定性還原私鑰並解密，私鑰全程不落盤。

@@ -14,7 +14,9 @@ import { D1Database } from "@cloudflare/workers-types";
 import {
   encapsulatePqcDek,
   deriveDekFromSharedSecret,
+  deriveCnsa2DekFromSharedSecret,
   fromBase64,
+  PqcAlgorithm,
 } from "./e2ee";
 import { generateLogId } from "../../models/log/core";
 import { zeroizeBuffer } from "../../utils/memory";
@@ -22,6 +24,8 @@ import { zeroizeBuffer } from "../../utils/memory";
 export interface ActiveDek {
   kemKeyId: string;
   dek: CryptoKey;
+  encryptVersion: 2 | 3;
+  alg: PqcAlgorithm;
   profileId: string;
   pqcPublicKeyBase64: string;
   createdAt: number;
@@ -74,13 +78,19 @@ export function getCurrentDek(profileId: string): ActiveDek | null {
 export async function ensureActiveDek(
   db: D1Database,
   profileId: string,
-  pqcPublicKeyBase64: string
+  pqcPublicKeyBase64: string,
+  alg: PqcAlgorithm = "ML-KEM-1024"
 ): Promise<ActiveDek> {
   const now = Date.now();
   const existing = activeDekMap.get(profileId);
 
-  // If existing key is still within its rotation window and matches the recipient public key, continue using it
-  if (existing && existing.expiresAt > now && existing.pqcPublicKeyBase64 === pqcPublicKeyBase64) {
+  // If existing key is still within its rotation window and matches the recipient public key & algorithm, continue using it
+  if (
+    existing &&
+    existing.expiresAt > now &&
+    existing.pqcPublicKeyBase64 === pqcPublicKeyBase64 &&
+    existing.alg === alg
+  ) {
     return existing;
   }
 
@@ -93,7 +103,7 @@ export async function ensureActiveDek(
   let promise!: Promise<ActiveDek>;
   promise = (async () => {
     try {
-      return await rotateDek(db, profileId, pqcPublicKeyBase64);
+      return await rotateDek(db, profileId, pqcPublicKeyBase64, alg);
     } finally {
       const current = inFlightDekPromises.get(profileId);
       if (current && current.promise === promise) {
@@ -108,35 +118,43 @@ export async function ensureActiveDek(
 
 /**
  * Key Producer Interface:
- * Generates a new DEK via P256-MLKEM768 encapsulation, persists kem_ct to D1 kem_keys,
- * and atomically updates the in-memory active pool.
+ * Generates a new DEK via ML-KEM-1024 (v3) or legacy P256-MLKEM768 (v2) encapsulation,
+ * persists kem_ct to D1 kem_keys, and atomically updates the in-memory active pool.
  *
  * @param db D1 Database instance
  * @param profileId Profile identifier
- * @param pqcPublicKeyBase64 1249-byte hybrid public key in Base64
+ * @param pqcPublicKeyBase64 Encoded public key in Base64 (1,568 B ML-KEM-1024 or 1,249 B v2)
+ * @param alg Target KEM algorithm
  * @returns Newly minted ActiveDek
  */
 export async function rotateDek(
   db: D1Database,
   profileId: string,
-  pqcPublicKeyBase64: string
+  pqcPublicKeyBase64: string,
+  alg?: PqcAlgorithm
 ): Promise<ActiveDek> {
   const startGen = dekGenerations.get(profileId) ?? 0;
   const now = Date.now();
   const nowSec = Math.floor(now / 1000);
   const expiresAtSec = nowSec + 3600;
 
-  // 1. Encapsulate with recipient's hybrid public key (1,249 bytes)
+  // 1. Encapsulate with recipient's public key
   const pkBytes = fromBase64(pqcPublicKeyBase64);
-  const { kemCtBase64, sharedSecret } = encapsulatePqcDek(pkBytes);
+  const resolvedAlg: PqcAlgorithm =
+    alg ?? (pkBytes.byteLength === 1568 ? "ML-KEM-1024" : "P256-MLKEM768");
+  const { kemCtBase64, sharedSecret } = encapsulatePqcDek(pkBytes, resolvedAlg);
 
-  // 2. Derive 256-bit AES-GCM DEK via HKDF-SHA256 and scrub raw shared secret
+  // 2. Derive 256-bit AES-GCM DEK (HKDF-SHA384 for CNSA 2.0 v3, HKDF-SHA256 for v2) and scrub raw shared secret
   let dek: CryptoKey;
   try {
-    dek = await deriveDekFromSharedSecret(sharedSecret);
+    dek =
+      resolvedAlg === "ML-KEM-1024"
+        ? await deriveCnsa2DekFromSharedSecret(sharedSecret)
+        : await deriveDekFromSharedSecret(sharedSecret);
   } finally {
     zeroizeBuffer(sharedSecret);
   }
+  const encryptVersion: 2 | 3 = resolvedAlg === "ML-KEM-1024" ? 3 : 2;
 
   // 3. Generate unique kem_key_id
   const kemKeyId = `kem_${generateLogId()}`;
@@ -158,6 +176,8 @@ export async function rotateDek(
   const activeDek: ActiveDek = {
     kemKeyId,
     dek,
+    encryptVersion,
+    alg: resolvedAlg,
     profileId,
     pqcPublicKeyBase64,
     createdAt: now,

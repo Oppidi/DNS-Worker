@@ -16,7 +16,7 @@ description: 对比 DNS Worker 的 Cloudflare Workers 边缘无服务器模式�
 | **运维开销** | 无需管理主机系统、防火墙或守护进程 | 需自行维护宿主机系统、TLS 证书与 `systemd` 服务 |
 | **路由器 / 内网接入** | 需前置 DoH 转发客户端（如 OpenWrt、`cloudflared`、AdGuard Home） | **原生支持 UDP/TCP 53**（路由器 DNS 直接填写服务器 IP） |
 | **安卓原生私密 DNS** | 需配合支持 DoH 的系统版本或客户端 | **原生支持 DoT 853**（支持 SNI 路由 `<token>.dns.example.com`） |
-| **后量子零知识 E2EE** | ✅ NIST FIPS 203 **P256-MLKEM768** + Passkey WebAuthn | ✅ NIST FIPS 203 **P256-MLKEM768** + Passkey WebAuthn |
+| **后量子零知识 E2EE** | ✅ CNSA 2.0 **ML-KEM-1024** + Passkey WebAuthn | ✅ CNSA 2.0 **ML-KEM-1024** + Passkey WebAuthn |
 | **本地优先 Web 仪表盘** | ✅ 浏览器端 SQLite WASM + OPFS 本地查询 | ✅ 浏览器端 SQLite WASM + OPFS 本地查询 |
 | **运行成本** | 兼容 Cloudflare 免费配额 | 运行在自有 VPS、小主机或家庭 NAS |
 

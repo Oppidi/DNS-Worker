@@ -1,6 +1,6 @@
 ---
 title: About Post-Quantum Resistance
-description: Conditions for Post-Quantum Cryptography (PQC) in DNS Worker, transport-layer TLS & protocol policy (FORCE_PQC), and zero-knowledge P256-MLKEM768 E2EE log storage.
+description: Conditions for Post-Quantum Cryptography (PQC) in DNS Worker, transport-layer TLS & protocol policy (FORCE_PQC), and CNSA 2.0 ML-KEM-1024 zero-knowledge E2EE log storage.
 ---
 
 import { Image } from 'astro:assets';
@@ -10,7 +10,7 @@ import mfaImg from '../../../../screenshots/dns_worker-mfa.webp';
 **DNS Worker** mitigates **Harvest Now, Decrypt Later (HNDL)** quantum threats across two independent layers:
 
 1. **Transport Layer (External HTTPS / TLS)**: Hybrid **X25519MLKEM768** key exchange over TLS 1.3 for inbound client traffic and outbound upstream resolution.
-2. **Storage Layer (Zero-Knowledge Log E2EE)**: Opt-in NIST FIPS 203 **P256-MLKEM768** end-to-end encryption for persisted DNS query logs.
+2. **Storage Layer (Zero-Knowledge Log E2EE)**: Opt-in CNSA 2.0 pure **ML-KEM-1024** (`NIST FIPS 203` + `HKDF-SHA384` + `AES-256-GCM`) end-to-end encryption for persisted DNS query logs.
 
 ---
 
@@ -48,7 +48,7 @@ Post-quantum protection on external HTTPS/TLS connections (`DoH`, `DoH3`, `DoT`,
 
 | Component | Algorithm / Mechanism | Behavior |
 | :--- | :--- | :--- |
-| **Key Encapsulation (KEM)** | NIST FIPS 203 **P256-MLKEM768** hybrid cryptography | Combines ECDH P-256 with ML-KEM-768 lattice encapsulation |
+| **Key Encapsulation (KEM)** | **CNSA 2.0 `ML-KEM-1024`** (`NIST FIPS 203`, pure lattice, 1,568 B PK / CT) | Pure ML-KEM-1024 (256-bit post-quantum Level 5 strength) with `HKDF-SHA384` DEK derivation and `AES-256-GCM` log encryption; preserves decryption compatibility for legacy `v2` (`P256-MLKEM768`) and `v1` (`ECDH P-256`) logs |
 | **DEK Rotation** | Automatic hourly rotation | Limits per-key exposure window; encapsulated `kem_ct` stored in `kem_keys` and joined via `logs.kem_key_id` |
 | **Key Protection & Unlock** | WebAuthn Passkeys (Touch ID / Face ID / Hello / YubiKey) or Recovery Key | Master private key unwrapped strictly inside client Web Worker |
 | **Default State** | Disabled by default (opt-in per account) | Plaintext storage by default for cross-device immediate viewing |
@@ -67,7 +67,7 @@ If you require cryptographic zero-knowledge privacy for your DNS query logs:
 
 1. Navigate to **Account** -> **End-to-End Encryption (E2EE)** card.
 2. Click **Verify Existing Passkey to Generate Keypair** (recommended for Passkey-based unlock) or **Generate Keypair with Recovery Key**.
-3. Once initialized, all newly incoming DNS query logs will be encrypted using NIST FIPS 203 **P256-MLKEM768** before being persisted.
+3. Once initialized, all newly incoming DNS query logs will be encrypted using CNSA 2.0 **ML-KEM-1024** (`NIST FIPS 203` + `HKDF-SHA384` + `AES-256-GCM`) before being persisted.
 4. You can pause/toggle E2EE off or re-enable it at any time without deleting your historical keys.
 
 ### Core Security Pillars
@@ -75,10 +75,10 @@ If you require cryptographic zero-knowledge privacy for your DNS query logs:
 1. **Zero-Knowledge Storage**:
    - The DNS Worker backend encrypts incoming query metadata solely using the public key;
    - Decryption keys are never stored in the database.
-2. **NIST FIPS 203 Hybrid Lattice Cryptography**:
-   - Combines classical elliptic curve cryptography with **P256-MLKEM768**, offering quantum resistance against Shor's algorithm.
+2. **CNSA 2.0 Pure Lattice Cryptography (`ML-KEM-1024`)**:
+   - Upgrades log encapsulation from hybrid `P256-MLKEM768` (`v2`) to NIST FIPS 203 **ML-KEM-1024** (`v3`) with **HKDF-SHA384** and **AES-256-GCM**, targeting CNSA 2.0 post-quantum security while preserving backward decryption for historical `v1` and `v2` logs.
 3. **Hourly Rotating KEM DEKs**:
    - Data Encryption Keys rotate every hour, minimizing exposure windows.
    - Encapsulated key ciphertexts (`kem_ct`) and ephemeral key identifiers are stored in the `kem_keys` table and referenced from `logs.kem_key_id`.
 4. **Hardware Passkey Protection (WebAuthn)**:
-   - Users unwrap the ML-KEM-768 master private key using biometrics (Touch ID, Face ID, Windows Hello, or YubiKey) or the backup Recovery Key. Private key decryption occurs strictly in-browser on authorized devices.
+   - Users unwrap the 64-byte **ML-KEM-1024** `(d || z)` seed (and any carried-over legacy `v2`/`v1` keys) using biometrics (Touch ID, Face ID, Windows Hello, or YubiKey) or the backup Recovery Key. Private key expansion and decryption occur strictly inside the authorized client browser's Web Worker (`ml_kem1024.keygen(seed)`).

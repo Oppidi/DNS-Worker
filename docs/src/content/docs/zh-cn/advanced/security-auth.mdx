@@ -102,8 +102,8 @@ flowchart TD
 
 | 层级 | 算法与关键参数 | 安全机制说明 |
 | :--- | :--- | :--- |
-| **后量子混合 E2EE（当前标准）** | KEM：**P256-MLKEM768**（ECDH P-256 + NIST FIPS 203 ML-KEM-768；1249B 公钥 / 1153B 密文 / 32B 共享秘密与私钥种子）<br />DEK 派生：**HKDF-SHA256**（`info: "obex-pqc-dek-v2"` → 256-bit AES-GCM）<br />日志密文：**AES-256-GCM**（12 字节随机 IV） | DEK 仅驻留 Worker Isolate 内存并每小时轮换，数据库仅存 `kem_ct`；更多细节见 [关于后量子抵御](/DNS-Worker/zh-cn/advanced/pqc-e2ee/) |
-| **经典日志 E2EE（兼容模式）** | **ECDH P-256**（每条日志生成临时密钥对）+ **AES-256-GCM**（256-bit，12 字节 IV） | 兼容早期未升级为混合格密码的 ECDH P-256 加密日志条目 |
+| **CNSA 2.0 后量子 E2EE（当前标准 `v3`）** | KEM：**ML-KEM-1024**（NIST FIPS 203 纯格密码；1568B 公钥 / 1568B 密文 / 32B 共享秘密 / 64B 私钥种子）<br />DEK 派生：**HKDF-SHA384**（`info: "obex-cnsa2-dek-v3"` → 256-bit AES-GCM）<br />日志密文：**AES-256-GCM**（12 字节随机 IV） | DEK 仅驻留 Worker Isolate 内存并每小时轮换，数据库仅存 `kem_ct`；更多细节见 [关于后量子抵御](/DNS-Worker/zh-cn/advanced/pqc-e2ee/) |
+| **历史 E2EE（兼容模式 `v1`/`v2`）** | `v2`：**P256-MLKEM768**（1249B 公钥 / 1153B 密文）+ **HKDF-SHA256**（`info: "obex-pqc-dek-v2"`）<br />`v1`：**ECDH P-256**（单条临时密钥对）+ **AES-256-GCM**（256-bit，12 字节 IV） | 兼容解密升级前的历史 `P256-MLKEM768`（`v2`）与 `ECDH P-256`（`v1`）加密日志（轮换密钥时自动携带旧密钥种子） |
 | **客户端私钥包裹（Key Wrapping）** | Passkey 模式：**WebAuthn PRF** 扩展（32 字节账户/Profile 盐导出 KEK）+ **AES-256-GCM**<br />恢复密钥模式：**PBKDF2-HMAC-SHA256**（100,000 次迭代，16 字节随机盐）+ **AES-256-GCM** | 在独立 Web Worker（`e2eeCrypto.worker.ts`）内执行解封与解密，关键缓冲区使用后执行内存清零 |
 | **传输安全与 ECH** | DoH（HTTPS）与 DoT（TLS；Serverfull 使用 `node:crypto` `X509Certificate` 校验证书及通配符域名）<br />Best-Effort ECH：**RFC draft-13（`0xfe0d`）** `ECHConfigList` 外层 `public_name` 重写 | 在保留上游 KEM 公钥与加密套件参数的前提下重写外层 SNI 域名前置域 |
 

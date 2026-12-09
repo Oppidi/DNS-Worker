@@ -1,11 +1,15 @@
 /**
  * @file test_pqc_integration.ts
- * @description End-to-end integration test for DNS Worker P256-MLKEM768 Post-Quantum E2EE with hourly KEM.
+ * @description End-to-end integration test for DNS Worker CNSA 2.0 ML-KEM-1024 Post-Quantum E2EE,
+ * legacy v2 (P256-MLKEM768) & v1 (ECDH P-256) compatibility, and PQC enforcement checks.
  */
 
+import { ml_kem1024 } from "@noble/post-quantum/ml-kem.js";
 import { ml_kem768_p256 } from "@noble/post-quantum/hybrid.js";
 import assert from "node:assert";
 import { isValidE2eePublicKey } from "../src/lib/crypto/e2ee";
+import { KeyStore } from "../web/src/services/e2ee/keyStore";
+import { DecryptEngine } from "../web/src/services/e2ee/decryptEngine";
 import { fetchListContent } from "../src/utils/listFetcher";
 import { TursoD1Database, verifyTursoConnection } from "../src/lib/turso";
 import { processBestEffortEch } from "../src/pipeline/resolver/ech";
@@ -22,8 +26,12 @@ function fromBase64(b64: string): Uint8Array {
   return new Uint8Array(Buffer.from(b64, "base64"));
 }
 
-// HKDF-SHA256 derivation matching src/lib/crypto/e2ee.ts
-async function deriveDekFromSharedSecret(sharedSecret: Uint8Array): Promise<CryptoKey> {
+// HKDF-SHA384 / SHA-256 derivation matching src/lib/crypto/e2ee/pqc.ts
+async function deriveDekFromSharedSecret(
+  sharedSecret: Uint8Array,
+  hash: "SHA-256" | "SHA-384" = "SHA-384",
+  info: string = "obex-cnsa2-dek-v3"
+): Promise<CryptoKey> {
   const subtle = crypto.subtle;
   const hkdfKey = await subtle.importKey(
     "raw",
@@ -36,9 +44,9 @@ async function deriveDekFromSharedSecret(sharedSecret: Uint8Array): Promise<Cryp
   return await subtle.deriveKey(
     {
       name: "HKDF",
-      hash: "SHA-256",
+      hash,
       salt: new Uint8Array(0),
-      info: new TextEncoder().encode("obex-pqc-dek-v2"),
+      info: new TextEncoder().encode(info),
     },
     hkdfKey,
     { name: "AES-GCM", length: 256 },
@@ -105,22 +113,24 @@ async function decryptLogWithDek(dek: CryptoKey, encryptedPayloadStr: string): P
 
 async function runTestSuite(): Promise<void> {
   console.log("================================================================");
-  console.log("   DNS Worker PQC E2EE (P256-MLKEM768 + Hourly KEM) Integration Test");
+  console.log("   DNS Worker CNSA 2.0 PQC E2EE (ML-KEM-1024 + HKDF-SHA384) Test");
   console.log("================================================================\n");
 
-  // Step 1: User Account Key Generation (Client side)
-  console.log("[1] Generating P256-MLKEM768 hybrid keypair...");
+  // Step 1: User Account Key Generation (Client side - 64B deterministic CSPRNG seed)
+  console.log("[1] Generating CNSA 2.0 pure ML-KEM-1024 keypair from 64B seed...");
   const t0 = performance.now();
-  const keys = ml_kem768_p256.keygen();
+  const seed = crypto.getRandomValues(new Uint8Array(64));
+  const keys = ml_kem1024.keygen(seed);
   const tKeygen = performance.now() - t0;
-  console.log(`    ✓ Public Key length: ${keys.publicKey.length} bytes (ML-KEM-768 1184B + P-256 65B)`);
-  console.log(`    ✓ Secret Key seed length: ${keys.secretKey.length} bytes`);
+  console.log(`    ✓ Public Key length: ${keys.publicKey.length} bytes (ML-KEM-1024 FIPS 203)`);
+  console.log(`    ✓ Secret Key seed length: ${seed.length} bytes (expanded sk: ${keys.secretKey.length} bytes)`);
   console.log(`    ✓ Keygen duration: ${tKeygen.toFixed(2)} ms`);
-  assert.strictEqual(keys.publicKey.length, 1249, "Public key must be exactly 1249 bytes");
-  assert.strictEqual(keys.secretKey.length, 32, "Secret key seed must be exactly 32 bytes");
+  assert.strictEqual(keys.publicKey.length, 1568, "ML-KEM-1024 public key must be exactly 1568 bytes");
+  assert.strictEqual(seed.length, 64, "ML-KEM-1024 seed must be exactly 64 bytes");
+  assert.strictEqual(keys.secretKey.length, 3168, "ML-KEM-1024 secret key must be exactly 3168 bytes");
 
   // Step 2: Key Wrapping with Recovery Key
-  console.log("\n[2] Wrapping PQC seed with 30-digit Recovery Key...");
+  console.log("\n[2] Wrapping ML-KEM-1024 seed with 30-digit Recovery Key...");
   const mockRecoveryKey = "ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ12";
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const wrapIv = crypto.getRandomValues(new Uint8Array(12));
@@ -128,12 +138,12 @@ async function runTestSuite(): Promise<void> {
   const wrappedSeed = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv: wrapIv },
     kek,
-    keys.secretKey
+    seed
   );
-  console.log(`    ✓ Wrapped seed ciphertext: ${wrappedSeed.byteLength} bytes`);
+  console.log(`    ✓ Wrapped 64B seed ciphertext: ${wrappedSeed.byteLength} bytes`);
 
   // Step 3: Key Unwrapping with Recovery Key
-  console.log("\n[3] Unwrapping PQC seed on client device...");
+  console.log("\n[3] Unwrapping ML-KEM-1024 seed on client device...");
   const unwrapKek = await deriveRecoveryKek(mockRecoveryKey, salt);
   const unwrappedSeed = new Uint8Array(
     await crypto.subtle.decrypt(
@@ -142,22 +152,24 @@ async function runTestSuite(): Promise<void> {
       wrappedSeed
     )
   );
-  assert.deepStrictEqual(unwrappedSeed, keys.secretKey, "Unwrapped seed must exactly match original seed");
-  console.log("    ✓ Unwrapped seed matched perfectly!");
+  assert.deepStrictEqual(unwrappedSeed, seed, "Unwrapped 64B seed must exactly match original seed");
+  const recoveredKeys = ml_kem1024.keygen(unwrappedSeed);
+  assert.deepStrictEqual(recoveredKeys.publicKey, keys.publicKey, "Deterministic keygen(seed) must reproduce identical PK");
+  console.log("    ✓ Unwrapped seed & deterministic key expansion matched perfectly!");
 
   // Step 4: Hourly DEK Encapsulation by Server (DekManager)
-  console.log("\n[4] Simulating hourly DEK rotation (DekManager encapsulate)...");
+  console.log("\n[4] Simulating hourly DEK rotation (ML-KEM-1024 encapsulate + HKDF-SHA384)...");
   const tEnc0 = performance.now();
-  const enc = ml_kem768_p256.encapsulate(keys.publicKey);
+  const enc = ml_kem1024.encapsulate(keys.publicKey);
   const tEnc = performance.now() - tEnc0;
   console.log(`    ✓ KEM ciphertext length: ${enc.cipherText.length} bytes (stored in kem_keys table)`);
   console.log(`    ✓ Shared secret length: ${enc.sharedSecret.length} bytes`);
   console.log(`    ✓ Encapsulation duration: ${tEnc.toFixed(2)} ms`);
-  assert.strictEqual(enc.cipherText.length, 1153, "KEM ciphertext must be exactly 1153 bytes");
+  assert.strictEqual(enc.cipherText.length, 1568, "ML-KEM-1024 KEM ciphertext must be exactly 1568 bytes");
   assert.strictEqual(enc.sharedSecret.length, 32, "Shared secret must be 32 bytes");
 
-  const serverDek = await deriveDekFromSharedSecret(enc.sharedSecret);
-  console.log("    ✓ Server derived AES-256-GCM DEK CryptoKey for current hour");
+  const serverDek = await deriveDekFromSharedSecret(enc.sharedSecret, "SHA-384", "obex-cnsa2-dek-v3");
+  console.log("    ✓ Server derived AES-256-GCM DEK CryptoKey (HKDF-SHA384) for current hour");
 
   // Step 5: High-throughput log encryption pipeline (zero expiration checks on hot path)
   console.log("\n[5] Simulating batch log encryption (1,000 queries in hot path)...");
@@ -192,10 +204,10 @@ async function runTestSuite(): Promise<void> {
   // Step 6: Client decapsulates DEK once per hour
   console.log("\n[6] Simulating Client query logs & batch decryption...");
   const tDecaps0 = performance.now();
-  const clientSharedSecret = ml_kem768_p256.decapsulate(enc.cipherText, unwrappedSeed);
-  const clientDek = await deriveDekFromSharedSecret(clientSharedSecret);
+  const clientSharedSecret = ml_kem1024.decapsulate(enc.cipherText, recoveredKeys.secretKey);
+  const clientDek = await deriveDekFromSharedSecret(clientSharedSecret, "SHA-384", "obex-cnsa2-dek-v3");
   const tDecaps = performance.now() - tDecaps0;
-  console.log(`    ✓ KEM Decapsulation + DEK derivation: ${tDecaps.toFixed(2)} ms (cached per kem_key_id)`);
+  console.log(`    ✓ KEM Decapsulation + HKDF-SHA384 DEK derivation: ${tDecaps.toFixed(2)} ms (cached per kem_key_id)`);
 
   // Step 7: Client batch decrypts all 1,000 logs with cached DEK
   const tDecrypt0 = performance.now();
@@ -267,14 +279,76 @@ async function runTestSuite(): Promise<void> {
   assert.strictEqual(decryptedLegacy.client_ip, "1.2.3.4");
   console.log("    ✓ Legacy v1 log decrypted flawlessly with backward compatibility!");
 
-  // Step 7: PQC Enforcement & Anti-Downgrade Hardening Checks
-  console.log("\n[7] Verifying PQC enforcement & anti-downgrade safeguards...");
+  // Step 8b: Backward compatibility check via DecryptEngine (v3 primary + carried-over v2 P256-MLKEM768 + v1)
+  console.log("\n[8b] Testing DecryptEngine v3 + carried-over v2 (P256-MLKEM768) decryption...");
+  const v2Keys = ml_kem768_p256.keygen();
+  const v2Enc = ml_kem768_p256.encapsulate(v2Keys.publicKey);
+  const v2Dek = await deriveDekFromSharedSecret(v2Enc.sharedSecret, "SHA-256", "obex-pqc-dek-v2");
+  const v2Payload = await encryptLogWithDek(v2Dek, {
+    domain: "legacy-v2-p256-mlkem768.example",
+    client_ip: "198.51.100.77",
+  });
+  const ks = new KeyStore();
+  ks.setPrivateKey("account", {
+    alg: "ML-KEM-1024",
+    seedBase64: toBase64(seed),
+    legacyV2SeedBase64: toBase64(v2Keys.secretKey),
+  });
+  const decEngine = new DecryptEngine(ks);
+  const decV3 = await decEngine.decryptLogEntry("prof-compat", {
+    id: 1,
+    timestamp: Math.floor(Date.now() / 1000),
+    client_ip: "",
+    geo_country: "",
+    domain: "",
+    record_type: "A",
+    action: "PASS",
+    encrypt_version: 3,
+    kem_key_id: "kem_v3_1",
+    kem_ct: toBase64(enc.cipherText),
+    encrypted_payload: encryptedPayloads[0],
+  });
+  assert.strictEqual(decV3.domain, "user-device-0.internal.corp.com");
+  const decV2 = await decEngine.decryptLogEntry("prof-compat", {
+    id: 2,
+    timestamp: Math.floor(Date.now() / 1000),
+    client_ip: "",
+    geo_country: "",
+    domain: "",
+    record_type: "A",
+    action: "PASS",
+    encrypt_version: 2,
+    kem_key_id: "kem_v2_1",
+    kem_ct: toBase64(v2Enc.cipherText),
+    encrypted_payload: v2Payload,
+  });
+  assert.strictEqual(decV2.domain, "legacy-v2-p256-mlkem768.example");
+  assert.strictEqual(decV2.client_ip, "198.51.100.77");
+  console.log("    ✓ DecryptEngine decrypted both v3 (ML-KEM-1024) and carried-over v2 (P256-MLKEM768)!");
 
-  // 7a. isValidE2eePublicKey rejects classical P-256 by default
+  // Step 7: PQC Enforcement & Anti-Downgrade Hardening Checks
+  console.log("\n[7] Verifying CNSA 2.0 ML-KEM-1024 enforcement & anti-downgrade safeguards...");
+
+  // 7a. isValidE2eePublicKey requires CNSA 2.0 ML-KEM-1024 (1568B) and rejects v2 / v1 by default
   assert.strictEqual(
-    isValidE2eePublicKey({ alg: "P256-MLKEM768", pqc_pk: toBase64(keys.publicKey) }),
+    isValidE2eePublicKey({ alg: "ML-KEM-1024", pqc_pk: toBase64(keys.publicKey) }),
     true,
-    "Valid 1249-byte P256-MLKEM768 key must pass validation"
+    "Valid 1568-byte ML-KEM-1024 key must pass validation"
+  );
+  assert.strictEqual(
+    isValidE2eePublicKey({ alg: "ML-KEM-1024", pqc_pk: toBase64(v2Keys.publicKey) }),
+    false,
+    "ML-KEM-1024 header with wrong 1249-byte key length must be rejected"
+  );
+  assert.strictEqual(
+    isValidE2eePublicKey({ alg: "P256-MLKEM768", pqc_pk: toBase64(v2Keys.publicKey) }),
+    false,
+    "New E2EE initialization must reject legacy v2 P256-MLKEM768 by default"
+  );
+  assert.strictEqual(
+    isValidE2eePublicKey({ alg: "P256-MLKEM768", pqc_pk: toBase64(v2Keys.publicKey) }, { allowLegacyV2: true }),
+    true,
+    "Legacy v2 opt-in must still recognize 1249-byte P256-MLKEM768 key"
   );
   assert.strictEqual(
     isValidE2eePublicKey(userLegacyPubJwk),

@@ -16,7 +16,7 @@ description: Feature comparison between DNS Worker's Cloudflare Workers Edge (Se
 | **Maintenance Overhead** | No OS patching, firewalls, or daemon management | Self-managed OS, TLS certificates, and `systemd` service |
 | **Router / LAN Integration** | Forward via DoH client (`cloudflared`, AdGuard Home, OpenWrt) | **Direct UDP/TCP 53** (point router DNS directly to host IP) |
 | **Android Private DNS** | Supported via DoH clients or compatible OS releases | **Native DoT 853** with SNI routing (`<token>.dns.example.com`) |
-| **Post-Quantum Zero-Knowledge E2EE** | ✅ NIST FIPS 203 **P256-MLKEM768** + Passkey WebAuthn | ✅ NIST FIPS 203 **P256-MLKEM768** + Passkey WebAuthn |
+| **Post-Quantum Zero-Knowledge E2EE** | ✅ CNSA 2.0 **ML-KEM-1024** + Passkey WebAuthn | ✅ CNSA 2.0 **ML-KEM-1024** + Passkey WebAuthn |
 | **Local-First Web Dashboard** | ✅ In-browser SQLite WASM + OPFS local queries | ✅ In-browser SQLite WASM + OPFS local queries |
 | **Cost & Infrastructure** | Fits Cloudflare free tier quotas | Runs on existing VPS, mini-PC, or home NAS |
 

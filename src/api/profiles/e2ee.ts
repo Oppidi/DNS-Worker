@@ -111,7 +111,7 @@ export async function handleProfileE2eeRequest(
       });
     }
     if (!isValidE2eePublicKey(publicKey)) {
-      return new Response("Invalid E2EE public key format (requires P256-MLKEM768)", { status: 400 });
+      return new Response("Invalid E2EE public key format (requires ML-KEM-1024)", { status: 400 });
     }
 
     // Verify the passkey belongs to this user

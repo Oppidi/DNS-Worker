@@ -200,7 +200,7 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 | `PATCH` | `/api/account/user-lists/:id` | Bearer + CSRF | 更新用户级过滤列表状态（如启用 / 停用）。 |
 | `DELETE` | `/api/account/user-lists/:id` | Bearer + CSRF | 删除用户级过滤列表。 |
 | `GET` | `/api/account/e2ee/status` | Bearer | 查询账户级 E2EE 状态与密钥封装情况。 |
-| `GET` | `/api/account/e2ee/wrapped-key` | Bearer | 获取通过 Passkey PRF 封装的 ML-KEM-768 私钥（`?passkey_id=...`，未指定或未命中时回退至同用户其他密钥）。 |
+| `GET` | `/api/account/e2ee/wrapped-key` | Bearer | 获取通过 Passkey PRF 封装的 ML-KEM-1024 私钥（`?passkey_id=...`，未指定或未命中时回退至同用户其他密钥）。 |
 | `GET` | `/api/account/e2ee/recovery-wrapped-key` | Bearer | 获取由恢复密钥封装的私钥副本。 |
 | `POST` | `/api/account/e2ee/init` | Bearer + CSRF | 初始化账户 E2EE 封装密钥。 |
 | `POST` | `/api/account/e2ee/wrap` | Bearer + CSRF | 追加保存 Passkey PRF 封装的新私钥副本。 |

@@ -200,7 +200,7 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 | `PATCH` | `/api/account/user-lists/:id` | Bearer + CSRF | Updates a user-level filter list (e.g., enabled state). |
 | `DELETE` | `/api/account/user-lists/:id` | Bearer + CSRF | Removes a user-level filter list. |
 | `GET` | `/api/account/e2ee/status` | Bearer | Returns account-level E2EE state and wrapped-key availability. |
-| `GET` | `/api/account/e2ee/wrapped-key` | Bearer | Retrieves the Passkey PRF-wrapped ML-KEM-768 private key (`?passkey_id=...`, with user fallback). |
+| `GET` | `/api/account/e2ee/wrapped-key` | Bearer | Retrieves the Passkey PRF-wrapped ML-KEM-1024 private key (`?passkey_id=...`, with user fallback). |
 | `GET` | `/api/account/e2ee/recovery-wrapped-key` | Bearer | Retrieves the recovery-wrapped key material. |
 | `POST` | `/api/account/e2ee/init` | Bearer + CSRF | Initializes account E2EE wrapped key material. |
 | `POST` | `/api/account/e2ee/wrap` | Bearer + CSRF | Stores an additional Passkey PRF-wrapped key copy. |

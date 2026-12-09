@@ -148,7 +148,7 @@ async function sealSingleLogEntry(
     if ("pqc_pk" in pubKey) {
       if (activeDek) {
         const encrypted = await encryptSensitiveLogDataWithDek(activeDek.dek, sensitiveData);
-        log.encrypt_version = 2;
+        log.encrypt_version = activeDek.encryptVersion;
         log.kem_key_id = activeDek.kemKeyId;
         log.encrypted_payload = encrypted;
         encryptedOk = true;
@@ -308,7 +308,7 @@ export async function flushLogBatch(env: Env, ctx?: ExecutionContext): Promise<v
           const pubKey = await getProfileLogPublicKey(env.DB, pid);
           keyMap.set(pid, pubKey);
           if (pubKey && "pqc_pk" in pubKey) {
-            const activeDek = await ensureActiveDek(env.DB, pid, pubKey.pqc_pk);
+            const activeDek = await ensureActiveDek(env.DB, pid, pubKey.pqc_pk, pubKey.alg);
             if (activeDek) {
               dekMap.set(pid, activeDek);
             } else {
@@ -440,7 +440,7 @@ export function enqueueLog(
       if (pubKey) {
         let activeDek: ActiveDek | null = null;
         if ("pqc_pk" in pubKey) {
-          activeDek = await ensureActiveDek(env.DB, log.profile_id, pubKey.pqc_pk);
+          activeDek = await ensureActiveDek(env.DB, log.profile_id, pubKey.pqc_pk, pubKey.alg);
         }
         await sealSingleLogEntry(log, pubKey, activeDek);
       }

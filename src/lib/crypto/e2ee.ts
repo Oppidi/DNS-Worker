@@ -13,17 +13,17 @@ export * from './e2ee/pqc';
 import { fromBase64 } from './e2ee/base64';
 
 /**
- * Validates that a client-supplied E2EE public key is a valid 1249-byte P256-MLKEM768 hybrid public key.
- * Rejects legacy classical-only ECDH P-256 public keys on new initialization by default so storage-layer E2EE
- * cannot be downgraded, while retaining optional legacy validation for compatibility checks.
+ * Validates that a client-supplied E2EE public key is a valid 1,568-byte pure ML-KEM-1024
+ * (CNSA 2.0 / FIPS 203) public key. Optionally permits legacy 1,249-byte P256-MLKEM768 or
+ * classical ECDH P-256 JWK keys when explicitly requested for compatibility verification.
  *
  * @param rawPublicKey - Parsed object or JSON string representing the client E2EE public key.
- * @param options - Optional validation flags (`allowLegacyClassical` defaults to `false`).
- * @returns True if the public key conforms to P256-MLKEM768 (or allowed legacy P-256 JWK).
+ * @param options - Optional validation flags (`allowLegacyV2`, `allowLegacyClassical` default to `false`).
+ * @returns True if the public key matches the permitted algorithm and exact byte length.
  */
 export function isValidE2eePublicKey(
   rawPublicKey: unknown,
-  options?: { allowLegacyClassical?: boolean }
+  options?: { allowLegacyV2?: boolean; allowLegacyClassical?: boolean }
 ): boolean {
   let parsed: unknown = rawPublicKey;
   if (typeof rawPublicKey === 'string') {
@@ -39,12 +39,18 @@ export function isValidE2eePublicKey(
 
   const obj = parsed as Record<string, unknown>;
   if ('pqc_pk' in obj) {
-    if (obj.alg !== 'P256-MLKEM768' || typeof obj.pqc_pk !== 'string') {
+    if (typeof obj.pqc_pk !== 'string') {
       return false;
     }
     try {
       const bytes = fromBase64(obj.pqc_pk);
-      return bytes.byteLength === 1249;
+      if (obj.alg === 'ML-KEM-1024') {
+        return bytes.byteLength === 1568;
+      }
+      if (options?.allowLegacyV2 && obj.alg === 'P256-MLKEM768') {
+        return bytes.byteLength === 1249;
+      }
+      return false;
     } catch {
       return false;
     }

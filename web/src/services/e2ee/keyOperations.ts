@@ -3,37 +3,53 @@
  * @description Local cryptographic key generation, wrapping, and unwrapping operations for Web Client E2EE.
  */
 
-import { ml_kem768_p256 } from "@noble/post-quantum/hybrid.js";
+import { ml_kem1024 } from "@noble/post-quantum/ml-kem.js";
 import { toBase64 } from "./crypto";
 import type { UnlockedPrivateKey } from "./types";
 import { zeroizeBuffer } from "../../utils/memory";
 
 export interface GeneratedPqcPayload {
   publicKeyPayload: {
-    alg: "P256-MLKEM768";
+    alg: "ML-KEM-1024";
     pqc_pk: string;
   };
   privateKeyObj: UnlockedPrivateKey;
 }
 
+export interface LegacyKeyCarryover {
+  legacyV2SeedBase64?: string;
+  legacyKey?: JsonWebKey;
+}
+
 /**
- * Generates a post-quantum P256-MLKEM768 keypair and constructs public/private key structures.
+ * Generates a CNSA 2.0 pure ML-KEM-1024 keypair from a 64-byte CSPRNG seed,
+ * optionally carrying forward legacy v2 (P256-MLKEM768) and v1 (P-256) keys for historical log decryption.
  */
-export function generatePqcKeyPairPayload(legacyKey?: JsonWebKey): GeneratedPqcPayload {
-  const pqcKeys = ml_kem768_p256.keygen();
+export function generatePqcKeyPairPayload(
+  carryover?: JsonWebKey | LegacyKeyCarryover
+): GeneratedPqcPayload {
+  const seed = crypto.getRandomValues(new Uint8Array(64));
+  const pqcKeys = ml_kem1024.keygen(seed);
   try {
     const publicKeyPayload = {
-      alg: "P256-MLKEM768" as const,
+      alg: "ML-KEM-1024" as const,
       pqc_pk: toBase64(pqcKeys.publicKey),
     };
+    const legacyOptions: LegacyKeyCarryover =
+      carryover && "kty" in carryover
+        ? { legacyKey: carryover as JsonWebKey }
+        : (carryover as LegacyKeyCarryover) || {};
+
     const privateKeyObj: UnlockedPrivateKey = {
-      alg: "P256-MLKEM768",
-      seedBase64: toBase64(pqcKeys.secretKey),
-      ...(legacyKey ? { legacyKey } : {}),
+      alg: "ML-KEM-1024",
+      seedBase64: toBase64(seed),
+      ...(legacyOptions.legacyV2SeedBase64 ? { legacyV2SeedBase64: legacyOptions.legacyV2SeedBase64 } : {}),
+      ...(legacyOptions.legacyKey ? { legacyKey: legacyOptions.legacyKey } : {}),
     };
 
     return { publicKeyPayload, privateKeyObj };
   } finally {
+    zeroizeBuffer(seed);
     zeroizeBuffer(pqcKeys.secretKey);
   }
 }

@@ -140,7 +140,7 @@ The table below estimates the **database rows read and written per 1,000 incomin
 | Scenario (per 1,000 DNS Queries) | Rows Read (Hot L1/L2 Cache) | Rows Read (Cold Isolates / Hourly Cron) | Rows Written (D1 / Serverfull SQLite) | Rows Written (TursoDB / Limbo) | Key Drivers |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Plaintext Logs (Full Logging)** | **~0 – 50** | **~1,200 – 6,000** | **~1,020 – 1,150** | **~2,020 – 2,150** | 1× `logs` insert per query + hourly Cron `aggregateHourlyRollups` scan & summary (`action`, `client`, `dest`, `domain`, `isp`). |
-| **E2EE Enabled (`P256-MLKEM768`, Full Logging)** | **~0 – 60** | **~1,050 – 3,000** | **~1,005 – 1,090** | **~2,005 – 2,090** | `logs` payload is encrypted; Cron only aggregates plaintext `action` buckets (skips `client`/`dest`/`isp`/`domain`). Adds **1 `kem_keys` insert per cold isolate/hour** (~3–4 rows/key). |
+| **E2EE Enabled (`ML-KEM-1024`, Full Logging)** | **~0 – 60** | **~1,050 – 3,000** | **~1,005 – 1,090** | **~2,005 – 2,090** | `logs` payload is encrypted; Cron only aggregates plaintext `action` buckets (skips `client`/`dest`/`isp`/`domain`). Adds **1 `kem_keys` insert per cold isolate/hour** (~3–4 rows/key). |
 | **Skip `PASS` Logs (`skip_log_on_pass` Enabled, ~35–40% Block Rate)** | **~0 – 50** | **~450 – 2,200** | **~350 – 450** | **~700 – 850** | Normal `PASS` queries never touch `logs` or `hourly_rollups`. Compatible with both Plaintext and E2EE (with E2EE, add isolate `kem_keys` overhead). |
 | **Zero Retention (`log_retention_days = 0`)** | **~0 – 50** | **~0 – 500** | **~1 – 3** | **~2 – 5** | Completely skips `logs`, `hourly_rollups`, and `kem_keys`; only hourly-throttled `users.last_active_at` activity tracking writes to the DB. |
 

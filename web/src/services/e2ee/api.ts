@@ -49,7 +49,7 @@ export class E2eeApi {
   }
 
   /**
-   * Initializes and enables E2EE at the user/account level using P256-MLKEM768.
+   * Initializes and enables E2EE at the user/account level using ML-KEM-1024 (CNSA 2.0).
    */
   async enableUserE2ee(passkeyIdOverride?: string): Promise<boolean> {
     const status = await this.getUserStatus();
@@ -78,7 +78,7 @@ export class E2eeApi {
   }
 
   /**
-   * Generates a new P256-MLKEM768 keypair and wraps it with the user's Passkey,
+   * Generates a new ML-KEM-1024 keypair and wraps it with the user's Passkey,
    * upgrading from legacy ECDH P-256 or rotating the active post-quantum keypair.
    */
   async rotateUserE2eeKey(passkeyIdOverride?: string): Promise<boolean> {
@@ -193,7 +193,7 @@ export class E2eeApi {
   }
 
   /**
-   * Initializes account-level E2EE using a fresh Recovery Key and P256-MLKEM768 key pair.
+   * Initializes account-level E2EE using a fresh Recovery Key and ML-KEM-1024 key pair.
    */
   async initUserE2eeWithRecoveryKey(plaintextRecoveryKey: string): Promise<boolean> {
     const { publicKeyPayload, recovery } =

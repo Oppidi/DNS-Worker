@@ -41,7 +41,7 @@ import { Card, CardGrid } from '@astrojs/starlight/components';
     支持在 Cloudflare Workers & D1 无服务器边缘环境运行，也支持在自有 Linux / Windows 主机以 Serverfull 模式独立部署。
   </Card>
   <Card title="后量子零知识 E2EE" icon="shield">
-    基于 NIST FIPS 203 **P256-MLKEM768** 混合格密码学与硬件通行密钥（Passkey / WebAuthn），日志仅在用户授权设备上解密。
+    基于 CNSA 2.0 / NIST FIPS 203 **ML-KEM-1024** 格密码学与硬件通行密钥（Passkey / WebAuthn），日志仅在用户授权设备上解密。
   </Card>
   <Card title="本地优先分析 (OPFS)" icon="laptop">
     浏览器内置 SQLite（WASM + OPFS）在 Web Worker 中存储已解密的查询日志，本地完成筛选与统计图表聚合，减少服务端数据库读取开销。

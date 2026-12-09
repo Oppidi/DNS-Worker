@@ -1,7 +1,7 @@
 /**
  * @file e2eeCrypto.worker.ts
- * @description Isolated Web Worker sandbox for E2EE private keys, P256-MLKEM768 keygen/decapsulation,
- * DEK caching, key wrapping/unwrapping, and DNS log decryption.
+ * @description Isolated Web Worker sandbox for E2EE private keys, CNSA 2.0 ML-KEM-1024 keygen/decapsulation,
+ * legacy P256-MLKEM768 / P-256 fallback decryption, DEK caching, key wrapping/unwrapping, and DNS log decryption.
  * Keeps plaintext private key material out of the main UI thread's V8 heap.
  */
 
@@ -14,6 +14,11 @@ import {
   wrapPrivateKeyWithKek,
   unwrapPrivateKeyWithKek,
 } from "../services/e2ee/keyOperations";
+import {
+  extractLegacyCarryover,
+  summarizeUnlockedKey,
+  type UnlockedKeySummary,
+} from "../services/e2ee/keyCompatibility";
 import {
   wrapPrivateKeyWithRecoveryKey,
   unwrapPrivateKeyWithRecoveryKey,
@@ -53,10 +58,8 @@ type WorkerRequest =
 const keyStore = new KeyStore();
 const decryptEngine = new DecryptEngine(keyStore);
 
-function isActiveKeyPqc(): boolean {
-  const current = keyStore.getPrivateKey("account");
-  if (!current) return false;
-  return "seedBase64" in current;
+function getActiveKeySummary(): UnlockedKeySummary {
+  return summarizeUnlockedKey(keyStore.getPrivateKey("account"));
 }
 
 if (typeof self !== "undefined") {
@@ -89,7 +92,8 @@ if (typeof self !== "undefined") {
         if (before && !after) {
           decryptEngine.clearDekCache();
         }
-        data = { unlocked: after, isPqc: isActiveKeyPqc() };
+        const summary = getActiveKeySummary();
+        data = { unlocked: after, ...summary, isPqc: summary.keyAlg !== null && summary.keyAlg !== "ECDH-P256" };
         break;
       }
 
@@ -99,7 +103,8 @@ if (typeof self !== "undefined") {
           const { publicKeyPayload, privateKeyObj } = generatePqcKeyPairPayload();
           const wrapped = await wrapPrivateKeyWithKek(kekBuffer, privateKeyObj);
           keyStore.setPrivateKey(profileKey, privateKeyObj);
-          data = { publicKeyPayload, ...wrapped, isPqc: true };
+          const summary = summarizeUnlockedKey(privateKeyObj);
+          data = { publicKeyPayload, ...wrapped, ...summary, isPqc: true };
         } finally {
           zeroizeBuffer(kekBuffer);
         }
@@ -111,7 +116,8 @@ if (typeof self !== "undefined") {
         const { publicKeyPayload, privateKeyObj } = generatePqcKeyPairPayload();
         const recovery = await wrapPrivateKeyWithRecoveryKey(privateKeyObj, plaintextRecoveryKey);
         keyStore.setPrivateKey("account", privateKeyObj);
-        data = { publicKeyPayload, recovery, isPqc: true };
+        const summary = summarizeUnlockedKey(privateKeyObj);
+        data = { publicKeyPayload, recovery, ...summary, isPqc: true };
         break;
       }
 
@@ -119,16 +125,12 @@ if (typeof self !== "undefined") {
         const { kekBuffer } = event.data.payload;
         try {
           const currentKey = keyStore.getPrivateKey("account");
-          let legacyKey: JsonWebKey | undefined;
-          if (currentKey && "kty" in currentKey) {
-            legacyKey = currentKey as JsonWebKey;
-          } else if (currentKey && "legacyKey" in currentKey) {
-            legacyKey = currentKey.legacyKey;
-          }
-          const { publicKeyPayload, privateKeyObj } = generatePqcKeyPairPayload(legacyKey);
+          const carryover = extractLegacyCarryover(currentKey);
+          const { publicKeyPayload, privateKeyObj } = generatePqcKeyPairPayload(carryover);
           const wrapped = await wrapPrivateKeyWithKek(kekBuffer, privateKeyObj);
           keyStore.setPrivateKey("account", privateKeyObj);
-          data = { publicKeyPayload, ...wrapped, isPqc: true };
+          const summary = summarizeUnlockedKey(privateKeyObj);
+          data = { publicKeyPayload, ...wrapped, ...summary, isPqc: true };
         } finally {
           zeroizeBuffer(kekBuffer);
         }
@@ -145,7 +147,8 @@ if (typeof self !== "undefined") {
             new Uint8Array(ivBuffer)
           );
           keyStore.setPrivateKey(profileKey, privKey);
-          data = { unlocked: true, isPqc: "seedBase64" in privKey };
+          const summary = summarizeUnlockedKey(privKey);
+          data = { unlocked: true, ...summary, isPqc: summary.keyAlg !== "ECDH-P256" };
         } finally {
           zeroizeBuffers(kekBuffer, altKekBuffer, ciphertextBuffer, ivBuffer);
         }
@@ -161,7 +164,8 @@ if (typeof self !== "undefined") {
           plaintextRecoveryKey
         );
         keyStore.setPrivateKey("account", privKey);
-        data = { unlocked: true, isPqc: "seedBase64" in privKey };
+        const summary = summarizeUnlockedKey(privKey);
+        data = { unlocked: true, ...summary, isPqc: summary.keyAlg !== "ECDH-P256" };
         break;
       }
 
