@@ -54,6 +54,8 @@ export function useE2eeCardState({
     processing,
     isUnlocked: statusHook.isUnlocked,
     isPqc: statusHook.isPqc,
+    keyAlg: statusHook.keyAlg,
+    isCnsa2: statusHook.isCnsa2,
     isLogsE2eeEnabled: statusHook.isLogsE2eeEnabled,
     hasPasskey: statusHook.hasPasskey,
     isDisableAlertOpen: statusHook.isDisableAlertOpen,

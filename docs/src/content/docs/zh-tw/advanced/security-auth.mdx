@@ -40,7 +40,8 @@ sequenceDiagram
 ### 核心安全防線
 - **硬體通行金鑰 (WebAuthn)**：支援 Touch ID、Face ID、Windows Hello 及 YubiKey 生物認證，徹底阻斷撞庫與釣魚攻擊。
 - **隨機數防重放**：所有敏感操作均包含加密隨機數，杜絕重放攻擊。
-- **非可匯出 Web Crypto 金鑰**：前端私鑰運算（如後量子 ML-KEM、AES-GCM 日誌解密）在獨立 Web Worker 中使用不可匯出的 Web Crypto API 原生物件執行。
+- **非可匯出 Web Crypto 金鑰與 E2EE 零明文落盤**：前端私鑰運算（如後量子 ML-KEM、AES-GCM 日誌解密）在獨立 Web Worker 中使用不可匯出的 Web Crypto API 原生物件執行；開啟 E2EE 後本地 SQLite WASM 強制執行在純記憶體瞬態模式（不向 OPFS 寫入明文），並在鎖定、逾時或 `pagehide` 時自動清空本地資料與快取。
+- **客戶端直連圖示與嚴格 CSP 防護**：站點圖示直接由瀏覽器向 `https://icons.duckduckgo.com/ip3/` 請求（由 Service Worker 配合 `credentials: "omit"` 與 `no-referrer` 在本地快取），並嚴格過濾內網域名、IP 與 `.arpa` 記錄，徹底消除向後端洩漏解密域名明文的風險；同時回應標頭 `Content-Security-Policy` 強制執行 `script-src-attr 'none'`、`object-src 'none'` 與 `base-uri 'self'`。
 - **單次重新整理令牌輪換 (RTR)**：Refresh Token 具備一次性屬性，每次換髮新 Token 時舊 Token 立即吊銷。
 - **併發寬限視窗**：在多瀏覽器標籤頁併發請求時，通過原子 15 秒寬限期（`ROTATION_GRACE_PERIOD_SECONDS = 15`）避免誤判登出。
 
@@ -86,7 +87,7 @@ flowchart TD
 | **主密碼服務端儲存與校驗** | **PBKDF2-HMAC-SHA256**（100,000 次迭代，256-bit，16 位元組 CSPRNG 隨機鹽） | 鹽與摘要拼接後 Base64 儲存，採用恆定時間位元組比較校驗；無密碼賬號生成 64 字元 CSPRNG 佔位串後再雜湊 |
 | **密碼洩露 k-匿名檢查** | **SHA-1**（本地截斷前 5 位 hex 字首） | 註冊與改密前本地計算 SHA-1 字首並查詢 Have I Been Pwned Range API，僅傳送前 5 位雜湊字首 |
 | **鎖屏 PIN 碼（4 位數字）** | 設定：**PBKDF2-HMAC-SHA256**（600,000 次迭代，256-bit，小寫 `userId` 作鹽）<br />解鎖：**PBKDF2-HMAC-SHA256**（10,000 次迭代，256-bit，小寫 `nonce` 作鹽） | 解鎖採用 Nonce 挑戰-響應 + 恆定時間比對；相容舊版 Base64 SHA-256+Salt / PBKDF2 並在驗證成功時自動升級 |
-| **30 位應急恢復金鑰** | 格式：5 組 6 位數字（前 5 位 `crypto.getRandomValues`，第 6 位 **Modulo 11** 校驗位）<br />儲存：**SHA-256** 不可逆摘要 + 服務端信封加密 | 規範化去分隔符與空白並轉大寫後計算 SHA-256 存庫；用於登入恢復後立即單次輪換並使舊金鑰失效 |
+| **128-bit BIP-39 恢復助記詞** | 格式：**12 個 BIP-39 英文單詞**（128-bit CSPRNG 熵 + 4-bit **SHA-256** 校驗和；相容舊版 30 位模 11 數字金鑰）<br />儲存：每金鑰 16 位元組隨機加鹽 **SHA-256**（`v2:<salt>:<digest>`）+ 服務端信封加密 | 統一規範化並帶隨機鹽計算 SHA-256 後加密存庫，所有輸入框提交前強制執行校驗和校驗，單次使用後立即自動輪換 |
 
 ### 3.2 多因素認證（MFA）、令牌與會話安全
 
@@ -95,16 +96,16 @@ flowchart TD
 | **TOTP 動態口令（RFC 6238）** | **HMAC-SHA1**（20 位元組 / 160-bit CSPRNG 金鑰 Base32 編碼，30 秒步長，6 位動態截斷）<br />傳輸雜湊：**SHA-256**（`token + uuidSalt`） | 允許 ±1 個時間步長並記錄 90 秒單次防重放鍵；客戶端提交可先做加鹽 SHA-256 雜湊傳輸 |
 | **WebAuthn / Passkey** | **ES256**（COSE `-7`：ECDSA P-256 + SHA-256，支援 DER 轉 IEEE P1363）<br />**RS256**（COSE `-257`：RSASSA-PKCS1-v1_5 + SHA-256）<br />RP ID / ClientData 摘要：**SHA-256** | 校驗 `rpIdHash`、`challenge`、`origin`、HTTPS、UP/UV 標誌與單調遞增 `signCount`，並啟用 **PRF 擴充套件**用於客戶端 E2EE 金鑰解封 |
 | **JWT 訪問令牌** | 金鑰派生：**SHA-256**（`${JWT_SECRET}:DNS_WORKER_JWT_KEY_SALT_v1` → 256-bit）<br />簽名演算法：**HMAC-SHA512（HS512）** | 拒絕預設佔位金鑰與空金鑰，驗證簽名及 `exp` 過期時間 |
-| **會話審計脫敏雜湊** | **PBKDF2-HMAC-SHA256**（100 次迭代，256-bit，`userId` 作確定性鹽） | 生成 `sessionHash` 用於活動日誌去標識化關聯，避免日誌直接記錄明文 Session ID |
+| **會話審計脫敏雜湊** | **加鹽 SHA-256**（`dns-worker-session-v2:${userId}:${sessionId}`） | 生成域隔離加鹽 `sessionHash` 用於活動日誌去標識化關聯，避免日誌直接記錄明文 Session ID |
 | **隨機憑據與路由分片** | Access Key：`crypto.getRandomValues` 無偏取樣 **z-base-32** 字元集<br />Session ID / Nonce / CSRF：Web Crypto CSPRNG<br />DO 分片路由：32-bit **FNV-1a**（非密碼學雜湊） | z-base-32 掩碼 `0x1f` 消除取模偏差；`AccessKeyRegistry` Durable Object 通過 FNV-1a 均勻分片至 16 個例項 |
 
 ### 3.3 日誌端到端加密（E2EE）與傳輸保護
 
 | 層級 | 演算法與關鍵引數 | 安全機制說明 |
 | :--- | :--- | :--- |
-| **後量子混合 E2EE（當前標準）** | KEM：**P256-MLKEM768**（ECDH P-256 + NIST FIPS 203 ML-KEM-768；1249B 公鑰 / 1153B 密文 / 32B 共享秘密與私鑰種子）<br />DEK 派生：**HKDF-SHA256**（`info: "obex-pqc-dek-v2"` → 256-bit AES-GCM）<br />日誌密文：**AES-256-GCM**（12 位元組隨機 IV） | DEK 僅駐留 Worker Isolate 記憶體並每小時輪換，資料庫僅存 `kem_ct`；更多細節見 [後量子零知識 E2EE](/DNS-Worker/zh-tw/advanced/pqc-e2ee/) |
-| **經典日誌 E2EE（相容模式）** | **ECDH P-256**（每條日誌生成臨時金鑰對）+ **AES-256-GCM**（256-bit，12 位元組 IV） | 相容早期未升級為混合格密碼的 ECDH P-256 加密日誌條目 |
-| **客戶端私鑰包裹（Key Wrapping）** | Passkey 模式：**WebAuthn PRF** 擴充套件（32 位元組賬戶/Profile 鹽匯出 KEK）+ **AES-256-GCM**<br />恢復金鑰模式：**PBKDF2-HMAC-SHA256**（100,000 次迭代，16 位元組隨機鹽）+ **AES-256-GCM** | 在獨立 Web Worker（`e2eeCrypto.worker.ts`）內執行解封與解密，關鍵緩衝區使用後執行記憶體清零 |
+| **CNSA 2.0 後量子 E2EE（當前標準 `v3`）** | KEM：**ML-KEM-1024**（NIST FIPS 203 純格密碼；1568B 公鑰 / 1568B `BLOB` 密文 / 32B 共享秘密 / 64B 私鑰種子）<br />DEK 派生：**HKDF-SHA384**（`info: "obex-cnsa2-dek-v3"` → 256-bit AES-GCM）<br />日誌密文：**AES-256-GCM**（12 位元組隨機 IV） | DEK 僅駐留 Worker Isolate 記憶體並按 `E2EE_DEK_TTL_SEC`（預設 4 小時）定時輪換，資料庫僅以二進位 `BLOB` 存 `kem_ct`；更多細節見 [關於後量子抵禦](/DNS-Worker/zh-tw/advanced/pqc-e2ee/) |
+| **歷史 E2EE（相容模式 `v1`/`v2`）** | `v2`：**P256-MLKEM768**（1249B 公鑰 / 1153B 密文）+ **HKDF-SHA256**（`info: "obex-pqc-dek-v2"`）<br />`v1`：**ECDH P-256**（單條臨時金鑰對）+ **AES-256-GCM**（256-bit，12 位元組 IV） | 相容解密升級前的歷史 `P256-MLKEM768`（`v2`）與 `ECDH P-256`（`v1`）加密日誌（輪換金鑰時自動攜帶舊金鑰種子） |
+| **客戶端私鑰包裹（Key Wrapping）** | Passkey 模式：**WebAuthn PRF** 擴充套件（32 位元組賬戶/Profile 鹽匯出 KEK）+ **AES-256-GCM**<br />恢復金鑰模式：**HKDF-SHA256**（`hkdf-v1`，16 位元組隨機鹽；相容歷史 `pbkdf2-v1` 10 萬輪回退）+ **AES-256-GCM** | 在獨立 Web Worker（`e2eeCrypto.worker.ts`）內執行解封與解密，關鍵緩衝區使用後執行記憶體清零 |
 | **傳輸安全與 ECH** | DoH（HTTPS）與 DoT（TLS；Serverfull 使用 `node:crypto` `X509Certificate` 校驗證書及萬用字元域名）<br />Best-Effort ECH：**RFC draft-13（`0xfe0d`）** `ECHConfigList` 外層 `public_name` 重寫 | 在保留上游 KEM 公鑰與加密套件引數的前提下重寫外層 SNI 域名前置域 |
 
 ---
@@ -131,6 +132,10 @@ flowchart TD
   KEK_v2=bmV3ZXJzZWNyZXRrZXl2MmV4YW1wbGUxMjM0NTY3ODk=
   ```
   系統會自動識別數字最大的版本（`v2`）作為當前加密金鑰，同時保留對舊版本的解密支援。
+
+### `E2EE_DEK_TTL_SEC`
+- **型別**：`number`（預設：`14400` 秒 = 4 小時；合法範圍夾緊在 `60`s ~ `604800`s）
+- **職責**：控制 E2EE 臨時日誌加密 DEK 在服務端 Isolate 記憶體中的輪換時間窗（超時後重新封裝並向 `kem_keys` 寫入二進位 `BLOB` 密文）。
 
 ### `ACCESS_TOKEN_EXPIRATION_MINUTES`
 - **型別**：`number`（`wrangler.toml` 與 `.env.serverfull` 中配置為 `1` 分鐘；未配置時程式碼內預設回退為 `10` 分鐘）

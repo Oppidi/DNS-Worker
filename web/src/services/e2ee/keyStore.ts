@@ -112,11 +112,23 @@ export class KeyStore {
     if (!serverPublicKeyJson) return true;
     try {
       const parsed = typeof serverPublicKeyJson === "string" ? JSON.parse(serverPublicKeyJson) : serverPublicKeyJson;
-      const serverIsPqc = parsed.alg === "P256-MLKEM768" || Boolean(parsed.pqc_pk);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const keyIsPqc = "seedBase64" in sk || (sk as any).alg === "P256-MLKEM768";
-      if (serverIsPqc && !keyIsPqc) {
-        return false;
+      const serverAlg =
+        parsed.alg === "ML-KEM-1024"
+          ? "ML-KEM-1024"
+          : parsed.alg === "P256-MLKEM768" || Boolean(parsed.pqc_pk)
+          ? "P256-MLKEM768"
+          : "ECDH-P256";
+
+      if (!("seedBase64" in sk)) {
+        return serverAlg === "ECDH-P256";
+      }
+
+      const skAlg = sk.alg || "P256-MLKEM768";
+      if (serverAlg === "ML-KEM-1024") {
+        return skAlg === "ML-KEM-1024";
+      }
+      if (serverAlg === "P256-MLKEM768") {
+        return skAlg === "P256-MLKEM768" || Boolean(sk.legacyV2SeedBase64);
       }
       return true;
     } catch {

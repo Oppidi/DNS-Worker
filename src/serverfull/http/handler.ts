@@ -10,6 +10,7 @@ import { Env, ExecutionContext } from '../../types';
 import { extractClientIp, isTrustedProxySocket, sanitizeClientIp } from './clientIp';
 import { ACCESS_KEY_REGEX } from '../../utils/validator';
 import { buildAltSvcHeader, getMinHttpVersion } from '../../lib/httpVersion';
+import { isForcePqcEnabled } from '../../utils/tlsConfig';
 
 /**
  * Creates a shared request dispatch handler for Node.js http and https servers.
@@ -63,6 +64,15 @@ export function createHttpRequestHandler(
         res.setHeader('Connection', 'close');
         res.setHeader('Content-Type', 'text/plain; charset=utf-8');
         res.end(`Redirecting to ${targetUrl}`);
+        return;
+      }
+
+      // Enforce PQC-only TLS when FORCE_PQC=true (reject direct unencrypted HTTP requests)
+      if (isForcePqcEnabled(env) && proto !== 'https') {
+        res.statusCode = 426;
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.setHeader('Connection', 'close');
+        res.end('FORCE_PQC=true requires PQC-encrypted HTTPS (TLS 1.3 with X25519MLKEM768).');
         return;
       }
 

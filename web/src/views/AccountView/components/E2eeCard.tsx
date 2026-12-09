@@ -39,6 +39,8 @@ export const E2eeCard: React.FC<E2eeCardProps> = ({ user, onRefresh }) => {
     processing,
     isUnlocked,
     isPqc,
+    keyAlg,
+    isCnsa2,
     isLogsE2eeEnabled,
     hasPasskey,
     isDisableAlertOpen,
@@ -107,6 +109,8 @@ export const E2eeCard: React.FC<E2eeCardProps> = ({ user, onRefresh }) => {
             isLogsE2eeEnabled={isLogsE2eeEnabled}
             isUnlocked={isUnlocked}
             isPqc={isPqc}
+            keyAlg={keyAlg}
+            isCnsa2={isCnsa2}
             hasPasskey={hasPasskey}
             processing={processing}
             loading={loading}

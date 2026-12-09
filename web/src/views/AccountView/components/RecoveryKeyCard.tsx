@@ -15,6 +15,7 @@ import { Key, Lock, RefreshCw, Eye, EyeOff, Copy, Check, ShieldAlert, ShieldChec
 import { useTranslation } from "react-i18next";
 import type { UserInfo } from "../types";
 import { VerifyIdentityDialog } from "./VerifyIdentityDialog";
+import { RecoveryKeyDisplay } from "../../../components/RecoveryKeyDisplay";
 import {
   rotateRecoveryKey,
   type VerifyIdentityPayload
@@ -178,7 +179,7 @@ export const RecoveryKeyCard: React.FC<RecoveryKeyCardProps> = ({ user, onRefres
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <span className="text-xs font-semibold text-amber-800 dark:text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
               <ShieldAlert size={14} />
-              {t("account.recoveryKey.newKeyGenerated", "已生成全新 30 位恢复密钥（请立即保存）")}
+              {t("account.recoveryKey.newKeyGenerated", "已生成全新 12 词紧急恢复助记词（请立即保存）")}
             </span>
             <div className="flex items-center gap-1.5 flex-wrap">
               <Button
@@ -206,11 +207,7 @@ export const RecoveryKeyCard: React.FC<RecoveryKeyCardProps> = ({ user, onRefres
             </div>
           </div>
 
-          <div className="p-3 bg-white dark:bg-gray-900 rounded border border-amber-200 dark:border-amber-800/80 font-mono text-center text-lg sm:text-xl font-bold tracking-widest select-all text-gray-900 dark:text-gray-100">
-            {isMasked
-              ? "••••••-••••••-••••••-••••••-••••••"
-              : newKey}
-          </div>
+          <RecoveryKeyDisplay recoveryKey={newKey} isMasked={isMasked} />
 
           <p className="text-xs text-amber-700 dark:text-amber-400 flex items-center gap-1">
             <Lock size={14} className="shrink-0" />

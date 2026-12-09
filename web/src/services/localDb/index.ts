@@ -174,6 +174,16 @@ export class LocalDbService {
     return this.e2eeService.reDecryptLocalLogs(profileId);
   }
 
+  /** Enforces zero-plaintext-at-rest ephemeral memory SQLite when E2EE is active */
+  async enforceMemoryOnlyMode(): Promise<void> {
+    return this.bridge.enforceMemoryOnlyMode();
+  }
+
+  /** Returns whether volatile memory-only SQLite is enforced */
+  isMemoryOnlyMode(): boolean {
+    return this.bridge.isMemoryOnlyMode();
+  }
+
   /** Retrieves user-configured local storage retention days */
   getLocalRetentionDays(): number {
     return this.maintenanceService.getLocalRetentionDays();

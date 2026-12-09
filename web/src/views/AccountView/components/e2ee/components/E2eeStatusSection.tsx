@@ -9,6 +9,8 @@ export interface E2eeStatusSectionProps {
   isLogsE2eeEnabled: boolean;
   isUnlocked: boolean;
   isPqc: boolean;
+  keyAlg: "ML-KEM-1024" | "P256-MLKEM768" | "ECDH-P256";
+  isCnsa2: boolean;
   hasPasskey: boolean;
   processing: boolean;
   loading: boolean;
@@ -26,6 +28,8 @@ export const E2eeStatusSection: React.FC<E2eeStatusSectionProps> = ({
   isLogsE2eeEnabled,
   isUnlocked,
   isPqc,
+  keyAlg,
+  isCnsa2,
   hasPasskey,
   processing,
   loading,
@@ -84,23 +88,38 @@ export const E2eeStatusSection: React.FC<E2eeStatusSectionProps> = ({
           </span>
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="font-mono break-all sm:break-normal">
-              {isPqc ? "P256-MLKEM768 + AES-256-GCM" : "ECDH P-256 + AES-256-GCM"}
+              {keyAlg === "ML-KEM-1024"
+                ? "ML-KEM-1024 + AES-256-GCM"
+                : keyAlg === "P256-MLKEM768"
+                  ? "P256-MLKEM768 + AES-256-GCM"
+                  : "ECDH P-256 + AES-256-GCM"}
             </span>
-            {isPqc ? (
+            {isCnsa2 ? (
               <Tag minimal intent={Intent.PRIMARY} className="text-[10px] whitespace-nowrap">
-                {t("account.e2ee.pqcTag", "PQC / NIST FIPS 203")}
+                {t("account.e2ee.cnsa2Tag", "CNSA 2.0 / FIPS 203")}
               </Tag>
             ) : (
-              <Button
-                small
-                intent={Intent.PRIMARY}
-                minimal
-                icon={<RefreshCw size={12} />}
-                text={t("account.e2ee.upgradePqcBtn", "升级到后量子 (PQC)")}
-                loading={processing}
-                onClick={onUpgradeToPqc}
-                className="whitespace-nowrap"
-              />
+              <>
+                {isPqc && (
+                  <Tag minimal intent={Intent.WARNING} className="text-[10px] whitespace-nowrap">
+                    {t("account.e2ee.pqcTag", "PQC / NIST FIPS 203")}
+                  </Tag>
+                )}
+                <Button
+                  small
+                  intent={Intent.PRIMARY}
+                  minimal
+                  icon={<RefreshCw size={12} />}
+                  text={
+                    isPqc
+                      ? t("account.e2ee.upgradeCnsa2Btn", "升级到 CNSA 2.0 (ML-KEM-1024)")
+                      : t("account.e2ee.upgradePqcBtn", "升级到后量子 (ML-KEM-1024)")
+                  }
+                  loading={processing}
+                  onClick={onUpgradeToPqc}
+                  className="whitespace-nowrap"
+                />
+              </>
             )}
           </div>
         </div>

@@ -82,7 +82,7 @@ export async function ensureDemoPasskeys(env: Env, userId: string): Promise<Pass
 }
 
 /**
- * Enables Post-Quantum E2EE (`P256-MLKEM768`) idempotently across all Demo user profiles
+ * Enables Post-Quantum E2EE (`ML-KEM-1024`) idempotently across all Demo user profiles
  * and links wrapped key entries for every Demo passkey and recovery fallback.
  *
  * Preserves existing configuration if the Demo user already has `user_log_keys` rows
@@ -121,7 +121,7 @@ export async function ensureDemoE2ee(
   if (existingKeyProfiles.size === 0) {
     const pqcPair = generatePqcLogKeyPair();
     const publicKeyJson = JSON.stringify({
-      alg: "P256-MLKEM768",
+      alg: pqcPair.alg,
       pqc_pk: pqcPair.publicKeyBase64,
     });
     const keyCreatedAt = Math.max(1, nowSec - 18 * 86400);

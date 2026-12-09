@@ -214,26 +214,26 @@ DEMO_DOMAIN=dns.worker.domain
 
 ### 方案 1：Caddy 反向代理配置 (推薦首選)
 
-Caddy 原生支援自動申請和續期 Let's Encrypt / ZeroSSL 證書，並在 UDP 443 埠開啟 HTTP/3 (QUIC) 支援，同時相容 HTTP/2。配置簡潔，編輯 `/etc/caddy/Caddyfile`：
+Caddy 原生支援自動申請和續期 Let's Encrypt / ZeroSSL 證書，並在 UDP 443 埠開啟 HTTP/3 (QUIC) 支援，同時相容 HTTP/2。下面這份精簡配置**同時支援直連與 Cloudflare Proxy（小黃雲）+ Caddy 多級代理**，無需在配置中硬編碼 CDN IP 段，編輯 `/etc/caddy/Caddyfile`：
 
 ```caddy
 dns.example.com {
     reverse_proxy 127.0.0.1:10080 {
-        header_up Host {host}
         header_up X-Real-IP {remote_host}
-        header_up X-Forwarded-For {remote_host}
-        header_up X-Forwarded-Proto {scheme}
-        header_up CF-Connecting-IP {remote_host}
         header_up X-Http-Version {http.request.proto}
     }
 }
 ```
 
-> [!NOTE]
-> - `header_up X-Http-Version {http.request.proto}` 會把客戶端與 Caddy 之間真實的 HTTP/2 或 HTTP/3 協議版本透傳給 DNS Worker，避免經過本地 `127.0.0.1:10080` 的 HTTP/1.1 回源跳時觸發 RFC 8484 §5.2 的 `505 HTTP Version Not Supported`。若 Caddy 部署在 Docker 網橋或其他機器而非 `127.0.0.1`，請在 `.env` 中將 Caddy 的源 IP 加入 `TRUSTED_PROXIES`。
-> - DNS Worker 會自動識別並解析反代請求中的 `CF-Connecting-IP`、`X-Real-IP` 以及 `X-Forwarded-For`（最左側源 IP）。無論使用 Caddy 還是 Nginx，DNS 查詢日誌、活躍登入會話與安全審計記錄均會準確記錄客戶端真實外網 IP，而非 `127.0.0.1`。
+> [!WARNING]
+> **切勿使用 `{remote_host}` 覆寫 `CF-Connecting-IP` 或 `X-Forwarded-For`**：當 Cloudflare 代理位於 Caddy 前端時，Caddy 看到的 `{remote_host}` 是 Cloudflare 邊緣節點 IP（如 `104.22.x.x`、`172.70.x.x`）。保持不覆寫 `CF-Connecting-IP` 時，Caddy 會原樣透傳 Cloudflare 傳入的真實用戶端 IP；而用戶端直連時，DNS Worker 會自動回退讀取 `X-Real-IP` / `X-Forwarded-For`。
 
-過載 Caddy 即可生效：
+> [!NOTE]
+> - **防標頭偽造建議**：若前端啟用了 Cloudflare 代理，建議透過源站防火牆僅放行 Cloudflare 回源 / Cloudflare Tunnel / Authenticated Origin Pulls（或在 443 必須全網暴露且無源站防火牆時按需使用 `caddy-cloudflare-ip` 動態外掛或 `trusted_proxies`）；若確定**純直連、無任何 CDN 前置**，可在 `reverse_proxy` 內加入 `header_up -CF-Connecting-IP` 與 `header_up -True-Client-IP` 剝離用戶端偽造標頭。
+> - `header_up X-Http-Version {http.request.proto}` 會把用戶端與 Caddy 之間真實的 HTTP/2 或 HTTP/3 協議版本透傳給 DNS Worker，避免經過本地 `127.0.0.1:10080` 的 HTTP/1.1 回源跳時觸發 RFC 8484 §5.2 的 `505 HTTP Version Not Supported`。DNS Worker 已自動信任本地回環與 RFC 1918 內網位址段（含 Docker 網橋），僅當 Caddy 位於其他公網 IP 主機時才需將該 IP 加入 `.env` 的 `TRUSTED_PROXIES`。
+> - Caddy 預設會自動維護 `Host`、`X-Forwarded-Proto` 與 `X-Forwarded-For`，無需額外手動覆寫。
+
+重載 Caddy 即可生效：
 ```bash
 sudo systemctl reload caddy
 ```

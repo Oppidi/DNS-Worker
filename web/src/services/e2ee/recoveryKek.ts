@@ -8,6 +8,7 @@
 import type { UnlockedPrivateKey } from "./types";
 import { toBase64, fromBase64 } from "./crypto";
 import { zeroizeBuffer } from "../../utils/memory";
+import { normalizeRecoveryKeyForHash } from "../../../../src/lib/crypto/bip39";
 
 export type RecoveryKekScheme = "hkdf-v1" | "pbkdf2-v1";
 
@@ -44,7 +45,7 @@ export async function deriveRecoveryKek(
   salt: Uint8Array,
   scheme: RecoveryKekScheme = "hkdf-v1"
 ): Promise<CryptoKey> {
-  const normalized = plaintextRecoveryKey.replace(/[-\s]/g, "").toUpperCase().trim();
+  const normalized = normalizeRecoveryKeyForHash(plaintextRecoveryKey);
   const data = new TextEncoder().encode(normalized);
 
   try {

@@ -473,12 +473,12 @@ export default defineConfig({
               slug: 'advanced/tls-certs',
             },
             {
-              label: 'Post-Quantum Zero-Knowledge E2EE',
+              label: 'About Post-Quantum Resistance',
               translations: {
-                'zh-CN': '后量子零知识 E2EE',
-                'zh-cn': '后量子零知识 E2EE',
-                'zh-TW': '後量子零知識 E2EE',
-                'zh-tw': '後量子零知識 E2EE',
+                'zh-CN': '关于后量子抵御',
+                'zh-cn': '关于后量子抵御',
+                'zh-TW': '關於後量子抵禦',
+                'zh-tw': '關於後量子抵禦',
               },
               slug: 'advanced/pqc-e2ee',
             },

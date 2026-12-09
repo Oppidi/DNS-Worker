@@ -1,6 +1,7 @@
 import { isSafeUrlWithDnsCheck } from "./validator";
 import { getListFetcherUserAgent } from "../constants/version";
 import { parseAdGuardLine, AdGuardRuleKind, ParsedAdGuardRule } from "../lib/adguard";
+import { isForcePqcEnabled } from "./tlsConfig";
 
 const DEFAULT_SEGMENT_BYTES = 4 * 1024 * 1024; // 4 MB HTTP Range slice size
 
@@ -52,6 +53,8 @@ export interface FetchListOptions {
   initialTotalBytes?: number;
   /** 若源站资源在续传期间发生变化并从头返回 200 OK，先调用以重置累加器 */
   onReset?: () => void | Promise<void>;
+  /** 强制仅允许 HTTPS（结合严格 PQC 策略禁用 http:// 明文拉取与重定向） */
+  forcePqc?: boolean;
 }
 
 /**
@@ -142,7 +145,8 @@ async function performSafeFetch(
   initialUrl: string,
   extraHeaders: Record<string, string>,
   deadline: number,
-  allowstatuses?: Set<number>
+  allowstatuses?: Set<number>,
+  forcePqc: boolean = false
 ): Promise<FetchAttemptOutcome> {
   let activeUrl = initialUrl;
   let lastError: string | null = null;
@@ -162,6 +166,12 @@ async function performSafeFetch(
     try {
       let response: Response;
       while (true) {
+        if (forcePqc && !currentUrl.toLowerCase().startsWith("https://")) {
+          return {
+            finalUrl: currentUrl,
+            error: "FORCE_PQC=true forbids plaintext http:// list sync; HTTPS with PQC TLS is required.",
+          };
+        }
         if (!(await isSafeUrlWithDnsCheck(currentUrl))) {
           return {
             finalUrl: currentUrl,
@@ -223,6 +233,12 @@ async function performSafeFetch(
           try {
             const nextUrl = new URL(location, currentUrl).toString();
             const nextProto = new URL(nextUrl).protocol;
+            if (forcePqc && nextProto !== "https:") {
+              return {
+                finalUrl: currentUrl,
+                error: `FORCE_PQC=true forbids plaintext HTTP redirect during list sync: ${nextProto}`,
+              };
+            }
             if (nextProto !== "http:" && nextProto !== "https:") {
               return {
                 finalUrl: currentUrl,
@@ -527,6 +543,7 @@ export async function fetchListContent(
   };
 
   let activeUrl = url;
+  const strictPqc = options?.forcePqc ?? isForcePqcEnabled();
   let currentEtag: string | null = options?.etag ?? null;
   let currentLastModified: number | null = options?.lastModified ?? null;
 
@@ -573,7 +590,7 @@ export async function fetchListContent(
         segHeaders["If-Range"] = currentEtag;
       }
 
-      const segOutcome = await performSafeFetch(activeUrl, segHeaders, deadline);
+      const segOutcome = await performSafeFetch(activeUrl, segHeaders, deadline, undefined, strictPqc);
       activeUrl = segOutcome.finalUrl;
 
       if (segOutcome.rangeNotSatisfiable) {
@@ -755,7 +772,7 @@ export async function fetchListContent(
     initialHeaders["If-Modified-Since"] = httpDate;
   }
 
-  const initialOutcome = await performSafeFetch(activeUrl, initialHeaders, deadline);
+  const initialOutcome = await performSafeFetch(activeUrl, initialHeaders, deadline, undefined, strictPqc);
   activeUrl = initialOutcome.finalUrl;
 
   if (initialOutcome.notModified) {

@@ -38,7 +38,6 @@ const PAUSED_ALLOWED_ROUTES = new Set<string>([
 function isPublicApiRoute(pathname: string): boolean {
   return (
     PUBLIC_API_EXACT_ROUTES.has(pathname) ||
-    pathname.startsWith('/api/icon/') ||
     pathname.startsWith('/api/presets/') ||
     pathname.startsWith('/api/auth/forgot-password') ||
     pathname.startsWith('/api/auth/find-username')
@@ -132,8 +131,7 @@ export async function handleApiRouter(
     url.pathname === '/api/substitute' ||
     url.pathname === '/api/resolve' ||
     url.pathname === '/api/geoip' ||
-    url.pathname.startsWith('/api/presets/') ||
-    url.pathname.startsWith('/api/icon/')
+    url.pathname.startsWith('/api/presets/')
   ) {
     return { currentUser, response: await handleSystemRequest(request, env) };
   }

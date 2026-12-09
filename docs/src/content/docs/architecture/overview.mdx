@@ -46,14 +46,14 @@ flowchart TD
     subgraph Storage["Persistence & Security Layer"]
         DB["Database Abstraction (Cloudflare D1 / Turso libSQL / Native SQLite)"]
         SECU["System Envelope Encryption (System KEK)"]
-        PQC_STORE["Post-Quantum Zero-Knowledge Storage (ML-KEM-768 Ciphertext)"]
+        PQC_STORE["Post-Quantum Zero-Knowledge Storage (ML-KEM-1024 Ciphertext)"]
     end
 
     subgraph Frontend["Local-First Analytics Architecture (Web PWA)"]
         WORKER["Dedicated Background Web Worker"]
         WASM_DB["WebAssembly SQLite Engine"]
         OPFS["Native OPFS File System"]
-        DECRYPT["Client-Side ML-KEM-768 Zero-Knowledge Decryptor (WebAuthn)"]
+        DECRYPT["Client-Side ML-KEM-1024 Zero-Knowledge Decryptor (WebAuthn)"]
     end
 
     C1 --> SF_UDP
@@ -101,7 +101,7 @@ DNS-Worker/
 │   ├── models/                        # Domain models and DAL (Profile, Rule, List, KEM Key, Session)
 │   ├── lib/                           # Security and database adapters
 │   │   ├── turso/                     # Turso / libSQL Hrana v2 protocol adapter
-│   │   ├── crypto/                    # Cryptographic suites & hourly KEM DEK rotation manager
+│   │   ├── crypto/                    # Cryptographic suites & configurable KEM DEK rotation manager
 │   │   └── webauthn/                  # FIDO2 / WebAuthn challenge & verification
 │   ├── serverfull/                    # Standalone daemon (UDP 53, DoT 853, embedded HTTP, CLI, services)
 │   └── utils/                         # Utilities (DNS codecs, ECH codecs, rule sync, bloom compiler)
@@ -115,7 +115,7 @@ DNS-Worker/
 │       ├── layouts/                   # Page layout shells (sidebar, mobile navigation, responsive containers)
 │       ├── routes/                    # Client-side route definitions and auth guards
 │       ├── services/                  # Frontend domain service layer
-│       │   ├── e2ee/                  # Browser-side NIST FIPS 203 ML-KEM-768 / P-256 key & decryption service
+│       │   ├── e2ee/                  # Browser-side CNSA 2.0 ML-KEM-1024 / legacy key & decryption service
 │       │   └── localDb/               # Local SQLite domain services (Bridge, Sync, Query, Maintenance)
 │       ├── types/                     # Frontend TypeScript interfaces and type definitions
 │       ├── utils/                     # Shared frontend utility helpers
@@ -190,7 +190,7 @@ Pushes telemetry computations and cryptographic decryption to the client device:
 
 - **WASM SQLite + OPFS Storage**: Runs WebAssembly SQLite inside a dedicated Web Worker backed by the browser's Origin Private File System (OPFS).
 - **Local Query Execution**: Full-text search, client filtering, and geographic telemetry aggregate inside the browser worker without recurring cloud database read queries.
-- **Client-Side Post-Quantum E2EE (`web/src/services/e2ee/`, `web/src/web-worker/e2eeCrypto.worker.ts`)**: With E2EE enabled, the server holds only ciphertext; the browser authenticates via WebAuthn Passkey PRF (or Recovery Key) to unwrap the user's ML-KEM-768 private key seed in worker memory and decrypt logs locally.
+- **Client-Side Post-Quantum E2EE (`web/src/services/e2ee/`, `web/src/web-worker/e2eeCrypto.worker.ts`)**: With E2EE enabled, the server holds only ciphertext; the browser authenticates via WebAuthn Passkey PRF (or Recovery Key) to unwrap the user's ML-KEM-1024 private key seed in worker memory and decrypt logs locally.
 
 ---
 
@@ -261,28 +261,28 @@ sequenceDiagram
     participant WebUI as Frontend SPA (Local-First)
     participant Passkey as Passkey (WebAuthn)
     participant Server as Server API / Worker
-    participant DEK as Hourly DEK Manager
+    participant DEK as DEK Manager (4h TTL)
     participant DB as Database Storage
 
     Note over Server,DB: Server-Side Ingestion (No Private Key Stored)
     Server->>DEK: Request Active Data Encryption Key (DEK)
     alt DEK Expired or Not Found
         DEK->>DEK: Generate 256-bit Random Symmetric DEK
-        DEK->>Server: Read User's Public ML-KEM-768 Key
+        DEK->>Server: Read User's Public ML-KEM-1024 Key
         DEK->>DEK: KEM Encapsulation: encapsulate(PubKey) -> (SharedSecret, kem_ct)
-        DEK->>DB: Register kem_ct in kem_keys Table
+        DEK->>DB: Register binary kem_ct (BLOB) in kem_keys Table
     end
     Server->>Server: Encrypt Sensitive Fields via AES-256-GCM (Random IVs)
     Server->>DB: Persist Encrypted Ciphertext Records
 
     Note over Admin,DB: Client-Side Decryption (Purely Local)
     Admin->>WebUI: Navigate to Logs or Analytics View
-    WebUI->>Server: Fetch Encrypted Logs & Hourly kem_ct Envelopes
+    WebUI->>Server: Fetch Encrypted Logs & kem_ct Envelopes
     Server-->>WebUI: Return Encrypted Batch Payload
     WebUI->>Passkey: Request WebAuthn PRF Assertion to Unwrap KEK
-    Passkey-->>WebUI: Unwrap Encrypted ML-KEM-768 Private Key Seed
+    Passkey-->>WebUI: Unwrap Encrypted ML-KEM-1024 Private Key Seed
     WebUI->>WebUI: Local Memory Decapsulation: decapsulate(PrivKey, kem_ct)
-    WebUI->>WebUI: Recover Hourly Symmetric DEK
+    WebUI->>WebUI: Recover Periodic Symmetric DEK
     WebUI->>WebUI: Batch Decrypt AES-256-GCM Records into Local OPFS SQLite
     WebUI-->>Admin: Render Decrypted Telemetry Locally
 ```

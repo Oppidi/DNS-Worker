@@ -230,7 +230,15 @@ export const DisablePinDialog: React.FC<DisablePinDialogProps> = ({
         <div className={Classes.DIALOG_FOOTER}>
           <div className={Classes.DIALOG_FOOTER_ACTIONS}>
             <Button onClick={handleClose}>{t("common.cancel", "Cancel")}</Button>
-            <Button type="submit" intent={Intent.DANGER} loading={loading}>
+            <Button
+              type="submit"
+              intent={Intent.DANGER}
+              loading={loading}
+              disabled={
+                (authMethod === "password" && !verifyPassword) ||
+                (authMethod === "totp" && verifyTotp.replace(/\D/g, "").length !== 6)
+              }
+            >
               {t("common.disable", "Disable")}
             </Button>
           </div>

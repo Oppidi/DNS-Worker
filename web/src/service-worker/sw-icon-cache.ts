@@ -6,8 +6,13 @@
  * fallback to an SVG placeholder on 404 errors or network failures.
  */
 
+import {
+  DUCKDUCKGO_ICON_PREFIX,
+  getDomainIconUrl,
+} from "../utils/domainIcon";
+
+export { DUCKDUCKGO_ICON_PREFIX };
 export const CACHE_NAME = "dns-worker-icons-v2";
-export const DUCKDUCKGO_ICON_PREFIX = "/api/icon/";
 
 /**
  * Number of days after which a cached icon entry is considered expired and
@@ -41,24 +46,36 @@ export function getPlaceholderResponse(): Response {
 }
 
 /**
- * Fetches the icon URL using CORS by default to catch 404 status codes.
- * Falls back to no-cors if CORS request fails (e.g., due to CORS policy block).
+ * Fetches the direct DuckDuckGo icon URL without cookies, Referer, or CORS preflight.
+ * DuckDuckGo's icon endpoint does not return `Access-Control-Allow-Origin` headers, so
+ * using `no-cors` matches `<img referrerPolicy="no-referrer">` under COEP `credentialless`
+ * and prevents browser console CORS errors.
  */
 export async function fetchIcon(url: string): Promise<Response> {
-  try {
-    const response = await fetch(url, { mode: "cors" });
-    return response;
-  } catch (err) {
-    // Fallback to no-cors (returns opaque response with status: 0)
-    return fetch(url, { mode: "no-cors" });
-  }
+  return fetch(url, {
+    mode: "no-cors",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+  });
 }
 
 /**
- * Checks if a given request URL matches the DuckDuckGo icon prefix.
+ * Checks if a given request URL strictly targets the DuckDuckGo `/ip3/` icon origin and path.
  */
 export function isIconRequest(url: string): boolean {
-  return url.startsWith(DUCKDUCKGO_ICON_PREFIX);
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === "https:" &&
+      parsed.hostname === "icons.duckduckgo.com" &&
+      parsed.port === "" &&
+      !parsed.username &&
+      !parsed.password &&
+      parsed.pathname.startsWith("/ip3/")
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -96,8 +113,9 @@ export async function getCacheAge(cache: Cache, request: Request): Promise<numbe
  * Handles fetching of icon requests with Timed Stale-While-Revalidate policy.
  */
 export async function handleIconFetch(event: FetchEvent): Promise<Response> {
+  const iconUrl = event.request.url;
   const cache = await caches.open(CACHE_NAME);
-  const cachedResponse = await cache.match(event.request);
+  const cachedResponse = await cache.match(iconUrl);
 
   if (cachedResponse) {
     const age = await getCacheAge(cache, event.request);
@@ -108,14 +126,13 @@ export async function handleIconFetch(event: FetchEvent): Promise<Response> {
     }
 
     // Stale cache (between fresh threshold and expiry): serve immediately,
-    // trigger a background revalidation — do NOT cache 404 placeholders.
+    // trigger a background revalidation — do NOT cache network failures.
     if (age < ICON_EXPIRY_THRESHOLD) {
-      fetchIcon(event.request.url)
+      fetchIcon(iconUrl)
         .then((networkResponse) => {
           if (networkResponse && (networkResponse.ok || networkResponse.status === 0)) {
-            putInCache(cache, event.request, networkResponse);
+            putInCache(cache, iconUrl, networkResponse);
           }
-          // 404 → let the stale cached entry remain until it expires naturally
         })
         .catch(() => {
           /* Ignore background update errors */
@@ -126,13 +143,11 @@ export async function handleIconFetch(event: FetchEvent): Promise<Response> {
 
   // Expired or not cached: fetch from network.
   try {
-    const networkResponse = await fetchIcon(event.request.url);
+    const networkResponse = await fetchIcon(iconUrl);
     if (networkResponse && (networkResponse.ok || networkResponse.status === 0)) {
-      await putInCache(cache, event.request, networkResponse.clone());
+      await putInCache(cache, iconUrl, networkResponse.clone());
       return networkResponse;
     }
-    // 404 or other error → return in-memory placeholder, do NOT persist to cache.
-    // This prevents accumulating timestamp+body entries for domains with no icon.
     return cachedResponse ?? getPlaceholderResponse();
   } catch {
     return cachedResponse ?? getPlaceholderResponse();
@@ -145,16 +160,16 @@ export async function handleIconFetch(event: FetchEvent): Promise<Response> {
 export function handleIconPrefetch(domains: string[] = []): void {
   caches.open(CACHE_NAME).then((cache) => {
     domains.forEach((domain) => {
-      const url = `${DUCKDUCKGO_ICON_PREFIX}${domain.replace(/^\*\./, "")}.ico`;
-      const request = new Request(url);
+      const url = getDomainIconUrl(domain);
+      if (!url) return;
 
-      cache.match(request).then((res) => {
+      cache.match(url).then((res) => {
         if (!res) {
           fetchIcon(url)
             .then((networkResponse) => {
-              // Only cache successfully retrieved icons; skip 404s and errors.
+              // Only cache successfully retrieved icons (2xx or opaque no-cors response).
               if (networkResponse && (networkResponse.ok || networkResponse.status === 0)) {
-                putInCache(cache, request, networkResponse);
+                putInCache(cache, url, networkResponse);
               }
             })
             .catch(() => {
@@ -186,7 +201,7 @@ export async function cleanExpiredCache(): Promise<void> {
         // Delete entries that have exceeded the configured expiry threshold.
         if (!isNaN(cachedTime) && now - cachedTime > ICON_EXPIRY_THRESHOLD) {
           const resourceUrl = tsReq.url.split("?")[0];
-          await cache.delete(new Request(resourceUrl));
+          await cache.delete(resourceUrl);
           await cache.delete(tsReq);
         }
       }

@@ -57,7 +57,7 @@ curl -fsSL "https://dns.example.com/setup.sh?key=<accessKey>"
   - `GET|POST /api/auth/unlock-session`（在鎖屏處理器內部直接校驗 `Authorization: Bearer <accessToken>`）
   - `POST /api/auth/forgot-password/init`、`POST /api/auth/forgot-password/verify`、`POST /api/auth/forgot-password/reset`
   - `POST /api/auth/find-username/options`、`POST /api/auth/find-username/verify`
-  - `GET /api/clientinfo`、`GET /api/substitute`、`GET /api/resolve`、`GET /api/geoip`、`GET /api/icon/:domain`、`GET /api/presets/*`
+  - `GET /api/clientinfo`、`GET /api/substitute`、`GET /api/resolve`、`GET /api/geoip`、`GET /api/presets/*`
 - **受保護介面**必須在請求頭中攜帶 `Authorization: Bearer <accessToken>`。令牌缺失或無效時返回 `401 Unauthorized`。
 - **重新整理流程**：`POST /api/auth/login` 與 `POST /api/auth/signup` 會下發 `HttpOnly` 的 `refresh_token` Cookie，客戶端隨後可呼叫 `POST /api/auth/refresh` 換取新的 Access Token。
 
@@ -146,7 +146,6 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 | `GET` | `/api/presets/upstreams` | Public | 獲取內建上游 DoH/DoT 解析器預設列表。 |
 | `GET` | `/api/presets/filters` | Public | 獲取預設過濾規則列表 URL 與分類。 |
 | `GET` | `/api/presets/ech-fronting-domains` | Public | 獲取預設 ECH / Fronting 域名列表。 |
-| `GET` | `/api/icon/:domain` | Public | 代理獲取目標域名的站點圖示（Favicon）。 |
 | `GET` | `/api/geoip?ip=...` | Public | 查詢指定 IP 的 GeoIP 地理位置與 ASN 資訊（`DEMO_MODE=true` 時返回脫敏固定地區）。 |
 | `GET` | `/api/resolve?name=...` | Public | 執行 DNS 記錄解析查詢（支援 `name` 或 `domain` 引數；`DEMO_MODE=true` 時返回演示 IP）。 |
 
@@ -200,7 +199,7 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 | `PATCH` | `/api/account/user-lists/:id` | Bearer + CSRF | 更新使用者級過濾列表狀態（如啟用 / 停用）。 |
 | `DELETE` | `/api/account/user-lists/:id` | Bearer + CSRF | 刪除使用者級過濾列表。 |
 | `GET` | `/api/account/e2ee/status` | Bearer | 查詢賬戶級 E2EE 狀態與金鑰封裝情況。 |
-| `GET` | `/api/account/e2ee/wrapped-key` | Bearer | 獲取通過 Passkey PRF 封裝的 ML-KEM-768 私鑰（`?passkey_id=...`，未指定或未命中時回退至同用戶其他金鑰）。 |
+| `GET` | `/api/account/e2ee/wrapped-key` | Bearer | 獲取通過 Passkey PRF 封裝的 ML-KEM-1024 私鑰（`?passkey_id=...`，未指定或未命中時回退至同用戶其他金鑰）。 |
 | `GET` | `/api/account/e2ee/recovery-wrapped-key` | Bearer | 獲取由恢復金鑰封裝的私鑰副本。 |
 | `POST` | `/api/account/e2ee/init` | Bearer + CSRF | 初始化賬戶 E2EE 封裝金鑰。 |
 | `POST` | `/api/account/e2ee/wrap` | Bearer + CSRF | 追加儲存 Passkey PRF 封裝的新私鑰副本。 |

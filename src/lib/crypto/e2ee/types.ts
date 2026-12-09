@@ -15,14 +15,17 @@ export interface CompactEncryptedLogPayload {
   ciphertext: string; // Base64 (AES-256-GCM ciphertext + 16-byte tag)
 }
 
+export type PqcAlgorithm = "ML-KEM-1024" | "P256-MLKEM768";
+
 export interface PqcKeyPair {
-  publicKeyBase64: string;  // 1,249 bytes Base64
-  secretKeyBase64: string;  // 32 bytes seed Base64
+  alg?: PqcAlgorithm;
+  publicKeyBase64: string;  // 1,568 bytes (ML-KEM-1024) or 1,249 bytes (P256-MLKEM768) Base64
+  secretKeyBase64: string;  // 64-byte seed (ML-KEM-1024) or 32-byte seed (P256-MLKEM768) Base64
 }
 
 export interface PqcProfilePublicKey {
-  alg: "P256-MLKEM768";
-  pqc_pk: string; // Base64 1,249 bytes
+  alg: PqcAlgorithm;
+  pqc_pk: string; // Base64 1,568 bytes (ML-KEM-1024) or 1,249 bytes (P256-MLKEM768)
 }
 
 export interface SensitiveLogData {

@@ -1,12 +1,16 @@
 import { Context, DNSQuery, ProfileSettings, ResolutionResult } from "../../types";
 import { buildDNSQuery, buildResponse, parseDNSAnswer } from "../../utils/dns";
+import { detectServerfullMode } from "../../router/runtimeConfig";
+import { isForcePqcEnabled } from "../../utils/tlsConfig";
 import {
   isCloudflareIp,
   buildCloudflareEchConfig,
   extractEchPublicName,
   injectEchIntoHttpsPacket,
   DEFAULT_ECH_FRONTING_DOMAIN,
-  ensureCloudflareIpRangesLoaded
+  ensureCloudflareIpRangesLoaded,
+  refreshActiveCfEchConfigIfStale,
+  verifyCloudflareDomainEchSupport
 } from "../../utils/ech";
 import { EchProcessResult, ParsedDNSAnswerRecord } from "./types";
 
@@ -193,6 +197,33 @@ export async function processBestEffortEch(
       }
 
       if (isCf) {
+        const isServerfull = detectServerfullMode(context.env);
+        const strictPqc = isForcePqcEnabled(context.env);
+        const targetProbeIp =
+          existingIpv4s.find((ip) => isCloudflareIp(ip)) ||
+          existingIpv6s.find((ip) => isCloudflareIp(ip));
+
+        // When upstream HTTPS/SVCB omits `ech=`, verify at Cloudflare's edge (Serverfull) that the
+        // zone actually accepts ECH; zones that disable ECH (e.g. SSL-for-SaaS / O2O) reject ECH
+        // without retry_configs, triggering ERR_ECH_NOT_NEGOTIATED in browsers if rewritten.
+        // Under FORCE_PQC=true, skip speculative non-PQC probing and unverified ECH synthesis.
+        if (!existingEch && strictPqc) {
+          return { answer, parsedAnswers, effectiveReason };
+        }
+        if (!existingEch && isServerfull && targetProbeIp) {
+          const echSupported = await verifyCloudflareDomainEchSupport(
+            queryLower,
+            targetProbeIp,
+            frontingDomain,
+            strictPqc
+          );
+          if (echSupported === false) {
+            return { answer, parsedAnswers, effectiveReason };
+          }
+        } else if (!existingEch) {
+          await refreshActiveCfEchConfigIfStale();
+        }
+
         if (serviceAnswers.length > 0) {
           const patched = injectEchIntoHttpsPacket(initialAnswer, (recordExistingEch) => {
             if (recordExistingEch) {

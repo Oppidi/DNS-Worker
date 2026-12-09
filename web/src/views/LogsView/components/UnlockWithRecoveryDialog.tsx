@@ -1,14 +1,14 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   Dialog,
   Classes,
   Callout,
   FormGroup,
-  InputGroup,
   Button,
   Intent
 } from "@blueprintjs/core";
 import { useTranslation } from "react-i18next";
+import { RecoveryKeyInput } from "../../../components/RecoveryKeyInput";
 
 export interface UnlockWithRecoveryDialogProps {
   isOpen: boolean;
@@ -21,7 +21,7 @@ export interface UnlockWithRecoveryDialogProps {
 }
 
 /**
- * Dialog enabling users to unlock encrypted logs using their 30-digit emergency recovery key.
+ * Dialog enabling users to unlock encrypted logs using their 12-word BIP-39 mnemonic or legacy 30-digit recovery key.
  */
 export const UnlockWithRecoveryDialog: React.FC<UnlockWithRecoveryDialogProps> = ({
   isOpen,
@@ -33,6 +33,7 @@ export const UnlockWithRecoveryDialog: React.FC<UnlockWithRecoveryDialogProps> =
   onSubmit
 }) => {
   const { t } = useTranslation();
+  const [isValid, setIsValid] = useState<boolean>(false);
 
   return (
     <Dialog
@@ -40,14 +41,14 @@ export const UnlockWithRecoveryDialog: React.FC<UnlockWithRecoveryDialogProps> =
       onClose={onClose}
       title={t("account.e2ee.unlockWithRecoveryTitle", "使用恢复密钥解锁")}
       icon="key"
-      className="dark:bg-gray-900"
+      className="dark:bg-gray-900 max-w-lg w-full"
     >
       <form onSubmit={onSubmit} autoComplete="off">
         <div className={Classes.DIALOG_BODY}>
           <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
             {t(
               "account.e2ee.unlockWithRecoveryDesc",
-              "请输入 30 位紧急恢复密钥。注意：根据单次使用规则，恢复密钥验证成功后将立即自动轮换。"
+              "请输入 12 词 BIP-39 紧急恢复助记词（或旧版 30 位数字恢复密钥）。注意：根据单次使用规则，恢复密钥验证成功后将立即自动轮换。"
             )}
           </p>
           {recoveryError && (
@@ -55,25 +56,12 @@ export const UnlockWithRecoveryDialog: React.FC<UnlockWithRecoveryDialogProps> =
               {recoveryError}
             </Callout>
           )}
-          <FormGroup
-            label={t("account.e2ee.recoveryKeyInputLabel", "恢复密钥")}
-            labelFor="recovery-key-input-logs"
-          >
-            <InputGroup
-              id="recovery-key-input-logs"
-              name="recovery_key_input_logs"
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              data-1p-ignore="true"
-              data-lpignore="true"
-              data-bwignore="true"
-              placeholder="123456-789012-345678-901234-567890"
+          <FormGroup label={t("account.e2ee.recoveryKeyInputLabel", "恢复密钥")}>
+            <RecoveryKeyInput
               value={recoveryKeyInput}
-              onChange={(e) => setRecoveryKeyInput(e.target.value)}
-              leftIcon="key"
-              className="font-mono text-xs"
+              onChange={setRecoveryKeyInput}
+              onValidityChange={(valid) => setIsValid(valid)}
+              disabled={unlocking}
               autoFocus
             />
           </FormGroup>
@@ -85,7 +73,7 @@ export const UnlockWithRecoveryDialog: React.FC<UnlockWithRecoveryDialogProps> =
               type="submit"
               intent={Intent.PRIMARY}
               loading={unlocking}
-              disabled={!recoveryKeyInput.trim()}
+              disabled={!isValid}
               text={t("account.e2ee.unlockConfirm", "解锁日志")}
             />
           </div>

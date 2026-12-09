@@ -1,6 +1,7 @@
 import { Context, DNSQuery, ProfileSettings, ResolutionResult } from "../../types";
 import { parseDNSAnswer, rewriteDNSPacketTTL } from "../../utils/dns";
 import { isSafeUrl } from "../../utils/validator";
+import { isForcePqcEnabled } from "../../utils/tlsConfig";
 import { resolveTtlOverride } from "./types";
 import {
   fetchFromUpstream,
@@ -81,7 +82,7 @@ export const pipelineResolver = {
       const transportRes = await fetchFromUpstream(endpoint, queryRaw, () => {
         fetchStarted = true;
         track?.("upstream_prepare");
-      });
+      }, isForcePqcEnabled(context.env));
       track?.("upstream_fetch");
 
       const initialParsedAnswers = parseDNSAnswer(transportRes.answer);

@@ -35,9 +35,14 @@ import {
   verifyPassword,
   hashChallenge,
   hmacSha256,
-  sha256Hex,
   pbkdf2
 } from ${JSON.stringify(path.join(repoRoot, "src/utils/crypto.ts"))};
+
+async function rawSha256Hex(text) {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
 import {
   importJwtSecret,
   signJWT,
@@ -63,6 +68,8 @@ import { handleSessionLockRequest } from ${JSON.stringify(path.join(repoRoot, "s
 import { handlePinRequest } from ${JSON.stringify(path.join(repoRoot, "src/api/account/security/pin.ts"))};
 import { handlePasskeysRequest } from ${JSON.stringify(path.join(repoRoot, "src/api/account/security/passkeys.ts"))};
 import { verifyAuthenticationResponse } from ${JSON.stringify(path.join(repoRoot, "src/lib/webauthn/assertion.ts"))};
+import { ensureActiveDek, resolveDekLifetimeMs } from ${JSON.stringify(path.join(repoRoot, "src/lib/crypto/dekManager.ts"))};
+import { KemKeyModel } from ${JSON.stringify(path.join(repoRoot, "src/models/kemKey.ts"))};
 
 async function computeHotpForTest(secret, step) {
   const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -265,7 +272,7 @@ export default {
       {
         const token = results.v3Flow.accessToken;
         const v3User = await env.DB.prepare("SELECT id, username, role FROM users WHERE username = 'v3user01'").first();
-        const pinVerifierV2 = "v2:" + (await sha256Hex("1234:" + v3User.id));
+        const pinVerifierV2 = "v2:" + (await rawSha256Hex("1234:" + v3User.id));
 
         const setPinRes = await handlePinRequest(
           new Request("https://worker.test/api/account/pin", {
@@ -302,7 +309,7 @@ export default {
         if (unlockRes.status !== 200) throw new Error("unlock v2 failed: " + await unlockRes.text());
 
         // Legacy v1 64-hex PIN compat check
-        const legacyPinV1 = await sha256Hex("legacy-64-hex-v1-pin");
+        const legacyPinV1 = await rawSha256Hex("legacy-64-hex-v1-pin");
         await env.DB.prepare("UPDATE users SET pin_hash = ? WHERE id = ?").bind(legacyPinV1, v3User.id).run();
         const nonceRes1 = await handleSessionLockRequest(
           new Request("https://worker.test/api/auth/unlock-session", {
@@ -326,7 +333,7 @@ export default {
         results.pinCompat = true;
       }
 
-      // 5. Recovery Key HKDF-v1 + legacy PBKDF2-v1 unwrap compatibility (with P256-MLKEM768)
+      // 5. Recovery Key HKDF-v1 + legacy PBKDF2-v1 unwrap compatibility (with CNSA 2.0 ML-KEM-1024)
       {
         const pqc = generatePqcLogKeyPair();
         const recKey = "123453-678908-246802-135798-987659";
@@ -380,7 +387,7 @@ export default {
         const directRes = await verifyTOTPWithStep(sec, code);
         if (!directRes.valid) throw new Error("Direct TOTP failed");
         const salt = "totp-salt-123";
-        const legacyHash = await sha256Hex(code + salt);
+        const legacyHash = await rawSha256Hex(code + salt);
         const legacyRes = await verifyTOTPWithStep(sec, legacyHash, salt);
         if (!legacyRes.valid) throw new Error("Legacy salted TOTP failed");
         results.totpCompat = true;
@@ -439,6 +446,35 @@ export default {
         results.passkeyCompat = true;
       }
 
+      // 9. Cloudflare D1 real BLOB storage for ML-KEM-1024 kem_ct & 4h DEK TTL
+      {
+        const nowSec = Math.floor(Date.now() / 1000);
+        const ownerRow = await env.DB.prepare("SELECT id FROM users LIMIT 1").first();
+        await env.DB.prepare(
+          "INSERT INTO profiles (id, profile_key, owner_id, name, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        ).bind("prof_d1_blob", "d1blob", ownerRow.id, "Blob Test", "{}", nowSec, nowSec).run();
+
+        const pqcPair = generatePqcLogKeyPair();
+        const lifetimeMs = resolveDekLifetimeMs(undefined);
+        if (lifetimeMs !== 14400 * 1000) throw new Error("Expected default 4h DEK TTL in D1 test");
+
+        const dek = await ensureActiveDek(env.DB, "prof_d1_blob", pqcPair.publicKeyBase64, "ML-KEM-1024", lifetimeMs);
+        const rawCheck = await env.DB.prepare(
+          "SELECT typeof(kem_ct) as t, length(kem_ct) as len, created_at, expires_at FROM kem_keys WHERE id = ?"
+        ).bind(dek.kemKeyId).first();
+        if (!rawCheck || rawCheck.t !== "blob" || rawCheck.len !== 1568) {
+          throw new Error("Expected D1 kem_ct BLOB(1568), got: " + JSON.stringify(rawCheck));
+        }
+        if (rawCheck.expires_at - rawCheck.created_at !== 14400) {
+          throw new Error("Expected 14400s TTL in kem_keys row");
+        }
+        const modelRow = await new KemKeyModel(env.DB).getById(dek.kemKeyId);
+        if (!modelRow || typeof modelRow.kem_ct !== "string" || modelRow.kem_ct.length !== 2092) {
+          throw new Error("Expected KemKeyModel.getById to normalize D1 BLOB into 2092-char Base64");
+        }
+        results.d1KemBlob = true;
+      }
+
       return new Response(JSON.stringify({ ok: true, results }), {
         headers: { "Content-Type": "application/json" }
       });
@@ -448,7 +484,7 @@ export default {
       const benchmarks = [];
 
       // Warm up subtle crypto
-      await sha256Hex("warmup");
+      await rawSha256Hex("warmup");
 
       // A. generateSessionHash: Legacy 100-round PBKDF2 vs Optimized single SHA-256
       {
@@ -587,7 +623,7 @@ export default {
         const step = Math.floor(Date.now() / 1000 / 30);
         const code = await computeHotpForTest(sec, step);
         const salt = "fixed-test-salt";
-        const hashedCode = await sha256Hex(code + salt);
+        const hashedCode = await rawSha256Hex(code + salt);
 
         const t0 = performance.now();
         for (let i = 0; i < iters; i++) {
@@ -668,7 +704,8 @@ export default {
     assert.strictEqual(compatJson.results.jwtCompat, true);
     assert.strictEqual(compatJson.results.totpCompat, true);
     assert.strictEqual(compatJson.results.passkeyCompat, true);
-    console.log("   ✓ All v1/v2/v3 password, PIN v2/v1, HKDF/PBKDF2 recovery, HS256/HS512 JWT, TOTP, and Passkey checks passed!\n");
+    assert.strictEqual(compatJson.results.d1KemBlob, true);
+    console.log("   ✓ All v1/v2/v3 password, PIN v2/v1, HKDF/PBKDF2 recovery, HS256/HS512 JWT, TOTP, Passkey, and D1 BLOB KEM checks passed!\n");
 
     console.log("2. Running side-by-side constrained Worker (workerd) crypto benchmark...");
     const benchRes = await mf.dispatchFetch("https://worker.test/api/benchmark");

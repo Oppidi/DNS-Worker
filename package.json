@@ -88,19 +88,19 @@
     "url": "https://github.com/Oppidi/DNS-Worker/issues"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261202.1",
+    "@cloudflare/workers-types": "^5.20261207.1",
     "@types/node": "^26.6.11",
     "concurrently": "^10.1.0",
-    "oxlint": "^1.96.0",
+    "oxlint": "^1.97.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "wrangler": "^4.171.0"
+    "wrangler": "^4.172.1"
   },
   "overrides": {
     "esbuild": "^0.28.1",
     "undici": "^7.30.1"
   },
   "dependencies": {
-    "@noble/post-quantum": "^0.7.1"
+    "@noble/post-quantum": "^0.8.0"
   }
 }

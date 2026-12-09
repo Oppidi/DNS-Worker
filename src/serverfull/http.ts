@@ -6,12 +6,14 @@
 
 import http from 'node:http';
 import http2 from 'node:http2';
+import tls from 'node:tls';
 import fs from 'node:fs';
 import type net from 'node:net';
 import { Env } from '../types';
 import { formatPortError } from './format';
 import { attachStaticAssetHandler } from './http/assets';
 import { createHttpRequestHandler } from './http/handler';
+import { getPqcTlsOptionsSync, isForcePqcEnabled } from '../utils/tlsConfig';
 
 export * from './http/assets';
 export * from './http/clientIp';
@@ -152,11 +154,13 @@ export class HttpsServer {
         const key = fs.readFileSync(keyPath);
 
         const handler = createHttpRequestHandler(env, 'https', host, port);
+        const tlsPqcOptions = getPqcTlsOptionsSync(tls, isForcePqcEnabled(env));
         this.server = http2.createSecureServer(
           {
             cert,
             key,
-            allowHTTP1: true
+            allowHTTP1: true,
+            ...tlsPqcOptions
           },
           handler as any
         );

@@ -6,6 +6,7 @@
  */
 
 import { initNodeGlobals } from './cache';
+import { applyDefaultNodePqcTlsPolicy } from '../utils/tlsConfig';
 import { getPackageVersion, getServerfullConfig } from './config';
 import { flushLogBatch } from '../pipeline/logBatcher';
 import { formatDiagnostic } from './format';
@@ -30,8 +31,9 @@ async function bootstrap(): Promise<void> {
   // 2. Initialize in-memory Web Cache and HTMLRewriter polyfills
   initNodeGlobals();
 
-  // 3. Load environment variables & configurations
+  // 3. Load environment variables & configurations, then enforce TLS PQC policy
   const { config, env } = getServerfullConfig(cliArgs);
+  await applyDefaultNodePqcTlsPolicy(config.forcePqc);
   const clusterInfo = getClusterInfo(config.workers);
   const parsedStartedAt = Number(process.env.SERVERFULL_STARTED_AT);
   const processStartedAt =

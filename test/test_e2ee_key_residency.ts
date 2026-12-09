@@ -28,7 +28,7 @@ async function runTests(): Promise<void> {
 
   try {
     const store = new KeyStore(10_000);
-    store.setPrivateKey("account", { alg: "P256-MLKEM768", seedBase64: "seed-v1" });
+    store.setPrivateKey("account", { alg: "ML-KEM-1024", seedBase64: "seed-v1" });
 
     fakeNow += 8_000;
     assert.equal(store.touch(), true, "touch() before expiry should return true");
@@ -82,12 +82,17 @@ async function runTests(): Promise<void> {
           this.workerStore.setIdleTtlMs(Number(msg.payload?.idleTtlMs));
           this.reply(msg.id, true, { ok: true });
         } else if (msg.type === "UNWRAP_WITH_RECOVERY") {
-          this.workerStore.setPrivateKey("account", { alg: "P256-MLKEM768", seedBase64: "worker-seed" });
-          this.reply(msg.id, true, { unlocked: true, isPqc: true });
+          this.workerStore.setPrivateKey("account", { alg: "ML-KEM-1024", seedBase64: "worker-seed" });
+          this.reply(msg.id, true, { unlocked: true, keyAlg: "ML-KEM-1024", hasLegacyV2: false, isPqc: true });
         } else if (msg.type === "TOUCH_ACTIVITY") {
           this.reply(msg.id, true, { unlocked: this.workerStore.touch() });
         } else if (msg.type === "VALIDATE_STATUS") {
-          this.reply(msg.id, true, { unlocked: this.workerStore.isUnlocked(), isPqc: true });
+          this.reply(msg.id, true, {
+            unlocked: this.workerStore.isUnlocked(),
+            keyAlg: "ML-KEM-1024",
+            hasLegacyV2: false,
+            isPqc: true,
+          });
         } else if (msg.type === "CLEAR_STORAGE") {
           this.workerStore.clearStorage();
         }
@@ -139,7 +144,7 @@ async function runTests(): Promise<void> {
       const mockStatus: ProfileE2eeStatus = {
         enabled: true,
         hasKeys: true,
-        publicKey: JSON.stringify({ alg: "P256-MLKEM768", pqc_pk: "pk" }),
+        publicKey: JSON.stringify({ alg: "ML-KEM-1024", pqc_pk: "pk" }),
         wrappedPasskeys: [],
         hasRecoveryKey: true,
         userPasskeyCount: 1,

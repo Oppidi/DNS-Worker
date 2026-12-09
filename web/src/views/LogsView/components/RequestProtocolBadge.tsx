@@ -157,6 +157,40 @@ function normalizeKnownProtocol(protocol: string): KnownProtocolKey | null {
 }
 
 /**
+ * Derives a normalized DNS protocol label (`DoH`, `DoH3`, `DoT`, `DoQ`, `Classic`)
+ * from an upstream server URL or DNS Stamp (`sdns://...`) for badge display.
+ *
+ * @param upstream - Configured or logged upstream server string.
+ * @returns Normalized protocol label, or `null` if unavailable.
+ */
+export function deriveUpstreamProtocol(upstream?: string | null): string | null {
+  const trimmed = (upstream || "").trim();
+  if (!trimmed || trimmed === "-") return null;
+
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith("h3://")) return "DoH3";
+  if (lower.startsWith("https://") || lower.startsWith("http://")) return "DoH";
+  if (lower.startsWith("tls://") || lower.startsWith("dot://")) return "DoT";
+  if (lower.startsWith("quic://") || lower.startsWith("doq://")) return "DoQ";
+  if (lower.startsWith("tcp://") || lower.startsWith("udp://")) return "Classic";
+
+  if (lower.startsWith("sdns://")) {
+    try {
+      const b64 = trimmed.slice(7).replace(/-/g, "+").replace(/_/g, "/");
+      const firstByte = atob(b64.slice(0, 4)).charCodeAt(0);
+      if (firstByte === 0x02 || firstByte === 0x05) return "DoH";
+      if (firstByte === 0x03) return "DoT";
+      if (firstByte === 0x04) return "DoQ";
+      if (firstByte === 0x00) return "Classic";
+    } catch {
+      return null;
+    }
+  }
+
+  return "Classic";
+}
+
+/**
  * Renders a backdrop-free, heavy translucent rounded-stroke SVG label sized below 1/2 of the Access Point font size.
  *
  * @param props - Component props containing the request protocol label and optional classes.

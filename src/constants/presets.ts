@@ -16,17 +16,18 @@ export interface PresetFilter {
 
 /**
  * Built-in default preset upstream DNS servers.
+ * Uses standard `https://` (auto-negotiates DoH3 -> DoH2 with PQC) and `tls://` (auto-negotiates DoQ -> DoT with PQC).
  */
 export const DEFAULT_PRESET_UPSTREAMS: readonly PresetUpstream[] = [
   { label: 'settings.presetCloudflareSecurity', url: 'https://security.cloudflare-dns.com/dns-query' },
   { label: 'settings.presetCloudflareFamilies', url: 'https://family.cloudflare-dns.com/dns-query' },
   { label: 'Cloudflare', url: 'https://cloudflare-dns.com/dns-query' },
+  { label: 'settings.presetAdGuard', url: 'https://dns.adguard-dns.com/dns-query' },
+  { label: 'settings.presetAdGuardFamily', url: 'https://family.adguard-dns.com/dns-query' },
   { label: 'settings.presetQuad9', url: 'tls://dns.quad9.net' },
   { label: 'settings.presetQuad9Ecs', url: 'tls://dns11.quad9.net' },
   { label: 'settings.presetControlDFree', url: 'tls://no-ads-malware-typo.freedns.controld.com' },
   { label: 'settings.presetControlDUncensored', url: 'tls://uncensored.freedns.controld.com' },
-  { label: 'settings.presetAdGuard', url: 'https://dns.adguard-dns.com/dns-query' },
-  { label: 'settings.presetAdGuardFamily', url: 'https://family.adguard-dns.com/dns-query' },
   { label: 'Cloudflare Security (1.1.1.2)', url: 'tcp://1.1.1.2:53' },
   { label: 'Cloudflare (1.1.1.1)', url: 'tcp://1.1.1.1:53' },
   { label: 'Quad9 ECS (9.9.9.11)', url: 'tcp://9.9.9.11:9953' },

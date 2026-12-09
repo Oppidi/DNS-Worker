@@ -1,12 +1,19 @@
 /**
  * @file decryptEngine.ts
- * @description Log entry and batch decryption engine for Classical ECDH and Post-Quantum P256-MLKEM768.
+ * @description Log entry and batch decryption engine for Classical ECDH (v1), P256-MLKEM768 (v2),
+ * and CNSA 2.0 ML-KEM-1024 (v3).
  */
 
+import { ml_kem1024 } from "@noble/post-quantum/ml-kem.js";
 import { ml_kem768_p256 } from "@noble/post-quantum/hybrid.js";
 import type { LogEntry } from "../../views/LogsView/types";
-import type { EncryptedPayload, SensitiveLogData } from "./types";
-import { fromBase64, deriveDekFromSharedSecret, decryptSensitiveLogDataWithDek } from "./crypto";
+import type { EncryptedPayload, SensitiveLogData, UnlockedPrivateKey } from "./types";
+import {
+  fromBase64,
+  deriveDekFromSharedSecret,
+  deriveCnsa2DekFromSharedSecret,
+  decryptSensitiveLogDataWithDek,
+} from "./crypto";
 import type { KeyStore } from "./keyStore";
 import { zeroizeBuffer, zeroizeBuffers } from "../../utils/memory";
 
@@ -67,6 +74,53 @@ export class DecryptEngine {
   }
 
   /**
+   * Resolves a DEK from LRU cache or decapsulates/derives it for v3 (ML-KEM-1024) or v2 (P256-MLKEM768).
+   */
+  private async ensureKemDek(
+    kemKeyId: string,
+    kemCtBase64: string,
+    version: 2 | 3,
+    privKey: UnlockedPrivateKey
+  ): Promise<CryptoKey | undefined> {
+    const cached = this.getCachedDek(kemKeyId);
+    if (cached) return cached;
+    if (!("seedBase64" in privKey)) return undefined;
+
+    const kemCt = fromBase64(kemCtBase64);
+    let seedOrSk: Uint8Array | null = null;
+    let expandedSk: Uint8Array | null = null;
+    let sharedSecret: Uint8Array | null = null;
+
+    try {
+      let dek: CryptoKey;
+      if (version === 3) {
+        if (privKey.alg !== "ML-KEM-1024") return undefined;
+        seedOrSk = fromBase64(privKey.seedBase64);
+        if (seedOrSk.byteLength === 64) {
+          const expanded = ml_kem1024.keygen(seedOrSk);
+          expandedSk = expanded.secretKey;
+          sharedSecret = ml_kem1024.decapsulate(kemCt, expandedSk);
+        } else {
+          sharedSecret = ml_kem1024.decapsulate(kemCt, seedOrSk);
+        }
+        dek = await deriveCnsa2DekFromSharedSecret(sharedSecret);
+      } else {
+        const v2SeedB64 =
+          privKey.alg === "ML-KEM-1024" ? privKey.legacyV2SeedBase64 : privKey.seedBase64;
+        if (!v2SeedB64) return undefined;
+        seedOrSk = fromBase64(v2SeedB64);
+        sharedSecret = ml_kem768_p256.decapsulate(kemCt, seedOrSk);
+        dek = await deriveDekFromSharedSecret(sharedSecret);
+      }
+
+      this.setCachedDek(kemKeyId, dek);
+      return dek;
+    } finally {
+      zeroizeBuffers(seedOrSk, kemCt, expandedSk, sharedSecret);
+    }
+  }
+
+  /**
    * Clears in-memory DEK cache.
    */
   clearDekCache(): void {
@@ -93,22 +147,12 @@ export class DecryptEngine {
     }
 
     try {
-      if (version === 2) {
-        // Generation 2: P256-MLKEM768 Periodic Envelope Encryption
+      if (version === 3 || version === 2) {
         let dek: CryptoKey | undefined;
         if (log.kem_key_id) {
           dek = this.getCachedDek(log.kem_key_id);
           if (!dek && log.kem_ct && "seedBase64" in privKey) {
-            const seed = fromBase64(privKey.seedBase64);
-            const kemCt = fromBase64(log.kem_ct);
-            let sharedSecret: Uint8Array | null = null;
-            try {
-              sharedSecret = ml_kem768_p256.decapsulate(kemCt, seed);
-              dek = await deriveDekFromSharedSecret(sharedSecret);
-              this.setCachedDek(log.kem_key_id, dek);
-            } finally {
-              zeroizeBuffers(seed, kemCt, sharedSecret);
-            }
+            dek = await this.ensureKemDek(log.kem_key_id, log.kem_ct, version, privKey);
           }
         }
 
@@ -258,31 +302,27 @@ export class DecryptEngine {
 
     const privKey = this.keyStore.getPrivateKey(profileId);
     if (privKey && "seedBase64" in privKey) {
-      const seed = fromBase64(privKey.seedBase64);
-      try {
-        // Pre-decapsulate any uncached DEKs in the batch
-        const missingKeyMap = new Map<string, string>(); // kemKeyId -> kemCt
-        for (const log of logs) {
-          if (log.encrypt_version === 2 && log.kem_key_id && log.kem_ct && !this.getCachedDek(log.kem_key_id)) {
-            missingKeyMap.set(log.kem_key_id, log.kem_ct);
-          }
+      // Pre-decapsulate any uncached v3 / v2 DEKs in the batch once per kem_key_id
+      const missingKeyMap = new Map<string, { kemCt: string; version: 2 | 3 }>();
+      for (const log of logs) {
+        const ver = log.encrypt_version ?? 0;
+        if (
+          (ver === 3 || ver === 2) &&
+          log.kem_key_id &&
+          log.kem_ct &&
+          !this.getCachedDek(log.kem_key_id) &&
+          !missingKeyMap.has(log.kem_key_id)
+        ) {
+          missingKeyMap.set(log.kem_key_id, { kemCt: log.kem_ct, version: ver });
         }
+      }
 
-        for (const [kemKeyId, kemCtBase64] of missingKeyMap.entries()) {
-          const kemCt = fromBase64(kemCtBase64);
-          let sharedSecret: Uint8Array | null = null;
-          try {
-            sharedSecret = ml_kem768_p256.decapsulate(kemCt, seed);
-            const dek = await deriveDekFromSharedSecret(sharedSecret);
-            this.setCachedDek(kemKeyId, dek);
-          } catch (decapsErr) {
-            console.warn(`[E2EE DecryptEngine] Failed to decapsulate DEK for ${kemKeyId}:`, decapsErr);
-          } finally {
-            zeroizeBuffers(kemCt, sharedSecret);
-          }
+      for (const [kemKeyId, entry] of missingKeyMap.entries()) {
+        try {
+          await this.ensureKemDek(kemKeyId, entry.kemCt, entry.version, privKey);
+        } catch (decapsErr) {
+          console.warn(`[E2EE DecryptEngine] Failed to decapsulate DEK for ${kemKeyId}:`, decapsErr);
         }
-      } finally {
-        zeroizeBuffer(seed);
       }
     }
 

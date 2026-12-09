@@ -283,31 +283,6 @@ export async function handleSystemRequest(request: Request, env: Env): Promise<R
     return new Response(JSON.stringify(domains), { headers: { 'Content-Type': 'application/json' } });
   }
 
-  if (url.pathname.startsWith('/api/icon/')) {
-    const domain = url.pathname.replace('/api/icon/', '');
-    if (!domain || !/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(domain) || domain.includes('..') || domain.includes('/') || domain.includes('\\')) {
-      return new Response("Invalid domain format", { status: 400 });
-    }
-    
-    // Proxy request to DuckDuckGo
-    const targetUrl = `https://icons.duckduckgo.com/ip3/${domain}`;
-    try {
-      const iconRes = await fetch(targetUrl);
-      
-      const newHeaders = new Headers(iconRes.headers);
-      newHeaders.set('Cache-Control', 'public, max-age=2592000'); // 30 days
-      newHeaders.delete('Access-Control-Allow-Origin'); // Ensure no upstream wildcard bleeds through
-      
-      return new Response(iconRes.body, {
-        status: iconRes.status,
-        statusText: iconRes.statusText,
-        headers: newHeaders
-      });
-    } catch (e) {
-      return new Response("Error fetching icon", { status: 500 });
-    }
-  }
-
   if (url.pathname === '/api/geoip') {
     const rawIp = url.searchParams.get('ip');
     if (isDemoMode(env)) {

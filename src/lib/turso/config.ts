@@ -4,6 +4,7 @@
  */
 
 import { Env } from '../../types';
+import { isForcePqcEnabled } from '../../utils/tlsConfig';
 
 /**
  * Supported database service engine types.
@@ -120,6 +121,13 @@ export async function verifyTursoConnection(
     const parsed = new URL(normalizedUrl);
     if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) {
       throw new Error('Invalid Turso URL protocol or host');
+    }
+    if (isForcePqcEnabled(env as Partial<Env>) && parsed.protocol !== 'https:') {
+      return {
+        ok: false,
+        errorCode: 'invalid_url',
+        message: 'FORCE_PQC=true forbids plaintext http:// Turso URLs; use https:// or libsql://.'
+      };
     }
   } catch {
     return {

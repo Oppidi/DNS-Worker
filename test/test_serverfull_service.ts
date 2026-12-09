@@ -46,9 +46,15 @@ import {
   getCertbotDiagnosticOptions
 } from '../src/serverfull/cert';
 import { resolveUpstreamEndpoint } from '../src/pipeline/resolver/transport';
+import {
+  PQC_PREFERRED_TLS_GROUPS,
+  FALLBACK_TLS_GROUPS,
+  resolvePreferredTlsEcdhCurveSync,
+  applyDefaultNodePqcTlsPolicy
+} from '../src/utils/tlsConfig';
 import { buildCloudflareEchConfig, setActiveCfEchConfig, getActiveCfEchConfig } from '../src/utils/ech';
 
-function runServiceUnitTests(): void {
+async function runServiceUnitTests(): Promise<void> {
   console.log('>>> [TEST] Starting Modular Service Provider Unit Tests (SRP)...');
 
   // 1. Test Environment and Privilege Utilities
@@ -319,7 +325,24 @@ function runServiceUnitTests(): void {
   if (doqEp.diagMethod !== 'DoQ' || doqEp.diagTarget !== 'quic://1.1.1.1:853') {
     throw new Error(`resolveUpstreamEndpoint failed for doq://, got: ${JSON.stringify(doqEp)}`);
   }
-  console.log('   ✓ ECH, HTTP/3, and DoQ configuration & transport verified.');
+  const h3Ep = resolveUpstreamEndpoint('h3://security.cloudflare-dns.com/dns-query');
+  if (
+    h3Ep.diagMethod !== 'DoH3' ||
+    h3Ep.diagTarget !== 'h3://security.cloudflare-dns.com/dns-query' ||
+    h3Ep.effectiveUrl !== 'https://security.cloudflare-dns.com/dns-query'
+  ) {
+    throw new Error(`resolveUpstreamEndpoint failed for h3://, got: ${JSON.stringify(h3Ep)}`);
+  }
+  const appliedCurve = await applyDefaultNodePqcTlsPolicy();
+  const tls = await import('node:tls');
+  const probedCurve = resolvePreferredTlsEcdhCurveSync(tls);
+  if (appliedCurve !== probedCurve) {
+    throw new Error(`Expected applyDefaultNodePqcTlsPolicy (${appliedCurve}) to match probed curve (${probedCurve})`);
+  }
+  if (probedCurve !== PQC_PREFERRED_TLS_GROUPS && probedCurve !== FALLBACK_TLS_GROUPS) {
+    throw new Error(`Unexpected TLS curve policy: ${probedCurve}`);
+  }
+  console.log(`   ✓ ECH, HTTP/3, DoQ, and PQC TLS (${probedCurve}) configuration & transport verified.`);
 
   // 13. Testing ServiceAction enable/disable support
   console.log('13. Testing ServiceAction enable/disable support...');
@@ -336,4 +359,7 @@ function runServiceUnitTests(): void {
   console.log('======================================================');
 }
 
-runServiceUnitTests();
+runServiceUnitTests().catch((err) => {
+  console.error('Service unit tests failed:', err);
+  process.exit(1);
+});

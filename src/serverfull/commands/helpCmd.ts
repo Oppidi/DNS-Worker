@@ -56,6 +56,7 @@ export function printHelp(): void {
       { label: '--disable-udp', desc: 'Disable Classic UDP DNS server' },
       { label: '--disable-tcp', desc: 'Disable Classic TCP DNS server' },
       { label: '--disable-dot', desc: 'Disable DoT server' },
+      { label: '--force-pqc', desc: 'Enforce strict PQC-only TLS 1.3 (X25519MLKEM768) for inbound & outbound connections' },
       { label: '-u, --user <username>', desc: 'User account to run background service as (default: current invoking user)' },
       { label: '-v, --version', desc: 'Display version number' },
       { label: '--help', desc: 'Display this help message' }
@@ -71,6 +72,7 @@ export function printHelp(): void {
       { label: 'SERVERFULL_ECH_CONFIG', desc: 'Custom Base64-encoded ECHConfigList' },
       { label: 'SERVERFULL_ECH_FRONTING_DOMAIN', desc: 'Fronting domain for ECH outer SNI' },
       { label: 'MIN_HTTP_VERSION', desc: 'Minimum allowed HTTP version for DoH (1.0, 1.1, 2, 3; default: 1.1)' },
+      { label: 'FORCE_PQC / SERVERFULL_FORCE_PQC', desc: 'Enforce strict PQC-only TLS 1.3 (X25519MLKEM768) for inbound & outbound connections (true/false; default: false)' },
       { label: 'DATABASE_SERVICE', desc: 'Database engine (D1, Turso, File. Default: File)' },
       { label: 'DB_PATH / SERVERFULL_DB_PATH', desc: 'SQLite database file path' },
       { label: 'TURSO_DATABASE_URL / TURSO_URL', desc: 'Turso / libSQL database URL (e.g. libsql://your-db.turso.io)' },

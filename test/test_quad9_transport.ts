@@ -4,11 +4,22 @@
  */
 
 import assert from "node:assert";
+import fs from "node:fs";
 import http from "node:http";
 import http2 from "node:http2";
+import tls from "node:tls";
 import { resolveUpstreamEndpoint, fetchFromUpstream } from "../src/pipeline/resolver/transport";
 import { isSafeUrl } from "../src/utils/validator";
 import { http2SessionPool, isHttp2Supported } from "../src/utils/http2Client";
+import {
+  PQC_PREFERRED_TLS_GROUPS,
+  PQC_STRICT_TLS_GROUP,
+  resolvePreferredTlsEcdhCurveSync,
+  getPqcTlsOptionsSync,
+  isForcePqcEnabled,
+  supportsOutboundQuic
+} from "../src/utils/tlsConfig";
+import { connectUniversal } from "../src/utils/sockets";
 import { getAppUserAgent, getListFetcherUserAgent, getSystemVersion } from "../src/constants/version";
 
 async function runTests(): Promise<void> {
@@ -28,6 +39,8 @@ async function runTests(): Promise<void> {
   assert.strictEqual(isSafeUrl("https://dns.quad9.net/dns-query"), true);
   assert.strictEqual(isSafeUrl("https://cloudflare-dns.com/dns-query"), true);
   assert.strictEqual(isSafeUrl("https://dns.google/dns-query"), true);
+  assert.strictEqual(isSafeUrl("h3://security.cloudflare-dns.com/dns-query"), true);
+  assert.strictEqual(isSafeUrl("quic://no-ads-malware-typo.freedns.controld.com"), true);
   assert.strictEqual(isSafeUrl("tls://dns.quad9.net"), true);
   assert.strictEqual(isSafeUrl("tcp://9.9.9.11:9953"), true);
   console.log("    ✓ All upstream endpoints validated as safe URLs.");
@@ -64,6 +77,12 @@ async function runTests(): Promise<void> {
   assert.strictEqual(epCf.diagMethod, "POST");
   assert.strictEqual(epCf.effectiveUrl, "https://cloudflare-dns.com/dns-query");
   console.log(`    ✓ https://cloudflare-dns.com/dns-query preserved as universal DoH endpoint`);
+
+  const epCfH3 = resolveUpstreamEndpoint("h3://security.cloudflare-dns.com/dns-query");
+  assert.strictEqual(epCfH3.diagMethod, "DoH3");
+  assert.strictEqual(epCfH3.diagTarget, "h3://security.cloudflare-dns.com/dns-query");
+  assert.strictEqual(epCfH3.effectiveUrl, "https://security.cloudflare-dns.com/dns-query");
+  console.log(`    ✓ h3://security.cloudflare-dns.com/dns-query resolved with DoH3 priority`);
 
   // 3. Verify H2 runtime detection
   console.log("\n[3] Verifying runtime HTTP/2 support detection...");
@@ -158,6 +177,99 @@ async function runTests(): Promise<void> {
     console.log("    ✓ HTTP/2 request to HTTP/1.1-only upstream failed as expected");
   } finally {
     http1Server.close();
+  }
+
+  // 9. Verify PQC-first TLS key exchange negotiation and graceful downgrade
+  console.log("\n[9] Testing PQC-first TLS key exchange negotiation and downgrade fallback...");
+  assert.strictEqual(typeof supportsOutboundQuic(), "boolean");
+  const preferredCurve = resolvePreferredTlsEcdhCurveSync(tls);
+  if (preferredCurve === PQC_PREFERRED_TLS_GROUPS) {
+    const cert = fs.readFileSync("test/fixtures/tls/test_cert.pem");
+    const key = fs.readFileSync("test/fixtures/tls/test_key.pem");
+    const pqcServer = tls.createServer({ cert, key, ecdhCurve: preferredCurve }, () => {});
+    const classicServer = tls.createServer({ cert, key, ecdhCurve: "X25519" }, () => {});
+    await Promise.all([
+      new Promise<void>((resolve) => pqcServer.listen(0, "127.0.0.1", resolve)),
+      new Promise<void>((resolve) => classicServer.listen(0, "127.0.0.1", resolve))
+    ]);
+    const pqcPort = (pqcServer.address() as any).port;
+    const classicPort = (classicServer.address() as any).port;
+    const connectAndInspect = (port: number) =>
+      new Promise<{ protocol: string | null; groupName?: string }>((resolve, reject) => {
+        const sock = tls.connect(
+          { host: "127.0.0.1", port, ca: cert, rejectUnauthorized: true, ecdhCurve: preferredCurve },
+          () => {
+            const info = sock.getEphemeralKeyInfo() as { name?: string } | null;
+            const res = { protocol: sock.getProtocol(), groupName: info?.name };
+            sock.end();
+            resolve(res);
+          }
+        );
+        sock.on("error", reject);
+      });
+    try {
+      const negotiatedPqc = await connectAndInspect(pqcPort);
+      assert.strictEqual(negotiatedPqc.protocol, "TLSv1.3");
+      assert.strictEqual(negotiatedPqc.groupName, "X25519MLKEM768", "PQC hybrid group X25519MLKEM768 must be negotiated first");
+      const negotiatedFallback = await connectAndInspect(classicPort);
+      assert.strictEqual(negotiatedFallback.protocol, "TLSv1.3");
+      assert.strictEqual(negotiatedFallback.groupName, "X25519", "Non-PQC peer must gracefully downgrade to X25519");
+      console.log(`    ✓ PQC TLS handshake negotiated ${negotiatedPqc.groupName} and downgraded to ${negotiatedFallback.groupName} for classic peer`);
+    } finally {
+      pqcServer.close();
+      classicServer.close();
+    }
+  } else {
+    console.log(`    ✓ Runtime OpenSSL fell back safely to ${preferredCurve}`);
+  }
+
+  // 10. Verify FORCE_PQC strict enforcement (rejects plaintext upstreams & non-PQC TLS peers)
+  console.log("\n[10] Testing FORCE_PQC strict enforcement...");
+  assert.strictEqual(isForcePqcEnabled({ FORCE_PQC: true }), true);
+  assert.strictEqual(isForcePqcEnabled({ FORCE_PQC: "1" }), true);
+  assert.strictEqual(isForcePqcEnabled({ FORCE_PQC: "false" }), false);
+  await assert.rejects(
+    fetchFromUpstream(resolveUpstreamEndpoint("tcp://1.1.1.1:53"), sampleQueryRaw, undefined, true),
+    /FORCE_PQC=true/
+  );
+  await assert.rejects(
+    connectUniversal({ hostname: "1.1.1.1", port: 53, secureTransport: "off", forcePqc: true }),
+    /FORCE_PQC=true/
+  );
+
+  if (preferredCurve === PQC_PREFERRED_TLS_GROUPS) {
+    const strictOpts = getPqcTlsOptionsSync(tls, true);
+    assert.strictEqual(strictOpts.ecdhCurve, PQC_STRICT_TLS_GROUP);
+    assert.strictEqual(strictOpts.minVersion, "TLSv1.3");
+    const cert = fs.readFileSync("test/fixtures/tls/test_cert.pem");
+    const key = fs.readFileSync("test/fixtures/tls/test_key.pem");
+    const strictServer = tls.createServer({ cert, key, ...strictOpts }, () => {});
+    const classicOnlyServer = tls.createServer({ cert, key, ecdhCurve: "X25519" }, () => {});
+    await Promise.all([
+      new Promise<void>((resolve) => strictServer.listen(0, "127.0.0.1", resolve)),
+      new Promise<void>((resolve) => classicOnlyServer.listen(0, "127.0.0.1", resolve))
+    ]);
+    const strictPort = (strictServer.address() as any).port;
+    const classicOnlyPort = (classicOnlyServer.address() as any).port;
+    const dialTls = (port: number, opts: tls.ConnectionOptions) =>
+      new Promise<string | undefined>((resolve, reject) => {
+        const sock = tls.connect({ host: "127.0.0.1", port, ca: cert, servername: "localhost", ...opts }, () => {
+          const info = sock.getEphemeralKeyInfo() as { name?: string } | null;
+          sock.end();
+          resolve(info?.name);
+        });
+        sock.on("error", reject);
+      });
+    try {
+      const okGroup = await dialTls(strictPort, strictOpts);
+      assert.strictEqual(okGroup, "X25519MLKEM768");
+      await assert.rejects(dialTls(strictPort, { ecdhCurve: "X25519" }), "Strict PQC server must reject classic client");
+      await assert.rejects(dialTls(classicOnlyPort, strictOpts), "Strict PQC client must reject classic server");
+      console.log("    ✓ FORCE_PQC strictly enforced X25519MLKEM768 on inbound & outbound TLS and blocked plaintext upstreams");
+    } finally {
+      strictServer.close();
+      classicOnlyServer.close();
+    }
   }
 
   // Clean up pooled H2 sessions

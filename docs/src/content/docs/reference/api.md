@@ -57,7 +57,7 @@ When running in standalone Serverfull mode, DNS Worker also exposes native non-H
   - `GET|POST /api/auth/unlock-session` (checks `Authorization: Bearer <accessToken>` directly in the lock handler)
   - `POST /api/auth/forgot-password/init`, `POST /api/auth/forgot-password/verify`, `POST /api/auth/forgot-password/reset`
   - `POST /api/auth/find-username/options`, `POST /api/auth/find-username/verify`
-  - `GET /api/clientinfo`, `GET /api/substitute`, `GET /api/resolve`, `GET /api/geoip`, `GET /api/icon/:domain`, `GET /api/presets/*`
+  - `GET /api/clientinfo`, `GET /api/substitute`, `GET /api/resolve`, `GET /api/geoip`, `GET /api/presets/*`
 - **Authenticated endpoints** require `Authorization: Bearer <accessToken>` in the request headers. Missing or invalid tokens return `401 Unauthorized`.
 - **Refresh flow**: `POST /api/auth/login` and `POST /api/auth/signup` set an `HttpOnly` `refresh_token` cookie, which `POST /api/auth/refresh` exchanges for a fresh access token.
 
@@ -146,7 +146,6 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 | `GET` | `/api/presets/upstreams` | Public | Lists built-in upstream DoH/DoT resolver presets. |
 | `GET` | `/api/presets/filters` | Public | Lists curated preset filter-list URLs and categories. |
 | `GET` | `/api/presets/ech-fronting-domains` | Public | Lists preset ECH/fronting domains. |
-| `GET` | `/api/icon/:domain` | Public | Fetches/proxies the favicon for a domain. |
 | `GET` | `/api/geoip?ip=...` | Public | Resolves GeoIP location / ASN metadata for an IP address (returns canonical sanitized GeoIP when `DEMO_MODE=true`). |
 | `GET` | `/api/resolve?name=...` | Public | Queries DNS record resolution (`name` or `domain` query parameter; returns canonical sample IPs when `DEMO_MODE=true`). |
 
@@ -200,7 +199,7 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 | `PATCH` | `/api/account/user-lists/:id` | Bearer + CSRF | Updates a user-level filter list (e.g., enabled state). |
 | `DELETE` | `/api/account/user-lists/:id` | Bearer + CSRF | Removes a user-level filter list. |
 | `GET` | `/api/account/e2ee/status` | Bearer | Returns account-level E2EE state and wrapped-key availability. |
-| `GET` | `/api/account/e2ee/wrapped-key` | Bearer | Retrieves the Passkey PRF-wrapped ML-KEM-768 private key (`?passkey_id=...`, with user fallback). |
+| `GET` | `/api/account/e2ee/wrapped-key` | Bearer | Retrieves the Passkey PRF-wrapped ML-KEM-1024 private key (`?passkey_id=...`, with user fallback). |
 | `GET` | `/api/account/e2ee/recovery-wrapped-key` | Bearer | Retrieves the recovery-wrapped key material. |
 | `POST` | `/api/account/e2ee/init` | Bearer + CSRF | Initializes account E2EE wrapped key material. |
 | `POST` | `/api/account/e2ee/wrap` | Bearer + CSRF | Stores an additional Passkey PRF-wrapped key copy. |

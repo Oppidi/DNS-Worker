@@ -30,19 +30,35 @@ export async function startServerfullTransports(
   const canStartHttps = certInfo.configured && certInfo.filesExist && !config.disableHttps;
   const canStartDot = !config.disableDot && certInfo.configured && certInfo.filesExist && certInfo.isWildcard;
 
-  const udpServer = !config.disableUdp ? new UdpDnsServer({
+  const udpServer = (!config.disableUdp && !config.forcePqc) ? new UdpDnsServer({
     port: config.udpPort,
     host: config.host,
     defaultProfileKey: config.defaultProfileKey,
     env,
   }) : null;
 
-  const tcpServer = !config.disableTcp ? new TcpDnsServer({
+  const tcpServer = (!config.disableTcp && !config.forcePqc) ? new TcpDnsServer({
     port: config.udpPort,
     host: config.host,
     defaultProfileKey: config.defaultProfileKey,
     env,
   }) : null;
+
+  if (config.forcePqc) {
+    if (!config.disableUdp || !config.disableTcp) {
+      console.log('[Serverfull] FORCE_PQC=true: Skipping unencrypted Classic UDP/TCP DNS listeners.');
+    }
+    if (!canStartHttps && !canStartDot) {
+      console.warn('[Serverfull] FORCE_PQC=true is active, but no TLS certificates are configured for HTTPS or DoT.');
+    }
+    if (!canStartHttps) {
+      console.warn(
+        '[Serverfull] FORCE_PQC=true notice: Built-in HTTPS (10443) is inactive. If using a reverse proxy in front of HTTP :' +
+          config.httpPort +
+          ', ensure your reverse proxy itself enforces TLS 1.3 + X25519MLKEM768 because X-Forwarded-Proto cannot verify client PQC key exchange.'
+      );
+    }
+  }
 
   const dotServer = canStartDot ? new DotDnsServer({
     port: config.dotPort,

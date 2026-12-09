@@ -12,6 +12,7 @@ import type { D1Database, ExecutionContext } from "@cloudflare/workers-types";
 import { NodeD1Database, runMigrations } from "../src/serverfull/db";
 import { zeroizeBuffer, zeroizeBuffers } from "../src/utils/memory";
 import {
+  buildDnsQueryVariantKey,
   computeDnsCacheKey,
   dnsCache,
   getCachedDnsEntry,
@@ -26,6 +27,9 @@ import {
 } from "../src/pipeline/logBatcher";
 import { recordSuccessAndCache } from "../src/pipeline/resolver/observability";
 import { generatePqcLogKeyPair } from "../src/lib/crypto/e2ee/pqc";
+import { resolveDekLifetimeMs, DEFAULT_DEK_LIFETIME_SEC } from "../src/lib/crypto/dekManager";
+import { KemKeyModel } from "../src/models/kemKey";
+import { LogModel } from "../src/models/log";
 import { buildDNSQuery, buildResponse } from "../src/utils/dns";
 import type { Env, ProfileSettings, ResolutionLog } from "../src/types";
 import { KeyStore } from "../web/src/services/e2ee/keyStore";
@@ -153,7 +157,7 @@ async function main(): Promise<void> {
   const pqcPair = generatePqcLogKeyPair();
   await db
     .prepare("INSERT INTO user_log_keys (profile_id, public_key, created_at, is_active) VALUES (?, ?, ?, 1)")
-    .bind(e2eeProfileId, JSON.stringify({ alg: "P256-MLKEM768", pqc_pk: pqcPair.publicKeyBase64 }), nowSec)
+    .bind(e2eeProfileId, JSON.stringify({ alg: "ML-KEM-1024", pqc_pk: pqcPair.publicKeyBase64 }), nowSec)
     .run();
   invalidateProfileLogKeyCache(e2eeProfileId);
 
@@ -207,9 +211,22 @@ async function main(): Promise<void> {
   assert.ok(persistedRow);
   assert.equal(persistedRow.domain, "");
   assert.equal(persistedRow.client_ip, "");
-  assert.equal(persistedRow.encrypt_version, 2);
+  assert.equal(persistedRow.encrypt_version, 3);
   assert.ok(persistedRow.kem_key_id);
   assert.ok(persistedRow.encrypted_payload && !persistedRow.encrypted_payload.includes("private-bank"));
+
+  // Verify binary BLOB storage (1568 B ML-KEM-1024) and default 4h DEK TTL (14400s)
+  const rawKemMeta = await db
+    .prepare("SELECT typeof(kem_ct) as kem_type, length(kem_ct) as kem_len, created_at, expires_at FROM kem_keys WHERE id = ?")
+    .bind(persistedRow.kem_key_id)
+    .first<{ kem_type: string; kem_len: number; created_at: number; expires_at: number }>();
+  assert.ok(rawKemMeta);
+  assert.equal(rawKemMeta.kem_type, "blob", "kem_keys.kem_ct must be stored as binary BLOB");
+  assert.equal(rawKemMeta.kem_len, 1568, "ML-KEM-1024 BLOB ciphertext must be 1568 bytes");
+  assert.equal(rawKemMeta.expires_at - rawKemMeta.created_at, DEFAULT_DEK_LIFETIME_SEC);
+  assert.equal(resolveDekLifetimeMs(undefined), 14400 * 1000, "Default E2EE DEK TTL must be 4 hours");
+  assert.equal(resolveDekLifetimeMs("7200"), 7200 * 1000, "Custom E2EE_DEK_TTL_SEC must be respected");
+  assert.equal(resolveDekLifetimeMs("5"), 60 * 1000, "Sub-minute E2EE_DEK_TTL_SEC must clamp to 60s minimum");
 
   // 3b. Regression test: burst >= 40 logs triggering immediate flushLogBatch inside enqueueLog must never deadlock
   const burstCtx = createTrackingCtx();
@@ -299,7 +316,8 @@ async function main(): Promise<void> {
   );
   await ctxPlain.drain();
   assert.equal(dnsCache.size, 1);
-  const plainKey = await computeDnsCacheKey(plainProfileId, "normal.example.com", "A");
+  const plainVariant = buildDnsQueryVariantKey(req, sampleQueryRaw);
+  const plainKey = await computeDnsCacheKey(plainProfileId, "normal.example.com", "A", plainVariant);
   const plainEntry = getCachedDnsEntry(plainKey);
   assert.ok(plainEntry);
   assert.equal(plainEntry.ttl, MAX_DNS_CACHE_TTL_SEC);
@@ -309,8 +327,8 @@ async function main(): Promise<void> {
   // 5. Frontend KeyStore & DecryptEngine minimal residency lifecycle checks
   const mockSession = createMockWebStorage();
   const mockLocal = createMockWebStorage();
-  mockSession.setItem("dns_worker_e2ee_sk_account", JSON.stringify({ alg: "P256-MLKEM768", seedBase64: "legacy" }));
-  mockLocal.setItem("obex_e2ee_sk_prof1", JSON.stringify({ alg: "P256-MLKEM768", seedBase64: "legacy" }));
+  mockSession.setItem("dns_worker_e2ee_sk_account", JSON.stringify({ alg: "ML-KEM-1024", seedBase64: "legacy" }));
+  mockLocal.setItem("obex_e2ee_sk_prof1", JSON.stringify({ alg: "ML-KEM-1024", seedBase64: "legacy" }));
   (globalThis as unknown as { sessionStorage: Storage; localStorage: Storage }).sessionStorage = mockSession;
   (globalThis as unknown as { sessionStorage: Storage; localStorage: Storage }).localStorage = mockLocal;
 
@@ -318,7 +336,7 @@ async function main(): Promise<void> {
   assert.equal(mockSession.getItem("dns_worker_e2ee_sk_account"), null, "KeyStore must purge sessionStorage key");
   assert.equal(mockLocal.getItem("obex_e2ee_sk_prof1"), null, "KeyStore must purge legacy localStorage key");
 
-  const unlockedObj = { alg: "P256-MLKEM768" as const, seedBase64: pqcPair.secretKeyBase64 };
+  const unlockedObj = { alg: "ML-KEM-1024" as const, seedBase64: pqcPair.secretKeyBase64 };
   keyStore.setPrivateKey("account", unlockedObj);
   assert.equal(mockSession.getItem("dns_worker_e2ee_sk_account"), null, "KeyStore must never write private key to sessionStorage");
   assert.equal(keyStore.isUnlocked(), true);
@@ -327,7 +345,19 @@ async function main(): Promise<void> {
   const engine = new DecryptEngine(keyStore);
   assert.equal(MAX_DEK_CACHE_ENTRIES, 64);
 
-  // Decrypt actual PQC-encrypted row persisted in step 3
+  // Decrypt actual PQC-encrypted row fetched through LogModel & KemKeyModel (normalizes BLOB -> Base64)
+  const kemModel = new KemKeyModel(db);
+  const fetchedKem = await kemModel.getById(persistedRow.kem_key_id);
+  assert.ok(fetchedKem && typeof fetchedKem.kem_ct === "string" && fetchedKem.kem_ct.length === 2092);
+
+  const logModel = new LogModel(db);
+  const fetchedLogs = await logModel.getLogs(e2eeProfileId, { since: nowSec - 60, until: nowSec + 60 });
+  assert.ok(fetchedLogs.length >= 1);
+  assert.ok(fetchedLogs.every((row) => row.kem_ct === fetchedKem.kem_ct));
+
+  const decryptedBatch = await engine.decryptLogsBatch(e2eeProfileId, fetchedLogs as any);
+  assert.ok(decryptedBatch.some((row) => row.domain === "private-bank.example.com" && row.client_ip === "203.0.113.42"));
+
   const decrypted = await engine.decryptLogEntry(e2eeProfileId, {
     id: 1,
     timestamp: nowSec,
@@ -336,14 +366,9 @@ async function main(): Promise<void> {
     domain: "",
     record_type: "A",
     action: "PASS",
-    encrypt_version: 2,
+    encrypt_version: 3,
     kem_key_id: persistedRow.kem_key_id,
-    kem_ct: (
-      await db
-        .prepare("SELECT kem_ct FROM kem_keys WHERE id = ?")
-        .bind(persistedRow.kem_key_id)
-        .first<{ kem_ct: string }>()
-    )?.kem_ct,
+    kem_ct: fetchedLogs[0].kem_ct,
     encrypted_payload: persistedRow.encrypted_payload,
   });
   assert.equal(decrypted.domain, "private-bank.example.com");
@@ -359,7 +384,7 @@ async function main(): Promise<void> {
   Date.now = () => fakeNow;
   try {
     const timedStore = new KeyStore(10_000);
-    timedStore.setPrivateKey("account", { alg: "P256-MLKEM768", seedBase64: "active-seed" });
+    timedStore.setPrivateKey("account", { alg: "ML-KEM-1024", seedBase64: "active-seed" });
     fakeNow += 8_000;
     assert.equal(timedStore.touch(), true, "touch() within TTL must keep key alive and return true");
     fakeNow += 8_000; // Total 16s since creation, but only 8s since touch()!

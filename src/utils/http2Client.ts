@@ -6,6 +6,7 @@
 
 import type { ClientHttp2Session } from 'node:http2';
 import { getAppUserAgent } from '../constants/version';
+import { isNodeRuntime, getPqcTlsOptionsSync, isForcePqcEnabled } from './tlsConfig';
 
 /**
  * Result returned by an HTTP/2 query.
@@ -26,11 +27,7 @@ export interface Http2Response {
  * @returns boolean True if native node:http2 client is available.
  */
 export function isHttp2Supported(): boolean {
-  const isCloudflare =
-    (typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers') ||
-    typeof WebSocketPair !== 'undefined';
-  const isNode = !isCloudflare && typeof process !== 'undefined' && !!process.versions?.node;
-  return isNode;
+  return isNodeRuntime();
 }
 
 /**
@@ -56,7 +53,12 @@ export class Http2SessionPool {
    * @param origin - Target origin string (e.g. 'https://dns.quad9.net').
    * @returns Active ClientHttp2Session.
    */
-  public async getSession(origin: string): Promise<ClientHttp2Session> {
+  public async getSession(origin: string, forcePqc?: boolean): Promise<ClientHttp2Session> {
+    const strictPqc = forcePqc ?? isForcePqcEnabled();
+    if (strictPqc && !origin.startsWith('https://')) {
+      throw new Error('FORCE_PQC=true forbids plaintext HTTP/2 DoH upstream connections');
+    }
+
     const existing = this.sessions.get(origin);
     if (existing && !existing.closed && !existing.destroyed) {
       return existing;
@@ -64,7 +66,15 @@ export class Http2SessionPool {
 
     const http2 = await this.getHttp2Module();
     const { safeNodeDnsLookup } = await import('./validator');
-    const session = http2.connect(origin, { lookup: safeNodeDnsLookup } as any);
+    let tlsConnectOpts: { ecdhCurve?: string; minVersion?: 'TLSv1.3' } = {};
+    if (origin.startsWith('https://')) {
+      const tlsModule = await import('node:tls');
+      tlsConnectOpts = getPqcTlsOptionsSync(tlsModule, strictPqc);
+    }
+    const session = http2.connect(origin, {
+      lookup: safeNodeDnsLookup,
+      ...tlsConnectOpts
+    } as any);
 
     session.on('error', (err: Error) => {
       // Evict session from pool on error
@@ -92,9 +102,9 @@ export class Http2SessionPool {
    * @param timeoutMs - Request timeout in milliseconds (default 5000).
    * @returns Promise resolving to the HTTP/2 response.
    */
-  public async request(url: URL, queryRaw: Uint8Array, timeoutMs = 5000): Promise<Http2Response> {
+  public async request(url: URL, queryRaw: Uint8Array, timeoutMs = 5000, forcePqc?: boolean): Promise<Http2Response> {
     const http2 = await this.getHttp2Module();
-    const session = await this.getSession(url.origin);
+    const session = await this.getSession(url.origin, forcePqc);
 
     return new Promise<Http2Response>((resolve, reject) => {
       let isSettled = false;

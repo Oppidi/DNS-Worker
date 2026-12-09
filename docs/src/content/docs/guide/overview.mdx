@@ -57,7 +57,7 @@ DNS Worker blocks advertisements, trackers, phishing domains, malware hosts, cry
 Using embedded in-browser SQLite (WebAssembly + Origin Private File System), query log filtering and multi-dimensional analytics execute locally in the browser after sync without consuming server database read quotas on every filter change.
 
 ### 4. Post-Quantum Zero-Knowledge E2EE
-Implements NIST FIPS 203 **P256-MLKEM768** hybrid lattice cryptography, protected by hardware Passkeys (WebAuthn). Persistent storage holds only irreversible ciphertexts; decryption takes place strictly on authorized user devices.
+Implements CNSA 2.0 / NIST FIPS 203 **ML-KEM-1024** pure lattice cryptography (`HKDF-SHA384` + `AES-256-GCM`), protected by hardware Passkeys (WebAuthn). Persistent storage holds only irreversible ciphertexts; decryption takes place strictly on authorized user devices.
 
 ---
 

@@ -182,6 +182,7 @@ export const SetupPinDialog: React.FC<SetupPinDialogProps> = ({
               value={confirmPin}
               onChange={setConfirmPin}
               type="password"
+              error={confirmPin.length === 4 && newPin.length === 4 && newPin !== confirmPin}
               disabled={loading}
               onComplete={() => {
                 if (authMethod === "totp") {
@@ -296,7 +297,17 @@ export const SetupPinDialog: React.FC<SetupPinDialogProps> = ({
         <div className={Classes.DIALOG_FOOTER}>
           <div className={Classes.DIALOG_FOOTER_ACTIONS}>
             <Button onClick={handleClose}>{t("common.cancel", "Cancel")}</Button>
-            <Button type="submit" intent={Intent.PRIMARY} loading={loading}>
+            <Button
+              type="submit"
+              intent={Intent.PRIMARY}
+              loading={loading}
+              disabled={
+                !PIN_REGEX.test(newPin) ||
+                newPin !== confirmPin ||
+                (authMethod === "password" && !verifyPassword) ||
+                (authMethod === "totp" && verifyTotp.replace(/\D/g, "").length !== 6)
+              }
+            >
               {t("common.save", "Save")}
             </Button>
           </div>

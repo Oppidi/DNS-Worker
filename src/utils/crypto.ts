@@ -64,13 +64,14 @@ export async function hashWithPBKDF2(
 }
 
 /**
- * Computes the SHA-256 hex digest of a UTF-8 string.
+ * Computes a salted SHA-256 hex digest of a UTF-8 string.
  *
  * @param input - Input string to hash.
+ * @param salt - Explicit domain/random salt (required to prevent unsalted rainbow/dictionary lookup).
  * @returns Lowercase 64-character hex digest.
  */
-export async function sha256Hex(input: string): Promise<string> {
-  const bytes = new TextEncoder().encode(input);
+export async function sha256Hex(input: string, salt: string): Promise<string> {
+  const bytes = new TextEncoder().encode(`${salt}:${input}`);
   try {
     const digest = await crypto.subtle.digest("SHA-256", bytes);
     return Array.from(new Uint8Array(digest))
@@ -265,12 +266,12 @@ export async function hashPin(pin: string, salt: string): Promise<string> {
 }
 
 /**
- * Hashes a high-entropy random session ID using a single SHA-256 digest bound to the user ID
+ * Hashes a high-entropy random session ID using a domain-salted SHA-256 digest bound to the user ID
  * to avoid unnecessary PBKDF2 stretching on 312-bit random session identifiers.
  * Returns a 64-character hex string.
  */
 export async function generateSessionHash(sessionId: string, userId: string): Promise<string> {
-  return sha256Hex(`${userId}:${sessionId}`);
+  return sha256Hex(sessionId, `dns-worker-session-v2:${userId}`);
 }
 
 /**

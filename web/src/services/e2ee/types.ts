@@ -24,8 +24,15 @@ export interface CompactEncryptedLogPayload {
   ciphertext: string;
 }
 
+export type PqcAlgorithm = "ML-KEM-1024" | "P256-MLKEM768";
+
 export type UnlockedPrivateKey =
-  | { alg: "P256-MLKEM768"; seedBase64: string; legacyKey?: JsonWebKey }
+  | {
+      alg: PqcAlgorithm;
+      seedBase64: string;
+      legacyV2SeedBase64?: string;
+      legacyKey?: JsonWebKey;
+    }
   | JsonWebKey;
 
 export interface SensitiveLogData {

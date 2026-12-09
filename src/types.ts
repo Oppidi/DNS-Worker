@@ -153,6 +153,9 @@ export interface Env {
   NORMAL_USER_DEFAULT_LOG_RETENTION_DAYS?: string | number;
   FAIL_OPEN_UPSTREAM?: string;
   MIN_HTTP_VERSION?: string | number;
+  FORCE_PQC?: string | boolean;
+  /** Ephemeral E2EE log DEK rotation window in seconds (default: 14400 = 4 hours). */
+  E2EE_DEK_TTL_SEC?: string | number;
   CF_ZONE_ID?: string;
   CF_PURGE_TOKEN?: string;
   SESSION_LAST_ACTIVE_UPDATE_INTERVAL?: string | number;
@@ -372,7 +375,7 @@ export interface ResolutionLog {
   latency?: number;
   ecs?: string;
   upstream?: string;
-  encrypt_version?: number; // 0: unencrypted, 1: pure P-256 legacy, 2: P256-MLKEM768 hourly KEM
+  encrypt_version?: number; // 0: unencrypted, 1: pure P-256 legacy, 2: P256-MLKEM768 legacy, 3: ML-KEM-1024 CNSA 2.0
   kem_key_id?: string | null;
   kem_ct?: string | null;
   encrypted_payload?: string | null;

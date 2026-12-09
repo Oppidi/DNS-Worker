@@ -51,6 +51,7 @@ flowchart TD
 
 當客戶端查詢 Cloudflare 代理域名對應的 **HTTPS（Type 65）** 或 **SVCB（Type 64）** 記錄時，DNS Worker 可執行 **Best-Effort ECH 響應注入（`src/pipeline/resolver/ech.ts`）**：
 - 若目標域名解析結果命中 Cloudflare IP 段且上游返回的 HTTPS/SVCB 記錄未攜帶 ECHConfig，DNS Worker 會為其合成包含指定前置掩護域名（預設 `cloudflare-ech.com`）的 `ECHConfig` 引數，使支援 ECH 的瀏覽器客戶端在與目標站點握手時能夠加密外層 SNI。
+- 在 Serverfull 模式下，當上游未自帶 `ech=` 時，DNS Worker 會在注入前對目標 Cloudflare 邊緣節點執行一次帶快取的輕量級 TLS 1.3 ECH 握手校驗（`src/utils/ech/probe.ts`）：若目標域名的 Cloudflare Zone 明確停用了 ECH（會導致無 `retry_configs` 拒絕並在瀏覽器觸發 `ERR_ECH_NOT_NEGOTIATED`），將自動跳過注入並原樣放行上游響應。
 - 在 Serverfull 模式下，當客戶端請求 DDR（`_dns.resolver.arpa` SVCB）記錄時，也會動態返回服務端協議 ALPN（`h2`、`doq`、`dot`）及 ECH 配置。
 
 *（注：DNS Worker 本身向外發起上游 DoH 遞迴查詢時使用標準 `fetch` 或 HTTP/2 TLS 會話，不走上游 ECH 封裝。）*

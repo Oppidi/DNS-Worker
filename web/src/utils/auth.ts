@@ -622,6 +622,46 @@ export async function hashChallenge(pinHash: string, nonce: string): Promise<str
   return hashPasswordClient(pinHash, nonce, 10000);
 }
 
+import {
+  generateMnemonic128,
+  validateMnemonic128,
+  validateLegacyRecoveryGroup,
+  validateLegacy30DigitKey,
+  validateRecoveryKeyInput,
+  normalizeRecoveryKeyForHash,
+  isWordInBip39List,
+  splitMnemonicWords,
+  suggestBip39Words,
+  detectRecoveryKeyFormat,
+  MNEMONIC_WORD_COUNT,
+  LEGACY_RECOVERY_GROUP_COUNT,
+  LEGACY_RECOVERY_GROUP_LENGTH,
+  LEGACY_RECOVERY_DIGIT_COUNT,
+  type RecoveryKeyFormat,
+  type RecoveryKeyValidationReason,
+  type RecoveryKeyValidationResult,
+} from "../../../src/lib/crypto/bip39";
+
+export {
+  generateMnemonic128,
+  validateMnemonic128,
+  validateLegacyRecoveryGroup,
+  validateLegacy30DigitKey,
+  validateRecoveryKeyInput,
+  normalizeRecoveryKeyForHash,
+  isWordInBip39List,
+  splitMnemonicWords,
+  suggestBip39Words,
+  detectRecoveryKeyFormat,
+  MNEMONIC_WORD_COUNT,
+  LEGACY_RECOVERY_GROUP_COUNT,
+  LEGACY_RECOVERY_GROUP_LENGTH,
+  LEGACY_RECOVERY_DIGIT_COUNT,
+  type RecoveryKeyFormat,
+  type RecoveryKeyValidationReason,
+  type RecoveryKeyValidationResult,
+};
+
 /**
  * Validates a single 6-digit recovery key group using the Modulo 11 check algorithm.
  * Returns true if the 6-digit number is divisible by 11 with remainder 0.
@@ -630,23 +670,24 @@ export async function hashChallenge(pinHash: string, nonce: string): Promise<str
  * @returns boolean indicating validity
  */
 export function validateRecoveryGroup(group: string): boolean {
-  if (!/^\d{6}$/.test(group.trim())) return false;
-  const num = parseInt(group.trim(), 10);
-  return num % 11 === 0;
+  return validateLegacyRecoveryGroup(group);
 }
 
 /**
- * Formats a raw 30-digit recovery string into 5 groups of 6 digits separated by hyphens.
+ * Formats a raw recovery key (either 12-word BIP-39 mnemonic or 30-digit legacy string).
  *
- * @param raw - Raw numeric string
+ * @param raw - Raw recovery key string
  * @returns Formatted recovery key
  */
 export function formatRecoveryKey(raw: string): string {
-  const digits = raw.replace(/\D/g, '').slice(0, 30);
+  if (/[a-z]/i.test(raw)) {
+    return splitMnemonicWords(raw).slice(0, MNEMONIC_WORD_COUNT).join(" ");
+  }
+  const digits = raw.replace(/\D/g, "").slice(0, LEGACY_RECOVERY_DIGIT_COUNT);
   const groups: string[] = [];
   for (let i = 0; i < digits.length; i += 6) {
     groups.push(digits.slice(i, i + 6));
   }
-  return groups.join('-');
+  return groups.join("-");
 }
 

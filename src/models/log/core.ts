@@ -1,6 +1,7 @@
 import { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
 import { ResolutionLog } from "../../types";
 import { escapeLikePattern, normalizeBoundedLimit } from "../../utils/sql";
+import { normalizeKemCtToBase64, normalizeLogBatchKemCt } from "../../lib/crypto/e2ee/base64";
 
 let logSeqCounter = 0;
 
@@ -230,7 +231,7 @@ export class LogCoreModel {
     }
 
     const { results } = await this.db.prepare(queryStr).bind(...params).all<ResolutionLog>();
-    return results;
+    return normalizeLogBatchKemCt(results);
   }
 
   /**
@@ -243,7 +244,7 @@ export class LogCoreModel {
    */
   async getLog(profileId: string, logId: number, timestamp?: number): Promise<ResolutionLog | null> {
     if (timestamp !== undefined && !isNaN(timestamp)) {
-      return await this.db.prepare(`
+      const row = await this.db.prepare(`
         SELECT l.*, p.name as profile_name, ap.name as access_point_name, k.kem_ct
         FROM logs l 
         JOIN profiles p ON l.profile_id = p.id 
@@ -253,9 +254,10 @@ export class LogCoreModel {
       `)
         .bind(profileId, timestamp, logId)
         .first<ResolutionLog | null>();
+      return row ? { ...row, kem_ct: normalizeKemCtToBase64(row.kem_ct) } : null;
     }
 
-    return await this.db.prepare(`
+    const row = await this.db.prepare(`
       SELECT l.*, p.name as profile_name, ap.name as access_point_name, k.kem_ct
       FROM logs l 
       JOIN profiles p ON l.profile_id = p.id 
@@ -266,6 +268,7 @@ export class LogCoreModel {
     `)
       .bind(profileId, logId)
       .first<ResolutionLog | null>();
+    return row ? { ...row, kem_ct: normalizeKemCtToBase64(row.kem_ct) } : null;
   }
 
   /**

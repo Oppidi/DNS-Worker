@@ -8,6 +8,7 @@ import {
 } from "@blueprintjs/core";
 import { Check, Copy, ShieldAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { RecoveryKeyDisplay } from "../../../../../components/RecoveryKeyDisplay";
 
 export interface RotatedKeyAlertProps {
   rotatedKey: string | null;
@@ -32,7 +33,7 @@ export const RotatedKeyAlert: React.FC<RotatedKeyAlertProps> = ({
       icon="warning-sign"
       isCloseButtonShown={false}
       canOutsideClickClose={false}
-      className="dark:bg-gray-900"
+      className="dark:bg-gray-900 max-w-lg w-full"
     >
       <div className={Classes.DIALOG_BODY}>
         <Callout
@@ -48,9 +49,7 @@ export const RotatedKeyAlert: React.FC<RotatedKeyAlertProps> = ({
 
         {rotatedKey && (
           <div className="space-y-3">
-            <div className="p-3 bg-gray-100 dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 font-mono text-center text-lg font-bold tracking-widest select-all text-gray-900 dark:text-gray-100">
-              {rotatedKey}
-            </div>
+            <RecoveryKeyDisplay recoveryKey={rotatedKey} />
             <div className="flex justify-center">
               <Button
                 intent={Intent.PRIMARY}

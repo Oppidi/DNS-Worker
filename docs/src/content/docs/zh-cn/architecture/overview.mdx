@@ -46,14 +46,14 @@ flowchart TD
     subgraph Storage["持久化与安全存储层"]
         DB["数据库抽象层 (Cloudflare D1 / Turso libSQL / 原生 SQLite)"]
         SECU["双层信封加密体系 (System KEK)"]
-        PQC_STORE["后量子零知识加密存储 (ML-KEM-768 密文)"]
+        PQC_STORE["后量子零知识加密存储 (ML-KEM-1024 密文)"]
     end
 
     subgraph Frontend["前端本地优先分析架构"]
         WORKER["后台独立线程 (Web Worker)"]
         WASM_DB["WebAssembly 编译版 SQLite 数据库"]
         OPFS["原生 OPFS 私有文件系统"]
-        DECRYPT["客户端 ML-KEM-768 零知识解密核心 (WebAuthn 授权)"]
+        DECRYPT["客户端 ML-KEM-1024 零知识解密核心 (WebAuthn 授权)"]
     end
 
     C1 --> SF_UDP
@@ -101,7 +101,7 @@ DNS-Worker/
 │   ├── models/                        # 数据访问层与实体模型（Profile、Rule、List、KEM Key、Session 等）
 │   ├── lib/                           # 核心安全与数据库适配库
 │   │   ├── turso/                     # Turso / libSQL Hrana v2 协议适配层
-│   │   ├── crypto/                    # 密码学套件与每小时 KEM DEK 动态轮换管理
+│   │   ├── crypto/                    # 密码学套件与可配置周期 KEM DEK 动态轮换管理
 │   │   └── webauthn/                  # FIDO2 / WebAuthn 挑战与验签
 │   ├── serverfull/                    # 独立服务器守护进程（UDP 53、DoT 853、嵌入式 HTTP、CLI 与系统服务）
 │   └── utils/                         # 工具库（DNS 编解码、ECH 编解码、规则拉取清洗、布隆编译器等）
@@ -115,7 +115,7 @@ DNS-Worker/
 │       ├── layouts/                   # 页面布局骨架（侧边栏、移动端导航与响应式容器）
 │       ├── routes/                    # 前端路由定义与权限守卫
 │       ├── services/                  # 前端核心领域服务层
-│       │   ├── e2ee/                  # 浏览器端 NIST FIPS 203 ML-KEM-768 / P-256 密钥与解密服务
+│       │   ├── e2ee/                  # 浏览器端 CNSA 2.0 ML-KEM-1024 / 历史密钥与解密服务
 │       │   └── localDb/               # 本地优先 SQLite 领域服务（Worker 通信、增量同步、分析查询、存储维护）
 │       ├── types/                     # 前端 TypeScript 类型与接口定义
 │       ├── utils/                     # 前端通用工具函数
@@ -190,7 +190,7 @@ DNS Worker 在逻辑架构上解构为五大垂直层级：
 
 - **WASM SQLite + OPFS 本地存储**：前端在独立的 Web Worker 线程中运行 WebAssembly SQLite 数据库，并持久化到 Origin Private File System (OPFS)。
 - **本地多维分析**：日志检索、客户端筛选与地理分布统计均在浏览器 Worker 线程本地执行，无需重复消耗云端数据库读配额。
-- **客户端后量子零知识解密 (`web/src/services/e2ee/`、`web/src/web-worker/e2eeCrypto.worker.ts`)**：启用 E2EE 后服务端仅存密文；浏览器通过 WebAuthn Passkey PRF（或恢复密钥）派生解包 KEK，在内存中解出 ML-KEM-768 主私钥并完成日志本地解密。
+- **客户端后量子零知识解密 (`web/src/services/e2ee/`、`web/src/web-worker/e2eeCrypto.worker.ts`)**：启用 E2EE 后服务端仅存密文；浏览器通过 WebAuthn Passkey PRF（或恢复密钥）派生解包 KEK，在内存中解出 ML-KEM-1024 主私钥种子并完成日志本地解密。
 
 ---
 
@@ -261,28 +261,28 @@ sequenceDiagram
     participant WebUI as 浏览器前端 (Local-First)
     participant Passkey as 硬件通行密钥 (WebAuthn)
     participant Server as 服务端 API / Worker
-    participant DEK as 每小时 DEK 管理器
+    participant DEK as DEK 管理器 (默认 4h)
     participant DB as 数据库持久层
 
     Note over Server,DB: 服务端加密采集阶段 (入库时不持有私钥)
     Server->>DEK: 申请当前小时有效数据加密密钥 (DEK)
     alt DEK 已过期或不存在
         DEK->>DEK: 生成 256 位随机对称密钥 DEK
-        DEK->>Server: 读取用户公开的 ML-KEM-768 公钥
+        DEK->>Server: 读取用户公开的 ML-KEM-1024 公钥
         DEK->>DEK: 执行 KEM 封装: encapsulate(PubKey) -> (SharedSecret, kem_ct)
-        DEK->>DB: 登记封装密文 kem_ct 至 kem_keys 表
+        DEK->>DB: 登记二进制密文 kem_ct (BLOB) 至 kem_keys 表
     end
     Server->>Server: 采用 AES-256-GCM (独立随机 IV) 加密日志敏感字段
     Server->>DB: 持久化存储密文日志行
 
     Note over Admin,DB: 客户端零知识解密阶段 (纯本地计算)
     Admin->>WebUI: 访问日志审计流或统计页面
-    WebUI->>Server: 拉取加密日志批次与对应的 hourly kem_ct
+    WebUI->>Server: 拉取加密日志批次与对应的 kem_ct
     Server-->>WebUI: 返回加密数据包
     WebUI->>Passkey: 发起 WebAuthn PRF 断言请求以解包 KEK
-    Passkey-->>WebUI: 在内存解封加密的 ML-KEM-768 主私钥种子
-    WebUI->>WebUI: 本地内存执行 ML-KEM-768 解封装: decapsulate(PrivKey, kem_ct)
-    WebUI->>WebUI: 还原当前小时对称 DEK
+    Passkey-->>WebUI: 在内存解封加密的 ML-KEM-1024 主私钥种子
+    WebUI->>WebUI: 本地内存执行 ML-KEM-1024 解封装: decapsulate(PrivKey, kem_ct)
+    WebUI->>WebUI: 还原当前窗口对称 DEK
     WebUI->>WebUI: 批量解密 AES-256-GCM 密文并写入本地 OPFS SQLite
     WebUI-->>Admin: 本地呈透明文分析视图
 ```

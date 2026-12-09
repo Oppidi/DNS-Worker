@@ -196,8 +196,8 @@ export async function handleAuthRegisterRequest(request: Request, env: Env): Pro
     await syncProfileKeysToDo(env.DB, env, defaultProfileId);
     await ensureDemoDataSeeded(env, userId);
 
-    // Generate zero-knowledge Recovery Key; store ONLY irreversible hash in DB
-    const recoveryKey = generateRecoveryKey();
+    // Generate zero-knowledge Recovery Key; store ONLY salted irreversible hash in DB
+    const recoveryKey = await generateRecoveryKey();
     const recoveryKeyHash = await hashRecoveryKey(recoveryKey);
     await userModel.updateRecoveryKeys(userId, [{ hash: recoveryKeyHash }] as any);
     if (isPasswordless) {

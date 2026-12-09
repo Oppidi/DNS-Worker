@@ -6,6 +6,8 @@ import { useTranslation } from "react-i18next";
 import { formatDateTime } from "../../../../utils/date";
 import type { LogEntry } from "../../types";
 import { DetailItem } from "./DetailItem";
+import { RequestProtocolBadge, deriveUpstreamProtocol } from "../RequestProtocolBadge";
+import { DomainIcon } from "../../../../components/DomainIcon";
 
 export interface BasicInfoSectionProps {
   selectedLog: LogEntry;
@@ -27,7 +29,7 @@ export const BasicInfoSection: React.FC<BasicInfoSectionProps> = ({
     effectiveEncryptVersion > 0 ||
     Boolean(selectedLog.kem_key_id || selectedLog.encrypted_payload || detailedLog?.kem_key_id || detailedLog?.encrypted_payload);
   const isPqc =
-    effectiveEncryptVersion === 2 ||
+    effectiveEncryptVersion >= 2 ||
     Boolean(selectedLog.kem_key_id || detailedLog?.kem_key_id);
   const isEncryptedLocked = isEncrypted && (!selectedLog.domain || selectedLog.domain === "[Encrypted]");
 
@@ -42,13 +44,7 @@ export const BasicInfoSection: React.FC<BasicInfoSectionProps> = ({
                 {isEncryptedLocked ? (
                   <Lock size={14} className="text-amber-500" />
                 ) : (
-                  <img
-                    src={`/api/icon/${selectedLog.domain.replace(/^\*\./, "")}.ico`}
-                    className="w-4 h-4 rounded-sm"
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    onError={(e) => (e.currentTarget.style.display = "none")}
-                  />
+                  <DomainIcon domain={selectedLog.domain} fallbackMode="none" />
                 )}
                 <span className={clsx({ "italic text-gray-400 dark:text-gray-500": isEncryptedLocked })}>
                   {isEncryptedLocked ? t("logs.encryptedRecord", "[加密记录]") : selectedLog.domain}
@@ -121,7 +117,19 @@ export const BasicInfoSection: React.FC<BasicInfoSectionProps> = ({
           />
           <DetailItem
             label={t("logs.detailUpstream")}
-            value={detailedLog?.upstream || selectedLog.upstream || (loading ? <Spinner size={12} /> : "-")}
+            value={(() => {
+              const upstreamVal = detailedLog?.upstream || selectedLog.upstream;
+              if (!upstreamVal) {
+                return loading ? <Spinner size={12} /> : "-";
+              }
+              const upstreamProtocol = deriveUpstreamProtocol(upstreamVal);
+              return (
+                <div className="flex items-center justify-end gap-1.5">
+                  {upstreamProtocol && <RequestProtocolBadge protocol={upstreamProtocol} />}
+                  <span className="break-all">{upstreamVal}</span>
+                </div>
+              );
+            })()}
           />
           <DetailItem
             label={t("logs.detailReason")}

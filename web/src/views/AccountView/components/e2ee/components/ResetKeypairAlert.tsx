@@ -41,7 +41,7 @@ export const ResetKeypairAlert: React.FC<ResetKeypairAlertProps> = ({
         <p>
           {t(
             "account.e2ee.resetKeypairDesc",
-            "如果您的恢复密钥不匹配或无法解密，且未关联通行密钥，重置密钥对将从服务端清除旧密钥，并为您重新生成全新的后量子 (P256-MLKEM768) 密钥对。"
+            "如果您的恢复密钥不匹配或无法解密，且未关联通行密钥，重置密钥对将从服务端清除旧密钥，并为您重新生成全新的后量子 CNSA 2.0 (ML-KEM-1024) 密钥对。"
           )}
         </p>
         <p className="text-gray-500 dark:text-gray-400">

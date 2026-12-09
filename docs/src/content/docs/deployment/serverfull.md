@@ -214,24 +214,24 @@ In production setups, in addition to binding port `10080` directly or using buil
 
 ### Option 1: Caddy Reverse Proxy (Recommended)
 
-Caddy natively provisions and renews Let's Encrypt / ZeroSSL certificates automatically, enabling preferred HTTP/3 (QUIC) on UDP port 443 by default while maintaining seamless HTTP/2 compatibility. Edit `/etc/caddy/Caddyfile`:
+Caddy natively provisions and renews Let's Encrypt / ZeroSSL certificates automatically, enabling preferred HTTP/3 (QUIC) on UDP port 443 by default while maintaining seamless HTTP/2 compatibility. The minimal configuration below works cleanly for **both direct access and Cloudflare Proxy + Caddy** without hardcoding CDN IP lists—edit `/etc/caddy/Caddyfile`:
 
 ```caddy
 dns.example.com {
     reverse_proxy 127.0.0.1:10080 {
-        header_up Host {host}
         header_up X-Real-IP {remote_host}
-        header_up X-Forwarded-For {remote_host}
-        header_up X-Forwarded-Proto {scheme}
-        header_up CF-Connecting-IP {remote_host}
         header_up X-Http-Version {http.request.proto}
     }
 }
 ```
 
+> [!WARNING]
+> **Never override `CF-Connecting-IP` or `X-Forwarded-For` with `{remote_host}`**: When Cloudflare Proxy sits in front of Caddy, `{remote_host}` is Cloudflare's edge IP (`104.22.x.x`, `172.70.x.x`, etc.). Leaving `CF-Connecting-IP` untouched lets Caddy pass Cloudflare's genuine client IP straight through to DNS Worker, while direct requests without Cloudflare fall back cleanly to `X-Real-IP` / `X-Forwarded-For`.
+
 > [!NOTE]
-> - `header_up X-Http-Version {http.request.proto}` forwards the client's actual HTTP/2 or HTTP/3 protocol to DNS Worker so RFC 8484 §5.2 checks succeed over the local `127.0.0.1:10080` HTTP/1.1 proxy hop instead of returning `505 HTTP Version Not Supported`. If Caddy runs on another host or Docker bridge IP rather than `127.0.0.1`, add that proxy IP to `TRUSTED_PROXIES` in `.env`.
-> - DNS Worker automatically recognizes and parses `CF-Connecting-IP`, `X-Real-IP`, and `X-Forwarded-For` headers. Your query logs, active sessions, and security audits will accurately record the client's genuine public IP instead of `127.0.0.1`.
+> - **Preventing header spoofing**: Behind Cloudflare, restrict origin ports `80/443` via your firewall / Cloudflare Tunnel / Authenticated Origin Pulls (or use `caddy-cloudflare-ip` / Caddy `trusted_proxies` if port `443` must remain open globally without origin filtering). If you deploy Caddy directly without any CDN in front, add `header_up -CF-Connecting-IP` and `header_up -True-Client-IP` inside `reverse_proxy` to strip forged headers.
+> - `header_up X-Http-Version {http.request.proto}` forwards the client's actual HTTP/2 or HTTP/3 protocol to DNS Worker so RFC 8484 §5.2 checks succeed over the local `127.0.0.1:10080` HTTP/1.1 proxy hop instead of returning `505 HTTP Version Not Supported`. DNS Worker automatically trusts loopback and RFC 1918 private networks (such as Docker bridge IPs); only add a proxy IP to `TRUSTED_PROXIES` in `.env` if Caddy runs on an external public IP.
+> - Caddy automatically manages `Host`, `X-Forwarded-Proto`, and `X-Forwarded-For` without manual `header_up` overrides.
 
 Reload Caddy to apply:
 ```bash

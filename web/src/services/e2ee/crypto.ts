@@ -37,9 +37,15 @@ export function base64UrlToUint8Array(base64Url: string): Uint8Array {
 }
 
 /**
- * Derives a 256-bit AES-GCM Data Encryption Key (DEK) from a post-quantum shared secret via HKDF-SHA256.
+ * Derives a 256-bit AES-GCM Data Encryption Key (DEK) from a post-quantum shared secret via HKDF.
+ * Defaults to SHA-256 / `obex-pqc-dek-v2` for legacy `v2` logs; use `deriveCnsa2DekFromSharedSecret`
+ * for CNSA 2.0 ML-KEM-1024 (`SHA-384` / `obex-cnsa2-dek-v3`).
  */
-export async function deriveDekFromSharedSecret(sharedSecret: Uint8Array): Promise<CryptoKey> {
+export async function deriveDekFromSharedSecret(
+  sharedSecret: Uint8Array,
+  hash: "SHA-256" | "SHA-384" = "SHA-256",
+  info: string = "obex-pqc-dek-v2"
+): Promise<CryptoKey> {
   const subtle = crypto.subtle;
   const hkdfKey = await subtle.importKey(
     "raw",
@@ -52,15 +58,22 @@ export async function deriveDekFromSharedSecret(sharedSecret: Uint8Array): Promi
   return await subtle.deriveKey(
     {
       name: "HKDF",
-      hash: "SHA-256",
+      hash,
       salt: new Uint8Array(0),
-      info: new TextEncoder().encode("obex-pqc-dek-v2"),
+      info: new TextEncoder().encode(info),
     },
     hkdfKey,
     { name: "AES-GCM", length: 256 },
     false,
     ["encrypt", "decrypt"]
   );
+}
+
+/**
+ * Derives a 256-bit AES-GCM DEK for CNSA 2.0 ML-KEM-1024 (`v3`) via HKDF-SHA384.
+ */
+export async function deriveCnsa2DekFromSharedSecret(sharedSecret: Uint8Array): Promise<CryptoKey> {
+  return deriveDekFromSharedSecret(sharedSecret, "SHA-384", "obex-cnsa2-dek-v3");
 }
 
 /**

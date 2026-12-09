@@ -1,5 +1,6 @@
 import { D1Database } from "@cloudflare/workers-types";
 import { KemKeyRecord } from "../types";
+import { normalizeKemCtToBase64 } from "../lib/crypto/e2ee/base64";
 
 /**
  * Model responsible for lifecycle management and orphan cleanup of kem_keys.
@@ -63,10 +64,15 @@ export class KemKeyModel {
    */
   async getById(id: string): Promise<KemKeyRecord | null> {
     try {
-      return await this.db
+      const row = await this.db
         .prepare("SELECT id, profile_id, kem_ct, created_at, expires_at FROM kem_keys WHERE id = ?")
         .bind(id)
         .first<KemKeyRecord | null>();
+      if (!row) return null;
+      return {
+        ...row,
+        kem_ct: normalizeKemCtToBase64(row.kem_ct) ?? "",
+      };
     } catch (err) {
       console.error(`[KemKeyModel] Failed to fetch kem_key ${id}:`, err);
       return null;

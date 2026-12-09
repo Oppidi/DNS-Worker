@@ -19,6 +19,7 @@ import {
   fromHranaValue
 } from './protocol';
 import { normalizeTursoUrl, isTursoQuotaError } from './config';
+import { isForcePqcEnabled } from '../../utils/tlsConfig';
 import { splitSqlStatements } from './sql';
 import { TursoD1PreparedStatement } from './statement';
 
@@ -35,10 +36,15 @@ export class TursoD1Database implements D1Database {
   private readQuotaBlockedMessage = '';
   private readonly readQuotaCooldownMs = 60_000;
 
-  constructor(url: string, authToken: string) {
+  constructor(url: string, authToken: string, forcePqc?: boolean) {
     this.url = url;
     this.authToken = authToken;
-    this.endpoint = `${normalizeTursoUrl(url)}/v2/pipeline`;
+    const normalized = normalizeTursoUrl(url);
+    const strictPqc = forcePqc ?? isForcePqcEnabled();
+    if (strictPqc && !normalized.toLowerCase().startsWith('https://')) {
+      throw new Error('[Turso D1] FORCE_PQC=true forbids plaintext http:// Turso URLs; use https:// or libsql://.');
+    }
+    this.endpoint = `${normalized}/v2/pipeline`;
   }
 
   private isReadOnlyQuery(sql: string): boolean {

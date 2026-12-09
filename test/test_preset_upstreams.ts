@@ -19,6 +19,11 @@ async function runTests(): Promise<void> {
 
   const defaultUrl = getDefaultUpstreamUrl();
   assert.strictEqual(defaultUrl, 'https://security.cloudflare-dns.com/dns-query');
+  assert.strictEqual(
+    defaultUpstreams.some((u) => u.url.startsWith('h3://') || u.url.startsWith('quic://')),
+    false,
+    'Preset upstreams must use standard https:// / tls:// URLs rather than explicit h3:// or quic:// schemes'
+  );
 
   const defaultFilters = getPresetExternalFilters();
   assert.strictEqual(defaultFilters.length, DEFAULT_PRESET_EXTERNAL_FILTERS.length);
