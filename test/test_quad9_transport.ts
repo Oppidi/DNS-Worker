@@ -253,7 +253,7 @@ async function runTests(): Promise<void> {
     const classicOnlyPort = (classicOnlyServer.address() as any).port;
     const dialTls = (port: number, opts: tls.ConnectionOptions) =>
       new Promise<string | undefined>((resolve, reject) => {
-        const sock = tls.connect({ host: "127.0.0.1", port, rejectUnauthorized: false, ...opts }, () => {
+        const sock = tls.connect({ host: "127.0.0.1", port, ca: cert, servername: "localhost", ...opts }, () => {
           const info = sock.getEphemeralKeyInfo() as { name?: string } | null;
           sock.end();
           resolve(info?.name);
