@@ -276,6 +276,15 @@ export function setCiphertextAtRestMode(enabled: boolean): {
 }
 
 /**
+ * Enforces zero-plaintext OPFS scrubbing on the active database handle if ciphertext-at-rest mode is enabled.
+ */
+function enforceCiphertextAtRestIfReady(): void {
+  if (db && ciphertextAtRestMode) {
+    scrubPlaintextOpfsRows(db);
+  }
+}
+
+/**
  * Initializes the SQLite WASM runtime with automated progressive storage fallback:
  * 1. Standard OpfsDb (supports multi-tab concurrency when cross-origin isolated).
  * 2. OpfsSAHPool VFS (works in dedicated workers without SharedArrayBuffer/COOP/COEP).
@@ -297,9 +306,7 @@ export async function initDatabase(
     ciphertextAtRestMode = true;
   }
   if (db) {
-    if (ciphertextAtRestMode) {
-      scrubPlaintextOpfsRows(db);
-    }
+    enforceCiphertextAtRestIfReady();
     if (memoryOnlyMode && isOpfs) {
       return await switchToMemoryOnly();
     }
@@ -307,9 +314,7 @@ export async function initDatabase(
   }
   if (initPromise) {
     const readyOpfs = await initPromise;
-    if (db && ciphertextAtRestMode) {
-      scrubPlaintextOpfsRows(db);
-    }
+    enforceCiphertextAtRestIfReady();
     if (memoryOnlyMode && readyOpfs) {
       return await switchToMemoryOnly();
     }
