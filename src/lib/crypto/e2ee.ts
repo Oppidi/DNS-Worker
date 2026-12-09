@@ -13,11 +13,18 @@ export * from './e2ee/pqc';
 import { fromBase64 } from './e2ee/base64';
 
 /**
- * Validates that a client-supplied E2EE public key is either a valid 1249-byte
- * P256-MLKEM768 hybrid public key or a valid ECDH P-256 JWK.
- * Prevents malformed keys from causing runtime encryption failures that could degrade E2EE.
+ * Validates that a client-supplied E2EE public key is a valid 1249-byte P256-MLKEM768 hybrid public key.
+ * Rejects legacy classical-only ECDH P-256 public keys on new initialization by default so storage-layer E2EE
+ * cannot be downgraded, while retaining optional legacy validation for compatibility checks.
+ *
+ * @param rawPublicKey - Parsed object or JSON string representing the client E2EE public key.
+ * @param options - Optional validation flags (`allowLegacyClassical` defaults to `false`).
+ * @returns True if the public key conforms to P256-MLKEM768 (or allowed legacy P-256 JWK).
  */
-export function isValidE2eePublicKey(rawPublicKey: unknown): boolean {
+export function isValidE2eePublicKey(
+  rawPublicKey: unknown,
+  options?: { allowLegacyClassical?: boolean }
+): boolean {
   let parsed: unknown = rawPublicKey;
   if (typeof rawPublicKey === 'string') {
     try {
@@ -43,7 +50,7 @@ export function isValidE2eePublicKey(rawPublicKey: unknown): boolean {
     }
   }
 
-  if (obj.kty === 'EC') {
+  if (options?.allowLegacyClassical && obj.kty === 'EC') {
     return (
       obj.crv === 'P-256' &&
       typeof obj.x === 'string' &&

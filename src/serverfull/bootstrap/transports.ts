@@ -51,6 +51,13 @@ export async function startServerfullTransports(
     if (!canStartHttps && !canStartDot) {
       console.warn('[Serverfull] FORCE_PQC=true is active, but no TLS certificates are configured for HTTPS or DoT.');
     }
+    if (!canStartHttps) {
+      console.warn(
+        '[Serverfull] FORCE_PQC=true notice: Built-in HTTPS (10443) is inactive. If using a reverse proxy in front of HTTP :' +
+          config.httpPort +
+          ', ensure your reverse proxy itself enforces TLS 1.3 + X25519MLKEM768 because X-Forwarded-Proto cannot verify client PQC key exchange.'
+      );
+    }
   }
 
   const dotServer = canStartDot ? new DotDnsServer({

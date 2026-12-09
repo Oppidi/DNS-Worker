@@ -5,6 +5,12 @@
 
 import { ml_kem768_p256 } from "@noble/post-quantum/hybrid.js";
 import assert from "node:assert";
+import { isValidE2eePublicKey } from "../src/lib/crypto/e2ee";
+import { fetchListContent } from "../src/utils/listFetcher";
+import { TursoD1Database, verifyTursoConnection } from "../src/lib/turso";
+import { processBestEffortEch } from "../src/pipeline/resolver/ech";
+import { verifyCloudflareDomainEchSupport, updateActiveCfProxyCidrs, clearEchSupportCache } from "../src/utils/ech";
+import { buildDNSQuery, buildResponse, parseDNSAnswer } from "../src/utils/dns";
 
 // Base64 helpers
 function toBase64(bytes: Uint8Array | ArrayBuffer): string {
@@ -260,6 +266,88 @@ async function runTestSuite(): Promise<void> {
   assert.strictEqual(decryptedLegacy.domain, "legacy-v1-test.com");
   assert.strictEqual(decryptedLegacy.client_ip, "1.2.3.4");
   console.log("    ✓ Legacy v1 log decrypted flawlessly with backward compatibility!");
+
+  // Step 7: PQC Enforcement & Anti-Downgrade Hardening Checks
+  console.log("\n[7] Verifying PQC enforcement & anti-downgrade safeguards...");
+
+  // 7a. isValidE2eePublicKey rejects classical P-256 by default
+  assert.strictEqual(
+    isValidE2eePublicKey({ alg: "P256-MLKEM768", pqc_pk: toBase64(keys.publicKey) }),
+    true,
+    "Valid 1249-byte P256-MLKEM768 key must pass validation"
+  );
+  assert.strictEqual(
+    isValidE2eePublicKey(userLegacyPubJwk),
+    false,
+    "New E2EE initialization must reject classical-only ECDH P-256 JWK by default"
+  );
+  assert.strictEqual(
+    isValidE2eePublicKey(userLegacyPubJwk, { allowLegacyClassical: true }),
+    true,
+    "Legacy validation opt-in must still recognize P-256 JWK"
+  );
+
+  // 7b. listFetcher forbids plaintext http:// when forcePqc=true
+  const listRes = await fetchListContent(
+    "http://rules.example.com/list.txt",
+    1024 * 1024,
+    2000,
+    () => {},
+    { forcePqc: true }
+  );
+  assert.ok(
+    listRes.error && listRes.error.includes("FORCE_PQC=true"),
+    `Expected FORCE_PQC error for http:// list sync, got: ${listRes.error}`
+  );
+
+  // 7c. Turso client & health verification forbid http:// when FORCE_PQC=true
+  assert.throws(
+    () => new TursoD1Database("http://turso.example.com", "token-123", true),
+    /FORCE_PQC=true/,
+    "TursoD1Database must reject plaintext http:// under FORCE_PQC=true"
+  );
+  const tursoHttpCheck = await verifyTursoConnection({
+    TURSO_DATABASE_URL: "http://turso.example.com",
+    TURSO_AUTH_TOKEN: "token-123",
+    FORCE_PQC: "true",
+  });
+  assert.strictEqual(tursoHttpCheck.ok, false);
+  assert.strictEqual(tursoHttpCheck.errorCode, "invalid_url");
+
+  // 7d. ECH raw probe & speculative ECH injection are bypassed when FORCE_PQC=true
+  updateActiveCfProxyCidrs(["104.16.0.0/13"]);
+  clearEchSupportCache();
+  assert.strictEqual(
+    await verifyCloudflareDomainEchSupport("example.org", "104.20.38.66", "cloudflare-ech.com", true),
+    null,
+    "ECH raw classical probe must return null without connecting under FORCE_PQC=true"
+  );
+  const qRaw = buildDNSQuery("unadvertised-cf.example", "HTTPS");
+  const upstreamHttps = buildResponse(qRaw, "HTTPS", "1 . alpn=h2 ipv4hint=104.20.38.66", 300, 0);
+  const echResult = await processBestEffortEch(
+    { name: "unadvertised-cf.example", type: "HTTPS", raw: qRaw },
+    parseDNSAnswer(upstreamHttps),
+    upstreamHttps,
+    {
+      env: { SERVERFULL_HOST: "127.0.0.1", FORCE_PQC: "true" } as any,
+      profileId: "test-prof",
+      startTime: Date.now(),
+      ctx: { waitUntil() {}, passThroughOnException() {} } as any,
+    },
+    {
+      upstream: ["https://1.1.1.1/dns-query"],
+      default_policy: "ALLOW",
+      ecs: { enabled: false, use_client_ip: false },
+      log_retention_days: 7,
+      best_effort_ech: { enabled: true },
+    },
+    new Request("https://dns.local/test-prof"),
+    async () => ({ answer: new Uint8Array(), latency: 1, ttl: 300, action: "PASS" }),
+    "Pass"
+  );
+  assert.strictEqual(echResult.effectiveReason, "Pass");
+  assert.ok(!echResult.parsedAnswers[0].data.includes("ech="), "Must not speculatively inject unverified ECH when FORCE_PQC=true");
+  console.log("    ✓ All anti-downgrade & FORCE_PQC enforcement checks passed!");
 
   console.log("\n================================================================");
   console.log("   ALL INTEGRATION TESTS PASSED (100% SUCCESS)!");

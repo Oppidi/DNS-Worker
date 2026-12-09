@@ -7,6 +7,7 @@
 
 import { buildCloudflareEchConfig, extractEchPublicName } from "./codec";
 import { refreshActiveCfEchConfigIfStale, setActiveCfEchConfig } from "./sync";
+import { isForcePqcEnabled } from "../tlsConfig";
 
 /**
  * Callback signature for overriding TLS ECH probing in unit tests or custom runtimes.
@@ -228,8 +229,13 @@ async function probeEchHandshakeOnce(
   targetIp: string,
   innerHostname: string,
   echConfigBase64: string,
-  timeoutMs: number
+  timeoutMs: number,
+  forcePqc: boolean = isForcePqcEnabled()
 ): Promise<SingleProbeOutcome | null> {
+  if (forcePqc) {
+    // Under FORCE_PQC=true, never initiate a raw classical/ECH-HPKE TLS probe over node:net
+    return null;
+  }
   const cfg = parseFirstDraft13EchConfig(echConfigBase64);
   if (!cfg) return null;
 
@@ -266,7 +272,8 @@ async function probeEchHandshakeOnce(
   const tlsPub = new Uint8Array(tlsPubSpki.subarray(tlsPubSpki.length - 32));
 
   const baseExts: Uint8Array[] = [
-    buildTlsExtension(0x000a, Buffer.from("0002001d", "hex")),
+    // Prefer hybrid PQC group (0x11ec = X25519MLKEM768) with classical X25519 (0x001d) fallback
+    buildTlsExtension(0x000a, Buffer.from("000411ec001d", "hex")),
     buildTlsExtension(0x000d, Buffer.from("00080403080404010503", "hex")),
     buildTlsExtension(0x002b, Buffer.from("020304", "hex")),
     buildTlsExtension(0x002d, Buffer.from("0101", "hex")),
@@ -499,13 +506,18 @@ async function probeEchHandshakeOnce(
 export async function verifyCloudflareDomainEchSupport(
   domain: string,
   targetIp: string,
-  frontingDomain: string
+  frontingDomain: string,
+  forcePqc: boolean = isForcePqcEnabled()
 ): Promise<boolean | null> {
   const normalized = domain.trim().toLowerCase().replace(/\.+$/, "");
   if (!normalized || !targetIp) return null;
 
   if (probeOverride) {
     return probeOverride(targetIp, normalized, frontingDomain);
+  }
+
+  if (forcePqc) {
+    return null;
   }
 
   if (isReservedTestDomain(normalized)) {
@@ -526,7 +538,7 @@ export async function verifyCloudflareDomainEchSupport(
     try {
       await refreshActiveCfEchConfigIfStale();
       const initialConfig = buildCloudflareEchConfig(frontingDomain);
-      const firstTry = await probeEchHandshakeOnce(targetIp, normalized, initialConfig, ECH_PROBE_TIMEOUT_MS);
+      const firstTry = await probeEchHandshakeOnce(targetIp, normalized, initialConfig, ECH_PROBE_TIMEOUT_MS, forcePqc);
 
       if (!firstTry) {
         writeProbeCache(normalized, null);
@@ -542,7 +554,7 @@ export async function verifyCloudflareDomainEchSupport(
       if (firstTry.retryConfigBase64) {
         setActiveCfEchConfig(firstTry.retryConfigBase64);
         const refreshedConfig = buildCloudflareEchConfig(frontingDomain, firstTry.retryConfigBase64);
-        const secondTry = await probeEchHandshakeOnce(targetIp, normalized, refreshedConfig, ECH_PROBE_TIMEOUT_MS);
+        const secondTry = await probeEchHandshakeOnce(targetIp, normalized, refreshedConfig, ECH_PROBE_TIMEOUT_MS, forcePqc);
         if (secondTry) {
           writeProbeCache(normalized, secondTry.accepted);
           return secondTry.accepted;
