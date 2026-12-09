@@ -49,7 +49,7 @@ Post-quantum protection on external HTTPS/TLS connections (`DoH`, `DoH3`, `DoT`,
 | Component | Algorithm / Mechanism | Behavior |
 | :--- | :--- | :--- |
 | **Key Encapsulation (KEM)** | **CNSA 2.0 `ML-KEM-1024`** (`NIST FIPS 203`, pure lattice, 1,568 B PK / CT) | Pure ML-KEM-1024 (256-bit post-quantum Level 5 strength) with `HKDF-SHA384` DEK derivation and `AES-256-GCM` log encryption; preserves decryption compatibility for legacy `v2` (`P256-MLKEM768`) and `v1` (`ECDH P-256`) logs |
-| **DEK Rotation** | Automatic hourly rotation | Limits per-key exposure window; encapsulated `kem_ct` stored in `kem_keys` and joined via `logs.kem_key_id` |
+| **DEK Rotation** | Automatic time-based rotation (env `E2EE_DEK_TTL_SEC`, default `14400`s = **4 hours**) | Limits per-key exposure window; binary encapsulated `kem_ct` (`BLOB`, 1,568 B) stored in `kem_keys` and joined via `logs.kem_key_id` |
 | **Key Protection & Unlock** | WebAuthn Passkeys (Touch ID / Face ID / Hello / YubiKey) or Recovery Key | Master private key unwrapped strictly inside client Web Worker |
 | **Default State** | Disabled by default (opt-in per account) | Plaintext storage by default for cross-device immediate viewing |
 
@@ -77,8 +77,8 @@ If you require cryptographic zero-knowledge privacy for your DNS query logs:
    - Decryption keys are never stored in the database.
 2. **CNSA 2.0 Pure Lattice Cryptography (`ML-KEM-1024`)**:
    - Upgrades log encapsulation from hybrid `P256-MLKEM768` (`v2`) to NIST FIPS 203 **ML-KEM-1024** (`v3`) with **HKDF-SHA384** and **AES-256-GCM**, targeting CNSA 2.0 post-quantum security while preserving backward decryption for historical `v1` and `v2` logs.
-3. **Hourly Rotating KEM DEKs**:
-   - Data Encryption Keys rotate every hour, minimizing exposure windows.
-   - Encapsulated key ciphertexts (`kem_ct`) and ephemeral key identifiers are stored in the `kem_keys` table and referenced from `logs.kem_key_id`.
+3. **Periodic Rotating KEM DEKs (`E2EE_DEK_TTL_SEC`)**:
+   - Data Encryption Keys rotate on a configurable time window (default `14400` seconds / 4 hours via `E2EE_DEK_TTL_SEC`), minimizing exposure windows while cutting per-isolate KEM overhead.
+   - Binary encapsulated key ciphertexts (`kem_ct` `BLOB`, 1,568 B) and ephemeral key identifiers are stored in `kem_keys` and referenced from `logs.kem_key_id`.
 4. **Hardware Passkey Protection (WebAuthn)**:
    - Users unwrap the 64-byte **ML-KEM-1024** `(d || z)` seed (and any carried-over legacy `v2`/`v1` keys) using biometrics (Touch ID, Face ID, Windows Hello, or YubiKey) or the backup Recovery Key. Private key expansion and decryption occur strictly inside the authorized client browser's Web Worker (`ml_kem1024.keygen(seed)`).

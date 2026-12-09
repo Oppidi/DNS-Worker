@@ -54,6 +54,7 @@ export function encapsulatePqcDek(
   alg?: PqcAlgorithm
 ): {
   kemCtBase64: string;
+  kemCtBytes: Uint8Array;
   sharedSecret: Uint8Array;
 } {
   const resolvedAlg: PqcAlgorithm =
@@ -66,6 +67,7 @@ export function encapsulatePqcDek(
 
   return {
     kemCtBase64: toBase64(res.cipherText),
+    kemCtBytes: res.cipherText,
     sharedSecret: res.sharedSecret,
   };
 }

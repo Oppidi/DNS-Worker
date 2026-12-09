@@ -8,6 +8,7 @@ import { Env, Profile, User, ExecutionContext, ResolutionLog } from '../../types
 import { SessionModel } from '../../models/session';
 import { ProfileModel } from '../../models/profile';
 import { RBAC } from '../../lib/rbac';
+import { normalizeLogBatchKemCt } from '../../lib/crypto/e2ee/base64';
 
 export type LogWsClientMessage =
   | {
@@ -205,6 +206,7 @@ export async function handleProfileLogsWs(
         .all<ResolutionLog>();
 
       if (results && results.length > 0) {
+        normalizeLogBatchKemCt(results);
         const newest = results[0];
         lastTimestamp = newest.timestamp;
         lastId = Number(newest.id);
@@ -277,7 +279,7 @@ export async function handleProfileLogsWs(
           if (!isClosed) {
             const payload: LogWsServerMessage = {
               type: 'SYNC_DATA',
-              logs: results || [],
+              logs: normalizeLogBatchKemCt(results || []),
               hasMore: (results?.length || 0) >= limit,
             };
             serverWs.send(JSON.stringify(payload));

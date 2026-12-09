@@ -120,6 +120,10 @@ MIN_HTTP_VERSION = "1.1"
 # (In Cloudflare Workers, edge TLS negotiation is managed by Cloudflare BoringSSL.)
 FORCE_PQC = "false"
 
+# Ephemeral E2EE log DEK rotation window in seconds (default: 14400 = 4 hours).
+# Logs sharing an active isolate DEK reference the same kem_keys row until expiry or isolate eviction.
+E2EE_DEK_TTL_SEC = 14400
+
 # Maximum number of access points allowed per profile
 MAX_ACCESS_POINTS_PER_PROFILE = 100
 

@@ -10,6 +10,7 @@ import {
 import {
   ensureActiveDek,
   invalidateActiveDek,
+  resolveDekLifetimeMs,
   ActiveDek,
 } from "../lib/crypto/dekManager";
 
@@ -302,13 +303,14 @@ export async function flushLogBatch(env: Env, ctx?: ExecutionContext): Promise<v
   const failedKeyProfiles = new Set<string>();
 
   if (profileIds.length > 0) {
+    const dekLifetimeMs = resolveDekLifetimeMs(env.E2EE_DEK_TTL_SEC);
     await Promise.all(
       profileIds.map(async (pid) => {
         try {
           const pubKey = await getProfileLogPublicKey(env.DB, pid);
           keyMap.set(pid, pubKey);
           if (pubKey && "pqc_pk" in pubKey) {
-            const activeDek = await ensureActiveDek(env.DB, pid, pubKey.pqc_pk, pubKey.alg);
+            const activeDek = await ensureActiveDek(env.DB, pid, pubKey.pqc_pk, pubKey.alg, dekLifetimeMs);
             if (activeDek) {
               dekMap.set(pid, activeDek);
             } else {
@@ -440,7 +442,8 @@ export function enqueueLog(
       if (pubKey) {
         let activeDek: ActiveDek | null = null;
         if ("pqc_pk" in pubKey) {
-          activeDek = await ensureActiveDek(env.DB, log.profile_id, pubKey.pqc_pk, pubKey.alg);
+          const dekLifetimeMs = resolveDekLifetimeMs(env.E2EE_DEK_TTL_SEC);
+          activeDek = await ensureActiveDek(env.DB, log.profile_id, pubKey.pqc_pk, pubKey.alg, dekLifetimeMs);
         }
         await sealSingleLogEntry(log, pubKey, activeDek);
       }

@@ -312,17 +312,37 @@ async function runTests(): Promise<void> {
       "INSERT INTO logs (profile_id, timestamp, id, domain, record_type, action, encrypt_version, kem_key_id, encrypted_payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ).run("p_kem", refNow - 99000, 1, "", "A", "PASS", 2, "kem_used", "payload");
 
+    // Referenced binary BLOB key -> verifies kem_ct BLOB schema & Base64 read normalization
+    const sampleBlob = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    sqlite.prepare("INSERT INTO kem_keys (id, profile_id, kem_ct, created_at, expires_at) VALUES (?, ?, ?, ?, ?)").run(
+      "kem_used_blob", "p_kem", sampleBlob, refNow - 100000, refNow - 96400
+    );
+    sqlite.prepare(
+      "INSERT INTO logs (profile_id, timestamp, id, domain, record_type, action, encrypt_version, kem_key_id, encrypted_payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    ).run("p_kem", refNow - 99000, 2, "", "A", "PASS", 3, "kem_used_blob", "payload_v3");
+
     // Unreferenced old orphan key -> must be purged cleanly
     sqlite.prepare("INSERT INTO kem_keys (id, profile_id, kem_ct, created_at, expires_at) VALUES (?, ?, ?, ?, ?)").run(
-      "kem_orphan", "p_kem", "ct_orphan", refNow - 100000, refNow - 96400
+      "kem_orphan", "p_kem", sampleBlob, refNow - 100000, refNow - 96400
     );
 
     const kemModel = new KemKeyModel(db);
+    const blobRecord = await kemModel.getById("kem_used_blob");
+    assert.strictEqual(
+      blobRecord?.kem_ct,
+      Buffer.from(sampleBlob).toString("base64"),
+      "KemKeyModel.getById must normalize binary BLOB kem_ct to Base64"
+    );
+
     const deleted = await kemModel.cleanupOrphans(86400, 100);
     assert.strictEqual(deleted, 1, "Exactly 1 orphaned key must be deleted");
 
-    const remainingKeys = sqlite.prepare("SELECT id FROM kem_keys").all() as { id: string }[];
-    assert.deepStrictEqual(remainingKeys.map((k) => k.id), ["kem_used"], "Used key must be preserved");
+    const remainingKeys = sqlite.prepare("SELECT id FROM kem_keys ORDER BY id ASC").all() as { id: string }[];
+    assert.deepStrictEqual(
+      remainingKeys.map((k) => k.id),
+      ["kem_used", "kem_used_blob"],
+      "Used keys (TEXT & BLOB) must be preserved"
+    );
     console.log("  ✓ Passed: Migration 0071 removes logs index overhead and bounded PK cleanup works with FK ON.");
   }
 

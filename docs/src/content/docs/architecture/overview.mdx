@@ -101,7 +101,7 @@ DNS-Worker/
 │   ├── models/                        # Domain models and DAL (Profile, Rule, List, KEM Key, Session)
 │   ├── lib/                           # Security and database adapters
 │   │   ├── turso/                     # Turso / libSQL Hrana v2 protocol adapter
-│   │   ├── crypto/                    # Cryptographic suites & hourly KEM DEK rotation manager
+│   │   ├── crypto/                    # Cryptographic suites & configurable KEM DEK rotation manager
 │   │   └── webauthn/                  # FIDO2 / WebAuthn challenge & verification
 │   ├── serverfull/                    # Standalone daemon (UDP 53, DoT 853, embedded HTTP, CLI, services)
 │   └── utils/                         # Utilities (DNS codecs, ECH codecs, rule sync, bloom compiler)
@@ -261,7 +261,7 @@ sequenceDiagram
     participant WebUI as Frontend SPA (Local-First)
     participant Passkey as Passkey (WebAuthn)
     participant Server as Server API / Worker
-    participant DEK as Hourly DEK Manager
+    participant DEK as DEK Manager (4h TTL)
     participant DB as Database Storage
 
     Note over Server,DB: Server-Side Ingestion (No Private Key Stored)
@@ -270,19 +270,19 @@ sequenceDiagram
         DEK->>DEK: Generate 256-bit Random Symmetric DEK
         DEK->>Server: Read User's Public ML-KEM-1024 Key
         DEK->>DEK: KEM Encapsulation: encapsulate(PubKey) -> (SharedSecret, kem_ct)
-        DEK->>DB: Register kem_ct in kem_keys Table
+        DEK->>DB: Register binary kem_ct (BLOB) in kem_keys Table
     end
     Server->>Server: Encrypt Sensitive Fields via AES-256-GCM (Random IVs)
     Server->>DB: Persist Encrypted Ciphertext Records
 
     Note over Admin,DB: Client-Side Decryption (Purely Local)
     Admin->>WebUI: Navigate to Logs or Analytics View
-    WebUI->>Server: Fetch Encrypted Logs & Hourly kem_ct Envelopes
+    WebUI->>Server: Fetch Encrypted Logs & kem_ct Envelopes
     Server-->>WebUI: Return Encrypted Batch Payload
     WebUI->>Passkey: Request WebAuthn PRF Assertion to Unwrap KEK
     Passkey-->>WebUI: Unwrap Encrypted ML-KEM-1024 Private Key Seed
     WebUI->>WebUI: Local Memory Decapsulation: decapsulate(PrivKey, kem_ct)
-    WebUI->>WebUI: Recover Hourly Symmetric DEK
+    WebUI->>WebUI: Recover Periodic Symmetric DEK
     WebUI->>WebUI: Batch Decrypt AES-256-GCM Records into Local OPFS SQLite
     WebUI-->>Admin: Render Decrypted Telemetry Locally
 ```

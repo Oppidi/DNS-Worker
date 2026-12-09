@@ -49,7 +49,7 @@ import mfaImg from '../../../../../screenshots/dns_worker-mfa.webp';
 | 元件 | 規範 / 實現機制 | 說明 |
 | :--- | :--- | :--- |
 | **金鑰封裝機制 (KEM)** | **CNSA 2.0 `ML-KEM-1024`**（NIST FIPS 203 純格密碼，1,568B 公鑰 / 密文） | 256-bit 後量子安全等級（Level 5），配合 `HKDF-SHA384` 派生 DEK 與 `AES-256-GCM`；同時向下相容歷史 `v2`（`P256-MLKEM768`）與 `v1`（`ECDH P-256`）日誌解密 |
-| **資料加密金鑰 (DEK) 輪換** | 每小時自動輪換 | 收斂單批金鑰暴露視窗，封裝密文（`kem_ct`）存入 `kem_keys` 表並由 `logs.kem_key_id` 關聯 |
+| **資料加密金鑰 (DEK) 輪換** | 定時自動輪換（環境變數 `E2EE_DEK_TTL_SEC`，預設 `14400` 秒 = **4 小時**） | 收斂單批金鑰暴露視窗；二進位封裝密文（`kem_ct` `BLOB`，1,568 B）存入 `kem_keys` 表並由 `logs.kem_key_id` 關聯 |
 | **私鑰保護與解鎖** | WebAuthn 通行金鑰（Touch ID / Face ID / Hello / YubiKey）或恢復金鑰 | 私鑰解密運算嚴格限制在客戶端瀏覽器 Web Worker 內執行 |
 | **預設狀態** | 預設關閉（按賬號按需開啟） | 關閉狀態下以明文寫入查詢日誌，保留跨裝置直接查閱且無前端解密開銷 |
 
@@ -77,8 +77,8 @@ import mfaImg from '../../../../../screenshots/dns_worker-mfa.webp';
    - 服務端資料庫從未儲存解密私鑰，降低服務端儲存洩露影響。
 2. **CNSA 2.0 純格密碼體系（`ML-KEM-1024`）**：
    - 將日誌封裝升級為符合 NSA CNSA 2.0 與 NIST FIPS 203 的 **`ML-KEM-1024`**（`v3`）+ **`HKDF-SHA384`** + **`AES-256-GCM`**，並相容解密歷史 `v1`/`v2` 日誌。
-3. **每小時動態輪換 KEM DEK**：
-   - 資料加密金鑰（DEK）每小時自動輪換，收斂金鑰暴露視窗。
-   - 封裝密文（`kem_ct`）與輪換記錄存入 `kem_keys` 表，並通過 `logs.kem_key_id` 與對應日誌行關聯。
+3. **定時動態輪換 KEM DEK（`E2EE_DEK_TTL_SEC`）**：
+   - 資料加密金鑰（DEK）依環境變數 `E2EE_DEK_TTL_SEC`（預設 `14400` 秒 / 4 小時）定時輪換，在收斂暴露視窗的同時降低 Isolate 重建寫入開銷。
+   - 二進位封裝密文（`kem_ct` `BLOB`，1,568 B）與輪換記錄存入 `kem_keys` 表，並通過 `logs.kem_key_id` 與對應日誌行關聯。
 4. **硬體通行金鑰（WebAuthn）防護**：
    - 使用者藉助裝置生物識別（Touch ID、Face ID、Windows Hello 或 YubiKey）或恢復金鑰解封 64 位元組 **ML-KEM-1024** 種子（及隨金鑰輪換保留的歷史 `v2`/`v1` 金鑰），在客戶端 Web Worker 內確定性還原私鑰並解密，私鑰全程不落盤。

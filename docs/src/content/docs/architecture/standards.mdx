@@ -288,7 +288,7 @@ Because schemas must run across Cloudflare D1, Turso libSQL, and standalone SQLi
 ### 5.3 Post-Quantum Zero-Knowledge E2EE for Audit Logs <Badge text="Recommended" variant="tip" />
 
 * **Rationale**: DNS logs reveal sensitive browsing behavior. Using ML-KEM-1024 post-quantum key encapsulation with HKDF-SHA384 and AES-256-GCM envelope encryption ensures the server stores only ciphertext; private keys reside solely in client-side WebAuthn / recovery-key-wrapped memory.
-* **Good Practice**: Encapsulate hourly DEKs under the active ML-KEM-1024 public key (`kem_keys`) and persist log ciphertext in `logs.encrypted_payload`.
+* **Good Practice**: Encapsulate periodic DEKs (`E2EE_DEK_TTL_SEC`, default 4h) under the active ML-KEM-1024 public key (binary `BLOB` `kem_keys.kem_ct`) and persist log ciphertext in `logs.encrypted_payload`.
 * **Anti-Pattern**: Writing plaintext queried domains and client IPs directly into log tables when E2EE is active.
 
 ---

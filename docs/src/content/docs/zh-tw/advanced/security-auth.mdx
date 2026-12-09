@@ -102,7 +102,7 @@ flowchart TD
 
 | 層級 | 演算法與關鍵引數 | 安全機制說明 |
 | :--- | :--- | :--- |
-| **CNSA 2.0 後量子 E2EE（當前標準 `v3`）** | KEM：**ML-KEM-1024**（NIST FIPS 203 純格密碼；1568B 公鑰 / 1568B 密文 / 32B 共享秘密 / 64B 私鑰種子）<br />DEK 派生：**HKDF-SHA384**（`info: "obex-cnsa2-dek-v3"` → 256-bit AES-GCM）<br />日誌密文：**AES-256-GCM**（12 位元組隨機 IV） | DEK 僅駐留 Worker Isolate 記憶體並每小時輪換，資料庫僅存 `kem_ct`；更多細節見 [關於後量子抵禦](/DNS-Worker/zh-tw/advanced/pqc-e2ee/) |
+| **CNSA 2.0 後量子 E2EE（當前標準 `v3`）** | KEM：**ML-KEM-1024**（NIST FIPS 203 純格密碼；1568B 公鑰 / 1568B `BLOB` 密文 / 32B 共享秘密 / 64B 私鑰種子）<br />DEK 派生：**HKDF-SHA384**（`info: "obex-cnsa2-dek-v3"` → 256-bit AES-GCM）<br />日誌密文：**AES-256-GCM**（12 位元組隨機 IV） | DEK 僅駐留 Worker Isolate 記憶體並按 `E2EE_DEK_TTL_SEC`（預設 4 小時）定時輪換，資料庫僅以二進位 `BLOB` 存 `kem_ct`；更多細節見 [關於後量子抵禦](/DNS-Worker/zh-tw/advanced/pqc-e2ee/) |
 | **歷史 E2EE（相容模式 `v1`/`v2`）** | `v2`：**P256-MLKEM768**（1249B 公鑰 / 1153B 密文）+ **HKDF-SHA256**（`info: "obex-pqc-dek-v2"`）<br />`v1`：**ECDH P-256**（單條臨時金鑰對）+ **AES-256-GCM**（256-bit，12 位元組 IV） | 相容解密升級前的歷史 `P256-MLKEM768`（`v2`）與 `ECDH P-256`（`v1`）加密日誌（輪換金鑰時自動攜帶舊金鑰種子） |
 | **客戶端私鑰包裹（Key Wrapping）** | Passkey 模式：**WebAuthn PRF** 擴充套件（32 位元組賬戶/Profile 鹽匯出 KEK）+ **AES-256-GCM**<br />恢復金鑰模式：**PBKDF2-HMAC-SHA256**（100,000 次迭代，16 位元組隨機鹽）+ **AES-256-GCM** | 在獨立 Web Worker（`e2eeCrypto.worker.ts`）內執行解封與解密，關鍵緩衝區使用後執行記憶體清零 |
 | **傳輸安全與 ECH** | DoH（HTTPS）與 DoT（TLS；Serverfull 使用 `node:crypto` `X509Certificate` 校驗證書及萬用字元域名）<br />Best-Effort ECH：**RFC draft-13（`0xfe0d`）** `ECHConfigList` 外層 `public_name` 重寫 | 在保留上游 KEM 公鑰與加密套件引數的前提下重寫外層 SNI 域名前置域 |
@@ -131,6 +131,10 @@ flowchart TD
   KEK_v2=bmV3ZXJzZWNyZXRrZXl2MmV4YW1wbGUxMjM0NTY3ODk=
   ```
   系統會自動識別數字最大的版本（`v2`）作為當前加密金鑰，同時保留對舊版本的解密支援。
+
+### `E2EE_DEK_TTL_SEC`
+- **型別**：`number`（預設：`14400` 秒 = 4 小時；合法範圍夾緊在 `60`s ~ `604800`s）
+- **職責**：控制 E2EE 臨時日誌加密 DEK 在服務端 Isolate 記憶體中的輪換時間窗（超時後重新封裝並向 `kem_keys` 寫入二進位 `BLOB` 密文）。
 
 ### `ACCESS_TOKEN_EXPIRATION_MINUTES`
 - **型別**：`number`（`wrangler.toml` 與 `.env.serverfull` 中配置為 `1` 分鐘；未配置時程式碼內預設回退為 `10` 分鐘）
