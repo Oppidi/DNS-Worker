@@ -130,8 +130,12 @@ export class LocalDbService {
   }
 
   /** Inserts a batch of log entries directly into local SQLite storage */
-  async batchInsertLogs(profileId: string, logs: LogEntry[]): Promise<number> {
-    return this.syncEngine.batchInsertLogs(profileId, logs);
+  async batchInsertLogs(
+    profileId: string,
+    logs: LogEntry[],
+    decryptedLogs?: LogEntry[]
+  ): Promise<number> {
+    return this.syncEngine.batchInsertLogs(profileId, logs, decryptedLogs);
   }
 
   /** Queries local logs from SQLite with pagination, search, and action filters */
@@ -174,12 +178,27 @@ export class LocalDbService {
     return this.e2eeService.reDecryptLocalLogs(profileId);
   }
 
-  /** Enforces zero-plaintext-at-rest ephemeral memory SQLite when E2EE is active */
+  /** Enables or disables L1 OPFS ciphertext-at-rest enforcement at runtime */
+  async setCiphertextAtRestMode(enabled: boolean): Promise<void> {
+    return this.bridge.setCiphertextAtRestMode(enabled);
+  }
+
+  /** Clears volatile `:memory:` decrypted plaintext while preserving L1 OPFS ciphertext */
+  async clearEphemeralPlaintext(): Promise<void> {
+    return this.bridge.clearEphemeralPlaintext();
+  }
+
+  /** Returns whether L1 OPFS ciphertext-at-rest mode is active */
+  isCiphertextAtRestMode(): boolean {
+    return this.bridge.isCiphertextAtRestMode();
+  }
+
+  /** Enforces zero-plaintext-at-rest ephemeral memory SQLite fallback */
   async enforceMemoryOnlyMode(): Promise<void> {
     return this.bridge.enforceMemoryOnlyMode();
   }
 
-  /** Returns whether volatile memory-only SQLite is enforced */
+  /** Returns whether volatile memory-only SQLite fallback is enforced */
   isMemoryOnlyMode(): boolean {
     return this.bridge.isMemoryOnlyMode();
   }

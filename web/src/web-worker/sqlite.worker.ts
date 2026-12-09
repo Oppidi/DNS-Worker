@@ -18,10 +18,17 @@ import type {
   CleanupPayload,
   ClearProfilePayload,
   InitDbPayload,
+  SetCiphertextModePayload,
   InitResult,
 } from './sqlite/types';
 
-import { initDatabase, switchToMemoryOnly } from './sqlite/database';
+import {
+  clearEphemeralPlaintext,
+  initDatabase,
+  isCiphertextAtRestMode,
+  setCiphertextAtRestMode,
+  switchToMemoryOnly,
+} from './sqlite/database';
 import {
   handleSyncBatch,
   handleUpdateWatermarkBounds,
@@ -53,15 +60,34 @@ self.onmessage = async (e: MessageEvent<WorkerMessageRequest>): Promise<void> =>
     switch (type) {
       case 'INIT': {
         const initPayload = (payload ?? {}) as InitDbPayload;
-        const opfsReady = await initDatabase(Boolean(initPayload.memoryOnly));
-        result = { ready: true, isOpfs: opfsReady } satisfies InitResult;
+        const opfsReady = await initDatabase(
+          Boolean(initPayload.memoryOnly),
+          Boolean(initPayload.ciphertextAtRest)
+        );
+        result = {
+          ready: true,
+          isOpfs: opfsReady,
+          ciphertextAtRest: isCiphertextAtRestMode(),
+        } satisfies InitResult;
         break;
       }
       case 'SWITCH_TO_MEMORY': {
         const opfsReady = await switchToMemoryOnly();
-        result = { ready: true, isOpfs: opfsReady } satisfies InitResult;
+        result = {
+          ready: true,
+          isOpfs: opfsReady,
+          ciphertextAtRest: isCiphertextAtRestMode(),
+        } satisfies InitResult;
         break;
       }
+      case 'SET_CIPHERTEXT_MODE': {
+        const modePayload = (payload ?? {}) as SetCiphertextModePayload;
+        result = setCiphertextAtRestMode(Boolean(modePayload.enabled)) satisfies InitResult;
+        break;
+      }
+      case 'CLEAR_EPHEMERAL_PLAINTEXT':
+        result = clearEphemeralPlaintext();
+        break;
       case 'SYNC_BATCH':
         result = handleSyncBatch(payload as SyncBatchPayload);
         break;

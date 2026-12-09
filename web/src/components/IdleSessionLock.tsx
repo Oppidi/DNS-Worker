@@ -86,7 +86,7 @@ export const IdleSessionLock: React.FC<IdleSessionLockProps> = ({
           const timeoutMs = timeoutMinutes * 60 * 1000;
           if (inactiveMs >= timeoutMs) {
             e2ee.clearStorage();
-            void localDb.clearAll();
+            void localDb.clearEphemeralPlaintext();
             setIsLocked(true);
             sessionStorage.setItem("dns_worker_session_locked", "true");
             window.dispatchEvent(new CustomEvent("dns_worker_lock_changed", { detail: { locked: true } }));
@@ -114,7 +114,7 @@ export const IdleSessionLock: React.FC<IdleSessionLockProps> = ({
   useEffect(() => {
     const handlePaused = (): void => {
       e2ee.clearStorage();
-      void localDb.clearAll();
+      void localDb.clearEphemeralPlaintext();
       setIsLocked(true);
       sessionStorage.setItem("dns_worker_session_locked", "true");
       window.dispatchEvent(new CustomEvent("dns_worker_lock_changed", { detail: { locked: true } }));

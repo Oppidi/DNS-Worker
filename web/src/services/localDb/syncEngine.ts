@@ -524,7 +524,11 @@ export class LocalDbSyncEngine {
    * @param logs - Array of LogEntry records to insert.
    * @returns Number of inserted rows.
    */
-  async batchInsertLogs(profileId: string, logs: LogEntry[]): Promise<number> {
-    return this.fetcher.batchInsertLogs(profileId, logs);
+  async batchInsertLogs(
+    profileId: string,
+    logs: LogEntry[],
+    decryptedLogs?: LogEntry[]
+  ): Promise<number> {
+    return this.fetcher.batchInsertLogs(profileId, logs, decryptedLogs);
   }
 }

@@ -28,7 +28,7 @@ export const LocalRetentionCard: React.FC<LocalRetentionCardProps> = ({ profileI
   const { t } = useTranslation();
   const [retentionDays, setRetentionDays] = useState<number>(() => localDb.getLocalRetentionDays());
   const [isOpfs, setIsOpfs] = useState<boolean>(false);
-  const [isMemoryOnly, setIsMemoryOnly] = useState<boolean>(() => localDb.isMemoryOnlyMode());
+  const [isCiphertextAtRest, setIsCiphertextAtRest] = useState<boolean>(() => localDb.isCiphertextAtRestMode());
   const [rowCount, setRowCount] = useState<number | null>(null);
   const [isAlertOpen, setIsAlertOpen] = useState<boolean>(false);
   const [clearing, setClearing] = useState<boolean>(false);
@@ -38,13 +38,13 @@ export const LocalRetentionCard: React.FC<LocalRetentionCardProps> = ({ profileI
       await localDb.init();
       const info = await localDb.getStorageInfo();
       setIsOpfs(info?.isOpfs ?? localDb.getIsOpfs());
-      setIsMemoryOnly(localDb.isMemoryOnlyMode());
+      setIsCiphertextAtRest(info?.ciphertextAtRest ?? localDb.isCiphertextAtRestMode());
       const profileStat = info.profileStats.find((s) => s.profile_id === profileId);
       setRowCount(profileStat ? profileStat.count : 0);
     } catch (err) {
       console.error("[LocalRetentionCard] Failed to load storage info:", err);
       setIsOpfs(localDb.getIsOpfs());
-      setIsMemoryOnly(localDb.isMemoryOnlyMode());
+      setIsCiphertextAtRest(localDb.isCiphertextAtRestMode());
       setRowCount(0);
     }
   }, [profileId]);
@@ -117,32 +117,32 @@ export const LocalRetentionCard: React.FC<LocalRetentionCardProps> = ({ profileI
             </span>
             <Tag
               minimal
-              intent={isOpfs ? Intent.SUCCESS : isMemoryOnly ? Intent.PRIMARY : Intent.WARNING}
+              intent={isOpfs ? Intent.SUCCESS : Intent.WARNING}
               className="text-[11px]"
             >
               {isOpfs
-                ? t("settings.localEngineOpfs", "OPFS 本地持久化")
-                : isMemoryOnly
-                  ? t("settings.localEngineE2eeMemory", "E2EE 纯内存安全模式 (不落盘)")
-                  : t("settings.localEngineMemory", "内存临时存储 (无痕/私密模式)")}
+                ? isCiphertextAtRest
+                  ? t("settings.localEngineCiphertextOpfs", "OPFS 密文持久化 (E2EE 零明文落盘)")
+                  : t("settings.localEngineOpfs", "OPFS 本地持久化")
+                : t("settings.localEngineMemory", "内存临时存储 (无痕/私密模式)")}
             </Tag>
           </div>
 
-          {!isOpfs && (
+          {((isOpfs && isCiphertextAtRest) || !isOpfs) && (
             <div
               className={`text-[11px] leading-relaxed rounded px-2.5 py-2 border ${
-                isMemoryOnly
-                  ? "bg-blue-50/70 dark:bg-blue-950/30 border-blue-200/70 dark:border-blue-800/60 text-blue-800 dark:text-blue-200"
+                isOpfs && isCiphertextAtRest
+                  ? "bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200/70 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200"
                   : "bg-amber-50/70 dark:bg-amber-950/30 border-amber-200/70 dark:border-amber-800/60 text-amber-800 dark:text-amber-200"
               }`}
             >
-              {isMemoryOnly ? (
+              {isOpfs && isCiphertextAtRest ? (
                 <span className="flex items-start gap-1.5">
-                  <ShieldCheck size={14} className="shrink-0 mt-0.5 text-blue-500" />
+                  <ShieldCheck size={14} className="shrink-0 mt-0.5 text-emerald-500" />
                   <span>
                     {t(
-                      "settings.localEngineE2eeDesc",
-                      "已启用端到端加密 (E2EE)。为确保解密后的明文 DNS 日志零落盘、不写入浏览器持久存储 (OPFS)，本地 SQLite 已强制切换为纯内存临时模式，关闭标签页后自动销毁。"
+                      "settings.localEngineCiphertextOpfsDesc",
+                      "已启用端到端加密 (E2EE)。浏览器本地 OPFS (L1 缓存) 仅持久化服务端加密后的密文日志与非敏感索引，解密明文仅在解锁后暂存于易失内存中，锁定或关闭标签页立即销毁。"
                     )}
                   </span>
                 </span>

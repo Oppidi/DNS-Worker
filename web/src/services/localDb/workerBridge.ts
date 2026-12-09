@@ -19,6 +19,7 @@ export class LocalDbWorkerBridge {
   private initPromise: Promise<boolean> | null = null;
   private isOpfs = false;
   private memoryOnlyMode = false;
+  private ciphertextAtRest = false;
   private workerFailed = false;
 
   /**
@@ -79,19 +80,20 @@ export class LocalDbWorkerBridge {
   }
 
   /**
-   * Resolves whether persistent OPFS must be bypassed because E2EE is configured or unlocked.
+   * Resolves whether OPFS must enforce ciphertext-at-rest (L1) + volatile `:memory:` (L0)
+   * isolation because E2EE is configured or currently unlocked.
    */
-  private async shouldForceMemoryOnly(): Promise<boolean> {
-    if (this.memoryOnlyMode) return true;
+  private async shouldUseCiphertextAtRest(): Promise<boolean> {
+    if (this.ciphertextAtRest) return true;
     try {
       const { e2ee } = await import('../e2ee');
       if (e2ee.isUnlocked()) {
-        this.memoryOnlyMode = true;
+        this.ciphertextAtRest = true;
         return true;
       }
       const status = await e2ee.getUserStatus().catch(() => null);
       if (status?.enabled || status?.hasKeys) {
-        this.memoryOnlyMode = true;
+        this.ciphertextAtRest = true;
         return true;
       }
     } catch {
@@ -102,8 +104,8 @@ export class LocalDbWorkerBridge {
 
   /**
    * Initializes the client SQLite WASM engine and OPFS storage with a 12s timeout guard.
-   * When E2EE is enabled or unlocked, strictly forces ephemeral in-memory SQLite so no
-   * decrypted plaintext DNS logs ever touch persistent OPFS disk storage.
+   * When E2EE is enabled or unlocked, enables L1 OPFS ciphertext-at-rest mode so OPFS
+   * persists only encrypted logs while decrypted plaintext remains in volatile RAM (`mem_plain`).
    *
    * @returns Promise resolving to true if SQLite WASM is ready.
    */
@@ -113,16 +115,22 @@ export class LocalDbWorkerBridge {
 
     this.initPromise = (async () => {
       try {
-        const memoryOnly = await this.shouldForceMemoryOnly();
+        const ciphertextAtRest = await this.shouldUseCiphertextAtRest();
         const timeoutPromise = new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error('SQLite Worker init timed out (12s)')), 12000)
         );
         const res = await Promise.race([
-          this.sendRequest<{ ready: boolean; isOpfs: boolean }>('INIT', { memoryOnly }),
+          this.sendRequest<{ ready: boolean; isOpfs: boolean; ciphertextAtRest?: boolean }>('INIT', {
+            memoryOnly: this.memoryOnlyMode,
+            ciphertextAtRest,
+          }),
           timeoutPromise,
         ]);
         this.isOpfs = res.isOpfs;
-        console.log(`[LocalDbWorkerBridge] Initialized (OPFS storage: ${this.isOpfs ? 'ENABLED' : 'IN-MEMORY'})`);
+        this.ciphertextAtRest = Boolean(res.ciphertextAtRest ?? ciphertextAtRest);
+        console.log(
+          `[LocalDbWorkerBridge] Initialized (storage: ${this.isOpfs ? 'OPFS' : 'IN-MEMORY'}, ciphertextAtRest: ${this.ciphertextAtRest})`
+        );
         return res.ready;
       } catch (err) {
         console.warn('[LocalDbWorkerBridge] SQLite engine unavailable, falling back to server:', err);
@@ -132,6 +140,39 @@ export class LocalDbWorkerBridge {
     })();
 
     return this.initPromise;
+  }
+
+  /**
+   * Enables or disables OPFS ciphertext-at-rest enforcement at runtime (scrubs historical OPFS plaintext when enabling).
+   */
+  async setCiphertextAtRestMode(enabled: boolean): Promise<void> {
+    this.ciphertextAtRest = Boolean(enabled);
+    if (this.workerFailed || !this.initPromise) return;
+    await this.initPromise.catch(() => {});
+    try {
+      const res = await this.sendRequest<{ ready: boolean; isOpfs: boolean; ciphertextAtRest: boolean }>(
+        'SET_CIPHERTEXT_MODE',
+        { enabled: this.ciphertextAtRest }
+      );
+      this.isOpfs = res.isOpfs;
+      this.ciphertextAtRest = res.ciphertextAtRest;
+    } catch (err) {
+      console.warn('[LocalDbWorkerBridge] Failed to update ciphertext-at-rest mode:', err);
+    }
+  }
+
+  /**
+   * Clears only volatile RAM (`mem_plain.decrypted_logs`) when E2EE locks or the tab closes,
+   * preserving persistent L1 OPFS ciphertext rows across refreshes.
+   */
+  async clearEphemeralPlaintext(): Promise<void> {
+    if (this.workerFailed || !this.initPromise) return;
+    await this.initPromise.catch(() => {});
+    try {
+      await this.sendRequest('CLEAR_EPHEMERAL_PLAINTEXT');
+    } catch (err) {
+      console.warn('[LocalDbWorkerBridge] Failed to clear ephemeral plaintext cache:', err);
+    }
   }
 
   /**
@@ -151,7 +192,14 @@ export class LocalDbWorkerBridge {
   }
 
   /**
-   * Returns whether volatile memory-only mode is enforced (E2EE zero-plaintext-at-rest).
+   * Returns whether OPFS ciphertext-at-rest (E2EE L1 + RAM L0) mode is active.
+   */
+  isCiphertextAtRestMode(): boolean {
+    return this.ciphertextAtRest;
+  }
+
+  /**
+   * Returns whether pure volatile memory-only fallback mode is active (no OPFS disk persistence).
    */
   isMemoryOnlyMode(): boolean {
     return this.memoryOnlyMode;
