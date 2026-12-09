@@ -72,6 +72,7 @@ export interface WorkerMessageRequest {
   id: string;
   type:
     | 'INIT'
+    | 'SWITCH_TO_MEMORY'
     | 'SYNC_BATCH'
     | 'UPDATE_WATERMARK_BOUNDS'
     | 'UPDATE_LOGS_BATCH'
@@ -208,6 +209,10 @@ export interface WorkerStorageInfo {
     earliest: number;
     latest: number;
   }[];
+}
+
+export interface InitDbPayload {
+  memoryOnly?: boolean;
 }
 
 /**

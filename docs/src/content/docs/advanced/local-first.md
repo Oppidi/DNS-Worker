@@ -17,8 +17,8 @@ description: How DNS Worker runs WebAssembly SQLite inside a Web Worker backed b
 ## Core Mechanisms
 
 1. **Worker-Thread Isolation**: SQLite WASM (`sqlite.worker.ts`) executes off the main UI thread so multi-dimensional aggregations (client IP, status code, block reason, destination country) avoid stalling scrolling or charts.
-2. **OPFS Local Persistence**: Synced query records persist in the browser's private filesystem across reloads.
-3. **Incremental Delta Sync & Client-Side Decryption**: The dashboard fetches only newly recorded entries since the latest synced timestamp (`syncLogFetcher.ts`); when post-quantum E2EE is enabled, ciphertexts are unwrapped in a dedicated cryptography Web Worker (`e2eeCrypto.worker.ts` via `logDecryption.ts`) before local indexing or table rendering.
+2. **OPFS Local Persistence & Zero-Plaintext E2EE Mode**: For standard accounts, synced query records persist in the browser's Origin Private File System (OPFS) across reloads. When post-quantum E2EE is enabled, the worker scrubs prior OPFS files, operates strictly in **volatile in-memory SQLite RAM** so decrypted plaintext logs never touch disk, and purges local memory/caches upon locking, idle timeout, or page exit (`pagehide`).
+3. **Incremental Delta Sync & Client-Side Decryption**: The dashboard fetches only newly recorded entries since the latest synced timestamp (`syncLogFetcher.ts`); when post-quantum E2EE is enabled, ciphertexts are unwrapped in a dedicated cryptography Web Worker (`e2eeCrypto.worker.ts` via `logDecryption.ts`) before in-memory indexing or table rendering.
 
 ## Frequently Asked Questions
 

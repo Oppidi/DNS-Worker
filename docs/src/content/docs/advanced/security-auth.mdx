@@ -40,7 +40,8 @@ sequenceDiagram
 ### Key Security Defenses
 - **Hardware Passkeys (WebAuthn)**: Biometric authentication (Touch ID, Face ID, Windows Hello, YubiKey) ensures phishing-resistant credentials.
 - **Nonce Anti-Replay**: Every sensitive state modification includes a cryptographic nonce to prevent replay attacks.
-- **Non-Extractable Web Crypto Keys**: Client-side cryptographic operations (such as PQC ML-KEM and AES-GCM log decryption) use non-extractable Web Crypto API handles in isolated Web Workers.
+- **Non-Extractable Web Crypto Keys & Zero-Plaintext E2EE Storage**: Client-side cryptographic operations (such as PQC ML-KEM and AES-GCM log decryption) use non-extractable Web Crypto API handles in isolated Web Workers, run SQLite WASM strictly in volatile in-memory RAM under E2EE (never persisting decrypted logs to OPFS), and purge memory/caches on lock, idle expiry, or `pagehide`.
+- **Direct Client-Side Favicon Fetching & Strict CSP**: Domain favicons are fetched directly by the browser from `https://icons.duckduckgo.com/ip3/` (cached locally in the Service Worker with `credentials: "omit"` and `no-referrer`) only for public FQDNs, eliminating backend plaintext domain leakage, while `Content-Security-Policy` enforces `script-src-attr 'none'`, `object-src 'none'`, and `base-uri 'self'`.
 - **Refresh Token Rotation (RTR)**: Refresh tokens are single-use. When a refresh token is exchanged, a new token is issued and the previous token is invalidated.
 - **Concurrency Grace Period**: Concurrent requests from multiple browser tabs during token rotation are accommodated within an atomic 15-second grace window (`ROTATION_GRACE_PERIOD_SECONDS = 15`) to prevent accidental logouts.
 

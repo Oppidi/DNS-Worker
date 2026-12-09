@@ -83,6 +83,7 @@ export function useE2eeStatus({
       setProcessing(true);
       try {
         await e2ee.enableUserE2ee();
+        await localDb.enforceMemoryOnlyMode();
         toasterRef.current?.show({
           message: t("account.e2ee.enableSuccess"),
           intent: Intent.SUCCESS,

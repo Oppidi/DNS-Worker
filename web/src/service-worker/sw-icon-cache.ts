@@ -6,8 +6,13 @@
  * fallback to an SVG placeholder on 404 errors or network failures.
  */
 
+import {
+  DUCKDUCKGO_ICON_PREFIX,
+  getDomainIconUrl,
+} from "../utils/domainIcon";
+
+export { DUCKDUCKGO_ICON_PREFIX };
 export const CACHE_NAME = "dns-worker-icons-v2";
-export const DUCKDUCKGO_ICON_PREFIX = "/api/icon/";
 
 /**
  * Number of days after which a cached icon entry is considered expired and
@@ -41,16 +46,23 @@ export function getPlaceholderResponse(): Response {
 }
 
 /**
- * Fetches the icon URL using CORS by default to catch 404 status codes.
- * Falls back to no-cors if CORS request fails (e.g., due to CORS policy block).
+ * Fetches the direct DuckDuckGo icon URL without cookies/Referer using CORS first
+ * (to distinguish 200 vs 404), falling back to credential-less `no-cors` if CORS headers are absent.
  */
 export async function fetchIcon(url: string): Promise<Response> {
   try {
-    const response = await fetch(url, { mode: "cors" });
-    return response;
-  } catch (err) {
+    return await fetch(url, {
+      mode: "cors",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+    });
+  } catch {
     // Fallback to no-cors (returns opaque response with status: 0)
-    return fetch(url, { mode: "no-cors" });
+    return fetch(url, {
+      mode: "no-cors",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+    });
   }
 }
 
@@ -145,8 +157,12 @@ export async function handleIconFetch(event: FetchEvent): Promise<Response> {
 export function handleIconPrefetch(domains: string[] = []): void {
   caches.open(CACHE_NAME).then((cache) => {
     domains.forEach((domain) => {
-      const url = `${DUCKDUCKGO_ICON_PREFIX}${domain.replace(/^\*\./, "")}.ico`;
-      const request = new Request(url);
+      const url = getDomainIconUrl(domain);
+      if (!url) return;
+      const request = new Request(url, {
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+      });
 
       cache.match(request).then((res) => {
         if (!res) {

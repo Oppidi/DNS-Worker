@@ -17,10 +17,11 @@ import type {
   WorkerQueryParamsISPs,
   CleanupPayload,
   ClearProfilePayload,
+  InitDbPayload,
   InitResult,
 } from './sqlite/types';
 
-import { initDatabase } from './sqlite/database';
+import { initDatabase, switchToMemoryOnly } from './sqlite/database';
 import {
   handleSyncBatch,
   handleUpdateWatermarkBounds,
@@ -51,7 +52,13 @@ self.onmessage = async (e: MessageEvent<WorkerMessageRequest>): Promise<void> =>
 
     switch (type) {
       case 'INIT': {
-        const opfsReady = await initDatabase();
+        const initPayload = (payload ?? {}) as InitDbPayload;
+        const opfsReady = await initDatabase(Boolean(initPayload.memoryOnly));
+        result = { ready: true, isOpfs: opfsReady } satisfies InitResult;
+        break;
+      }
+      case 'SWITCH_TO_MEMORY': {
+        const opfsReady = await switchToMemoryOnly();
         result = { ready: true, isOpfs: opfsReady } satisfies InitResult;
         break;
       }

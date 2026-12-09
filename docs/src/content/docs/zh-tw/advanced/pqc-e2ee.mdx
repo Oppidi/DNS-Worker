@@ -82,3 +82,6 @@ import mfaImg from '../../../../../screenshots/dns_worker-mfa.webp';
    - 二進位封裝密文（`kem_ct` `BLOB`，1,568 B）與輪換記錄存入 `kem_keys` 表，並通過 `logs.kem_key_id` 與對應日誌行關聯。
 4. **硬體通行金鑰（WebAuthn）防護**：
    - 使用者藉助裝置生物識別（Touch ID、Face ID、Windows Hello 或 YubiKey）或恢復金鑰解封 64 位元組 **ML-KEM-1024** 種子（及隨金鑰輪換保留的歷史 `v2`/`v1` 金鑰），在客戶端 Web Worker 內確定性還原私鑰並解密，私鑰全程不落盤。
+5. **客戶端零明文落盤與圖示直連隱私隔離**：
+   - 開啟或解鎖 E2EE 後，本地 SQLite WASM 強制清除歷史 OPFS 檔案並執行於純記憶體瞬態模式，確保解密明文永不寫入磁碟；並在手動鎖定、閒置逾時或頁面退出（`pagehide`）時自動清空本地記憶體與 Service Worker 快取。
+   - 站點圖示直接由瀏覽器向 `https://icons.duckduckgo.com/ip3/` 請求並由 Service Worker 本地快取（強制 `credentials: "omit"` 與 `no-referrer`），且嚴格過濾 IP、`.local`、`.lan`、`.arpa` 及未解鎖佔位符，避免向後端伺服器回傳已解密域名明文。

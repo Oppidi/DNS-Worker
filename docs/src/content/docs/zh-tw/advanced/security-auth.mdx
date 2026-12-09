@@ -40,7 +40,8 @@ sequenceDiagram
 ### 核心安全防線
 - **硬體通行金鑰 (WebAuthn)**：支援 Touch ID、Face ID、Windows Hello 及 YubiKey 生物認證，徹底阻斷撞庫與釣魚攻擊。
 - **隨機數防重放**：所有敏感操作均包含加密隨機數，杜絕重放攻擊。
-- **非可匯出 Web Crypto 金鑰**：前端私鑰運算（如後量子 ML-KEM、AES-GCM 日誌解密）在獨立 Web Worker 中使用不可匯出的 Web Crypto API 原生物件執行。
+- **非可匯出 Web Crypto 金鑰與 E2EE 零明文落盤**：前端私鑰運算（如後量子 ML-KEM、AES-GCM 日誌解密）在獨立 Web Worker 中使用不可匯出的 Web Crypto API 原生物件執行；開啟 E2EE 後本地 SQLite WASM 強制執行在純記憶體瞬態模式（不向 OPFS 寫入明文），並在鎖定、逾時或 `pagehide` 時自動清空本地資料與快取。
+- **客戶端直連圖示與嚴格 CSP 防護**：站點圖示直接由瀏覽器向 `https://icons.duckduckgo.com/ip3/` 請求（由 Service Worker 配合 `credentials: "omit"` 與 `no-referrer` 在本地快取），並嚴格過濾內網域名、IP 與 `.arpa` 記錄，徹底消除向後端洩漏解密域名明文的風險；同時回應標頭 `Content-Security-Policy` 強制執行 `script-src-attr 'none'`、`object-src 'none'` 與 `base-uri 'self'`。
 - **單次重新整理令牌輪換 (RTR)**：Refresh Token 具備一次性屬性，每次換髮新 Token 時舊 Token 立即吊銷。
 - **併發寬限視窗**：在多瀏覽器標籤頁併發請求時，通過原子 15 秒寬限期（`ROTATION_GRACE_PERIOD_SECONDS = 15`）避免誤判登出。
 

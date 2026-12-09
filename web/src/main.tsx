@@ -12,6 +12,8 @@ import { BrowserRouter } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
 import { getAccessToken, setAccessToken } from "./utils/token";
 import { refresh, ApiError } from "./services/auth";
+import { e2ee } from "./services/e2ee";
+import { localDb } from "./services/localDb";
 
 // Use Blueprint's dynamic split-by-size loader so that icon SVG path data
 // is fetched on demand per icon rather than bundled statically upfront.
@@ -143,13 +145,42 @@ window.fetch = async function (input, init) {
   return response;
 };
 
-// Clear session-based logs cache on new session startup
-if (typeof window !== "undefined" && "caches" in window) {
-  if (!sessionStorage.getItem("dns_worker_session_active")) {
+// Clear session-based logs cache on new session startup and enforce zero-plaintext E2EE cleanup
+function purgeClientCaches(): void {
+  if (typeof navigator !== "undefined" && "serviceWorker" in navigator && navigator.serviceWorker.controller) {
+    navigator.serviceWorker.controller.postMessage({ type: "PURGE_LOGS_CACHE" });
+    navigator.serviceWorker.controller.postMessage({ type: "PURGE_ICONS_CACHE" });
+  }
+  if (typeof window !== "undefined" && "caches" in window) {
     caches.delete("dns-worker-logs-v1").catch(() => {});
     caches.delete("dns-worker-icons-v2").catch(() => {});
+  }
+}
+
+if (typeof window !== "undefined" && "caches" in window) {
+  if (!sessionStorage.getItem("dns_worker_session_active")) {
+    purgeClientCaches();
     sessionStorage.setItem("dns_worker_session_active", "true");
   }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("dns-worker:e2ee-updated", () => {
+    if (e2ee.isUnlocked()) {
+      void localDb.enforceMemoryOnlyMode();
+    } else {
+      void localDb.clearAll().catch(() => {});
+      purgeClientCaches();
+    }
+  });
+
+  window.addEventListener("pagehide", () => {
+    if (e2ee.isUnlocked() || localDb.isMemoryOnlyMode()) {
+      e2ee.clearStorage();
+      void localDb.clearAll().catch(() => {});
+      purgeClientCaches();
+    }
+  });
 }
 
 createRoot(document.getElementById("root")!).render(

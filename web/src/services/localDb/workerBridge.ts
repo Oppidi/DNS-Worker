@@ -18,6 +18,7 @@ export class LocalDbWorkerBridge {
   private pendingRequests = new Map<string, PendingRequest>();
   private initPromise: Promise<boolean> | null = null;
   private isOpfs = false;
+  private memoryOnlyMode = false;
   private workerFailed = false;
 
   /**
@@ -78,7 +79,31 @@ export class LocalDbWorkerBridge {
   }
 
   /**
+   * Resolves whether persistent OPFS must be bypassed because E2EE is configured or unlocked.
+   */
+  private async shouldForceMemoryOnly(): Promise<boolean> {
+    if (this.memoryOnlyMode) return true;
+    try {
+      const { e2ee } = await import('../e2ee');
+      if (e2ee.isUnlocked()) {
+        this.memoryOnlyMode = true;
+        return true;
+      }
+      const status = await e2ee.getUserStatus().catch(() => null);
+      if (status?.enabled || status?.hasKeys) {
+        this.memoryOnlyMode = true;
+        return true;
+      }
+    } catch {
+      // Ignore if E2EE service unavailable
+    }
+    return false;
+  }
+
+  /**
    * Initializes the client SQLite WASM engine and OPFS storage with a 12s timeout guard.
+   * When E2EE is enabled or unlocked, strictly forces ephemeral in-memory SQLite so no
+   * decrypted plaintext DNS logs ever touch persistent OPFS disk storage.
    *
    * @returns Promise resolving to true if SQLite WASM is ready.
    */
@@ -88,11 +113,12 @@ export class LocalDbWorkerBridge {
 
     this.initPromise = (async () => {
       try {
+        const memoryOnly = await this.shouldForceMemoryOnly();
         const timeoutPromise = new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error('SQLite Worker init timed out (12s)')), 12000)
         );
         const res = await Promise.race([
-          this.sendRequest<{ ready: boolean; isOpfs: boolean }>('INIT'),
+          this.sendRequest<{ ready: boolean; isOpfs: boolean }>('INIT', { memoryOnly }),
           timeoutPromise,
         ]);
         this.isOpfs = res.isOpfs;
@@ -106,6 +132,29 @@ export class LocalDbWorkerBridge {
     })();
 
     return this.initPromise;
+  }
+
+  /**
+   * Transitions local SQLite into pure volatile in-memory mode and scrubs any prior OPFS files.
+   */
+  async enforceMemoryOnlyMode(): Promise<void> {
+    this.memoryOnlyMode = true;
+    if (this.workerFailed || !this.initPromise) return;
+    await this.initPromise.catch(() => {});
+    if (!this.isOpfs) return;
+    try {
+      const res = await this.sendRequest<{ ready: boolean; isOpfs: boolean }>('SWITCH_TO_MEMORY');
+      this.isOpfs = res.isOpfs;
+    } catch (err) {
+      console.warn('[LocalDbWorkerBridge] Failed to transition SQLite to memory-only mode:', err);
+    }
+  }
+
+  /**
+   * Returns whether volatile memory-only mode is enforced (E2EE zero-plaintext-at-rest).
+   */
+  isMemoryOnlyMode(): boolean {
+    return this.memoryOnlyMode;
   }
 
   /**

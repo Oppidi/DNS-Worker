@@ -40,7 +40,8 @@ sequenceDiagram
 ### 核心安全防线
 - **硬件通行密钥 (WebAuthn)**：支持 Touch ID、Face ID、Windows Hello 及 YubiKey 生物认证，彻底阻断撞库与钓鱼攻击。
 - **随机数防重放**：所有敏感操作均包含加密随机数，杜绝重放攻击。
-- **非可导出 Web Crypto 密钥**：前端私钥运算（如后量子 ML-KEM、AES-GCM 日志解密）在独立 Web Worker 中使用不可导出的 Web Crypto API 原生对象执行。
+- **非可导出 Web Crypto 密钥与 E2EE 零明文落盘**：前端私钥运算（如后量子 ML-KEM、AES-GCM 日志解密）在独立 Web Worker 中使用不可导出的 Web Crypto API 原生对象执行；开启 E2EE 后本地 SQLite WASM 强制运行在纯内存瞬态模式（不向 OPFS 写入明文），并在锁定、超时或 `pagehide` 时自动清空本地数据与缓存。
+- **客户端直连图标与严格 CSP 防护**：站点图标直接由浏览器向 `https://icons.duckduckgo.com/ip3/` 请求（由 Service Worker 配合 `credentials: "omit"` 与 `no-referrer` 在本地缓存），并严格过滤内网域名、IP 与 `.arpa` 记录，彻底消除向后端泄露解密域名明文的风险；同时响应头 `Content-Security-Policy` 强制执行 `script-src-attr 'none'`、`object-src 'none'` 与 `base-uri 'self'`。
 - **单次刷新令牌轮换 (RTR)**：Refresh Token 具备一次性属性，每次换发新 Token 时旧 Token 立即吊销。
 - **并发宽限窗口**：在多浏览器标签页并发请求时，通过原子 15 秒宽限期（`ROTATION_GRACE_PERIOD_SECONDS = 15`）避免误判登出。
 

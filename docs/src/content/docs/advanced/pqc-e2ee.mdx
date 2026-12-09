@@ -82,3 +82,6 @@ If you require cryptographic zero-knowledge privacy for your DNS query logs:
    - Binary encapsulated key ciphertexts (`kem_ct` `BLOB`, 1,568 B) and ephemeral key identifiers are stored in `kem_keys` and referenced from `logs.kem_key_id`.
 4. **Hardware Passkey Protection (WebAuthn)**:
    - Users unwrap the 64-byte **ML-KEM-1024** `(d || z)` seed (and any carried-over legacy `v2`/`v1` keys) using biometrics (Touch ID, Face ID, Windows Hello, or YubiKey) or the backup Recovery Key. Private key expansion and decryption occur strictly inside the authorized client browser's Web Worker (`ml_kem1024.keygen(seed)`).
+5. **Zero-Plaintext Client Cache & Private Favicon Fetching**:
+   - When E2EE is enabled or unlocked, local SQLite WASM switches to volatile in-memory storage (scrubbing prior OPFS files so decrypted logs never touch disk) and clears local memory and Service Worker caches on lock, idle expiry, or `pagehide`.
+   - Domain favicons are fetched directly by the client from `https://icons.duckduckgo.com/ip3/` (cached locally in the Service Worker with `credentials: "omit"` and `no-referrer`) only for public FQDNs, ensuring decrypted domain names are never leaked back to the backend or leaked for `.local` / `.lan` / `.arpa` / IP queries.

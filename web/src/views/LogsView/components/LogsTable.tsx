@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Lock } from "lucide-react";
 import type { LogEntry } from "../types";
 import { getFlagEmoji } from "../../../utils/getFlagEmoji";
+import { DomainIcon } from "../../../components/DomainIcon";
 import { RequestProtocolBadge } from "./RequestProtocolBadge";
 import {
   formatCountryTitle,
@@ -62,12 +63,7 @@ export const LogsTable: React.FC<LogsTableProps> = ({
             {isEncryptedLocked ? (
               <Lock size={14} className="text-amber-500 shrink-0" />
             ) : (
-              <img
-                src={`/api/icon/${log.domain.replace(/^\*\./, "")}.ico`}
-                className="w-4 h-4 rounded-sm shrink-0"
-                alt=""
-                referrerPolicy="no-referrer"
-              />
+              <DomainIcon domain={log.domain} fallbackMode="globe" />
             )}
             <span
               className={clsx("font-bold text-sm truncate", {
