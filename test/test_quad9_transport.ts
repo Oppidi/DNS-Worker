@@ -197,7 +197,7 @@ async function runTests(): Promise<void> {
     const connectAndInspect = (port: number) =>
       new Promise<{ protocol: string | null; groupName?: string }>((resolve, reject) => {
         const sock = tls.connect(
-          { host: "127.0.0.1", port, rejectUnauthorized: false, ecdhCurve: preferredCurve },
+          { host: "127.0.0.1", port, ca: cert, rejectUnauthorized: true, ecdhCurve: preferredCurve },
           () => {
             const info = sock.getEphemeralKeyInfo() as { name?: string } | null;
             const res = { protocol: sock.getProtocol(), groupName: info?.name };
