@@ -6,7 +6,7 @@ import {
   Classes
 } from "@blueprintjs/core";
 import { useTranslation } from "react-i18next";
-import { hashPasswordClient, formatApiErrorMessage } from "../../../utils/auth";
+import { hashPasswordClient, formatApiErrorMessage, validateRecoveryKeyInput } from "../../../utils/auth";
 import { getPasskeyAuthOptions, type VerifyIdentityPayload } from "../../../services/account";
 import { startPasskeyAuthentication } from "../../../utils/webauthn";
 import type { UserInfo } from "../types";
@@ -173,15 +173,21 @@ export const VerifyIdentityDialog: React.FC<VerifyIdentityDialogProps> = ({
 
   const handleVerifyRecoveryKey = async (e?: React.FormEvent): Promise<void> => {
     if (e) e.preventDefault();
-    const key = recoveryKey.trim();
-    if (!key) {
-      setError(t("account.recoveryKey.keyRequired", "Recovery key is required"));
+    const validation = await validateRecoveryKeyInput(recoveryKey);
+    if (!validation.valid) {
+      setError(
+        validation.reason === "checksum_mismatch"
+          ? t("auth.recoveryChecksumFailedSubmit", "恢复密钥校验码错误，请核对后重试")
+          : validation.reason === "unknown_word"
+          ? t("auth.recoveryUnknownWordSubmit", "存在不在 BIP-39 词库中的助记词，请核对拼写")
+          : t("account.recoveryKey.keyRequired", "Recovery key is required")
+      );
       return;
     }
     setLoading(true);
     setError("");
     try {
-      await onVerify({ recoveryKey: key });
+      await onVerify({ recoveryKey: validation.normalized });
       onClose();
     } catch (err: unknown) {
       setError(formatApiErrorMessage(err, t));
@@ -198,7 +204,7 @@ export const VerifyIdentityDialog: React.FC<VerifyIdentityDialogProps> = ({
       onClose={onClose}
       title={title || t("account.verifyIdentity", "Security Verification")}
       icon="shield"
-      className="max-w-md w-full"
+      className="max-w-lg w-full"
     >
       <div className={Classes.DIALOG_BODY}>
         <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">

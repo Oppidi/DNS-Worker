@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { formatApiErrorMessage } from "../../../utils/auth";
+import { formatApiErrorMessage, validateRecoveryKeyInput } from "../../../utils/auth";
 import { startPasskeyAuthentication } from "../../../utils/webauthn";
 import type { LoginCredentials } from "./useLoginAuth";
 
@@ -65,7 +65,7 @@ export function useMfaStep({
     e.preventDefault();
 
     if (mfaMethod === "totp") {
-      const cleanToken = totpToken.replace(/\s/g, "");
+      const cleanToken = totpToken.replace(/\D/g, "");
       if (cleanToken.length !== 6) {
         onError(t("auth.totpFormatError", "Please enter a valid 6-digit code"));
         return;
@@ -75,14 +75,20 @@ export function useMfaStep({
         totpToken: cleanToken
       });
     } else if (mfaMethod === "recovery") {
-      const normalizedKey = recoveryKey.replace(/[-\s]/g, "");
-      if (!normalizedKey) {
-        onError(t("auth.recoveryKeyRequired", "Please enter your recovery key"));
+      const validation = await validateRecoveryKeyInput(recoveryKey);
+      if (!validation.valid) {
+        onError(
+          validation.reason === "checksum_mismatch"
+            ? t("auth.recoveryChecksumFailedSubmit", "恢复密钥校验码错误，请核对后重试")
+            : validation.reason === "unknown_word"
+            ? t("auth.recoveryUnknownWordSubmit", "存在不在 BIP-39 词库中的助记词，请核对拼写")
+            : t("auth.recoveryKeyRequired", "Please enter your recovery key")
+        );
         return;
       }
       await executeLogin({
         useEnteredPassword: hasPasswordEntered,
-        recoveryKey: normalizedKey
+        recoveryKey: validation.normalized
       });
     }
   };

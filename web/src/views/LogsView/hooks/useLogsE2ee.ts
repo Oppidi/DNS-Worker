@@ -3,6 +3,7 @@ import { Intent, OverlayToaster } from "@blueprintjs/core";
 import { useTranslation } from "react-i18next";
 import { e2ee, localDb } from "../../../services";
 import { rotateRecoveryKey } from "../../../services/account";
+import { validateRecoveryKeyInput } from "../../../utils/auth";
 import type { TimeRange } from "../types";
 import { useDeploymentMode } from "../../../hooks/useDeploymentMode";
 import { isDemoE2eeDeviceUnlocked, setDemoE2eeDeviceLocked } from "../../../utils/demoE2ee";
@@ -167,8 +168,18 @@ export function useLogsE2ee({
 
   const handleUnlockRecoveryKey = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
-    const key = recoveryKeyInput.trim();
-    if (!key) return;
+    const validation = await validateRecoveryKeyInput(recoveryKeyInput);
+    if (!validation.valid) {
+      setRecoveryError(
+        validation.reason === "checksum_mismatch"
+          ? t("auth.recoveryChecksumFailedSubmit", "恢复密钥校验码错误，请核对后重试")
+          : validation.reason === "unknown_word"
+          ? t("auth.recoveryUnknownWordSubmit", "存在不在 BIP-39 词库中的助记词，请核对拼写")
+          : t("account.recoveryKey.keyRequired", "Recovery key is required")
+      );
+      return;
+    }
+    const key = validation.normalized;
 
     setUnlocking(true);
     setRecoveryError("");

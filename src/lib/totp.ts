@@ -5,6 +5,7 @@
 
 import { TOTP_TOKEN_REGEX } from "../utils/validator";
 import { zeroizeBuffer, zeroizeBuffers } from "../utils/memory";
+import { generateMnemonic128, normalizeRecoveryKeyForHash } from "./crypto/bip39";
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
@@ -226,85 +227,155 @@ export function generateRecoveryGroup(): string {
 }
 
 /**
- * Generates a 30-digit recovery key consisting of 5 groups of 6 digits,
- * separated by hyphens (e.g., "123453-678908-246802-135798-987659").
+ * Generates a 128-bit entropy BIP-39 12-word recovery mnemonic with a built-in
+ * 4-bit SHA-256 checksum (e.g., "abandon ability able about above absent absorb abstract absurd abuse access accident").
  *
- * @returns 30-digit formatted recovery key string
+ * @returns 12-word formatted recovery mnemonic string
  */
-export function generateRecoveryKey(): string {
-  const groups: string[] = [];
-  for (let i = 0; i < 5; i++) {
-    groups.push(generateRecoveryGroup());
-  }
-  return groups.join('-');
+export async function generateRecoveryKey(): Promise<string> {
+  return generateMnemonic128();
 }
 
 /**
  * Generates recovery keys as plaintext.
- * Returns an array containing the 30-digit recovery key.
+ * Returns an array containing the 128-bit BIP-39 recovery mnemonic.
  *
  * @returns Array of plaintext recovery keys
  */
-export function generateRecoveryKeys(): string[] {
-  return [generateRecoveryKey()];
+export async function generateRecoveryKeys(): Promise<string[]> {
+  return [await generateRecoveryKey()];
+}
+
+const SALTED_RECOVERY_HASH_PREFIX = "v2:";
+
+function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function constantTimeEqualStrings(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+async function computeLegacyUnsaltedRecoveryHash(normalizedKey: string): Promise<string> {
+  const data = new TextEncoder().encode(normalizedKey);
+  try {
+    const hash = await crypto.subtle.digest("SHA-256", data);
+    return toHex(new Uint8Array(hash));
+  } finally {
+    zeroizeBuffer(data);
+  }
 }
 
 /**
- * Hashes a recovery key using SHA-256 for secure storage.
- * Strips hyphens and whitespace before hashing for robust comparison.
+ * Hashes a recovery key using a per-key 16-byte random salt and SHA-256 (`v2:<saltHex>:<digestHex>`).
+ * Normalizes both 12-word BIP-39 mnemonics and legacy 30-digit keys consistently before hashing.
  *
- * @param key - Plaintext recovery key
- * @returns Hex-encoded SHA-256 hash
+ * @param key - Plaintext recovery key or mnemonic
+ * @param existingSaltHex - Optional 32-char hex salt (used during verification)
+ * @returns Versioned salted SHA-256 digest string (`v2:<saltHex>:<digestHex>`)
  */
-export async function hashRecoveryKey(key: string): Promise<string> {
-  const normalized = key.replace(/[-\s]/g, '').toUpperCase().trim();
-  const data = new TextEncoder().encode(normalized);
-  const hash = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(hash))
-    .map(b => b.toString(16).padStart(2, '0'))
-    .join('');
+export async function hashRecoveryKey(key: string, existingSaltHex?: string): Promise<string> {
+  const normalized = normalizeRecoveryKeyForHash(key);
+  let saltHex = existingSaltHex;
+  if (!saltHex) {
+    const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+    saltHex = toHex(saltBytes);
+    zeroizeBuffer(saltBytes);
+  }
+  const data = new TextEncoder().encode(`${saltHex}:${normalized}`);
+  try {
+    const hash = await crypto.subtle.digest("SHA-256", data);
+    const digestHex = toHex(new Uint8Array(hash));
+    return `${SALTED_RECOVERY_HASH_PREFIX}${saltHex}:${digestHex}`;
+  } finally {
+    zeroizeBuffer(data);
+  }
 }
 
 /**
  * Item representing a stored recovery key in the database.
  */
 export interface StoredRecoveryKeyItem {
-  key: string;
+  key?: string;
   hash: string;
 }
 
 /**
- * Verifies a plaintext recovery key against an array of stored recovery items or hashes.
+ * Verifies a plaintext recovery key against an array of stored salted/legacy recovery items or hashes.
  * Returns the index of the matching key, or -1 if no match.
  *
  * @param key - Plaintext key entered by the user
- * @param storedItems - Array of recovery items ({ key, hash }) or legacy SHA-256 hex strings
+ * @param storedItems - Array of recovery items ({ key, hash }) or stored hash strings
  * @returns Index of matching item, or -1
  */
-export async function findMatchingRecoveryKey(key: string, storedItems: any[]): Promise<number> {
-  const inputHash = await hashRecoveryKey(key);
-  const normalizedInput = key.replace(/[-\s]/g, '').toUpperCase().trim();
-  const isSha256Hex = (val: string): boolean => /^[a-f0-9]{64}$/i.test(val.trim());
+export async function findMatchingRecoveryKey(key: string, storedItems: unknown[]): Promise<number> {
+  const normalizedInput = normalizeRecoveryKeyForHash(key);
+  if (!normalizedInput) return -1;
 
-  return storedItems.findIndex(item => {
-    if (!item) return false;
-    if (typeof item === 'string') {
-      // Never compare a stored SHA-256 digest directly against the caller's plaintext input;
-      // otherwise anyone who reads the DB hash could authenticate by submitting the hash string.
-      if (isSha256Hex(item)) {
-        return item.trim().toLowerCase() === inputHash;
+  const isLegacySha256Hex = (val: string): boolean => /^[a-f0-9]{64}$/i.test(val.trim());
+  const isSaltedV2Hash = (val: string): boolean =>
+    /^v2:[a-f0-9]{32}:[a-f0-9]{64}$/i.test(val.trim());
+
+  let legacyUnsaltedInputHash: string | null = null;
+  const getLegacyInputHash = async (): Promise<string> => {
+    if (legacyUnsaltedInputHash === null) {
+      legacyUnsaltedInputHash = await computeLegacyUnsaltedRecoveryHash(normalizedInput);
+    }
+    return legacyUnsaltedInputHash;
+  };
+
+  for (let idx = 0; idx < storedItems.length; idx++) {
+    const item = storedItems[idx];
+    if (!item) continue;
+
+    let candidateHash = "";
+    let candidatePlain = "";
+
+    if (typeof item === "string") {
+      const trimmed = item.trim();
+      if (isSaltedV2Hash(trimmed) || isLegacySha256Hex(trimmed)) {
+        candidateHash = trimmed.toLowerCase();
+      } else {
+        candidatePlain = trimmed;
       }
-      const normalizedItem = item.replace(/[-\s]/g, '').toUpperCase().trim();
-      return normalizedItem === normalizedInput;
-    } else if (typeof item === 'object') {
-      if (item.hash && String(item.hash).trim().toLowerCase() === inputHash) return true;
-      if (item.key && !isSha256Hex(String(item.key))) {
-        const normalizedItem = String(item.key).replace(/[-\s]/g, '').toUpperCase().trim();
-        return normalizedItem === normalizedInput;
+    } else if (typeof item === "object") {
+      const obj = item as { hash?: unknown; key?: unknown };
+      if (typeof obj.hash === "string" && obj.hash.trim()) {
+        candidateHash = obj.hash.trim().toLowerCase();
+      } else if (typeof obj.key === "string" && obj.key.trim()) {
+        const rawKey = obj.key.trim();
+        if (!isSaltedV2Hash(rawKey) && !isLegacySha256Hex(rawKey)) {
+          candidatePlain = rawKey;
+        }
       }
     }
-    return false;
-  });
+
+    if (candidateHash) {
+      if (isSaltedV2Hash(candidateHash)) {
+        const parts = candidateHash.split(":");
+        const recomputed = await hashRecoveryKey(key, parts[1]);
+        if (constantTimeEqualStrings(recomputed.toLowerCase(), candidateHash)) {
+          return idx;
+        }
+      } else if (isLegacySha256Hex(candidateHash)) {
+        const legacyHash = await getLegacyInputHash();
+        if (constantTimeEqualStrings(legacyHash, candidateHash)) {
+          return idx;
+        }
+      }
+    } else if (candidatePlain) {
+      if (constantTimeEqualStrings(normalizeRecoveryKeyForHash(candidatePlain), normalizedInput)) {
+        return idx;
+      }
+    }
+  }
+
+  return -1;
 }
 
 

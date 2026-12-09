@@ -118,6 +118,21 @@ let lastDnsSweepAt = 0;
 
 const CACHE_KEY_TEXT_ENCODER = new TextEncoder();
 
+let cacheKeyIsolateSalt: string | null = null;
+
+/**
+ * Lazily generates an isolate-ephemeral 128-bit random salt inside request/handler scope
+ * so cached DNS domain digests cannot be precomputed offline while complying with Cloudflare
+ * Workers' restriction against `crypto.getRandomValues()` in top-level module scope.
+ */
+function getCacheKeyIsolateSalt(): string {
+  if (cacheKeyIsolateSalt !== null) return cacheKeyIsolateSalt;
+  const saltBytes = new Uint8Array(16);
+  crypto.getRandomValues(saltBytes);
+  cacheKeyIsolateSalt = Array.from(saltBytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return cacheKeyIsolateSalt;
+}
+
 interface NodeCryptoBuiltin {
   createHash: (algorithm: string) => {
     update: (data: Uint8Array) => {
@@ -181,7 +196,9 @@ export function computeDnsCacheKeySync(
   const nodeCrypto = getNodeCryptoSync();
   if (!nodeCrypto) return null;
 
-  const raw = CACHE_KEY_TEXT_ENCODER.encode(`${profileId}\0${domain.toLowerCase()}\0${recordType}\0${variantKey}`);
+  const raw = CACHE_KEY_TEXT_ENCODER.encode(
+    `${getCacheKeyIsolateSalt()}\0${profileId}\0${domain.toLowerCase()}\0${recordType}\0${variantKey}`
+  );
   try {
     return nodeCrypto.createHash("sha256").update(raw).digest("hex");
   } finally {
@@ -190,7 +207,7 @@ export function computeDnsCacheKeySync(
 }
 
 /**
- * Computes an opaque SHA-256 digest key for the Worker in-memory DNS cache so
+ * Computes an opaque salted SHA-256 digest key for the Worker in-memory DNS cache so
  * plaintext queried domain names are not retained as enumerable Map keys.
  */
 export async function computeDnsCacheKey(
@@ -202,7 +219,9 @@ export async function computeDnsCacheKey(
   const syncDigest = computeDnsCacheKeySync(profileId, domain, recordType, variantKey);
   if (syncDigest !== null) return syncDigest;
 
-  const raw = CACHE_KEY_TEXT_ENCODER.encode(`${profileId}\0${domain.toLowerCase()}\0${recordType}\0${variantKey}`);
+  const raw = CACHE_KEY_TEXT_ENCODER.encode(
+    `${getCacheKeyIsolateSalt()}\0${profileId}\0${domain.toLowerCase()}\0${recordType}\0${variantKey}`
+  );
   try {
     const digest = await crypto.subtle.digest("SHA-256", raw);
     const bytes = new Uint8Array(digest);

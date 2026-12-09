@@ -1,14 +1,14 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   Dialog,
   Classes,
   Callout,
   FormGroup,
-  InputGroup,
   Button,
   Intent
 } from "@blueprintjs/core";
 import { useTranslation } from "react-i18next";
+import { RecoveryKeyInput } from "../../../../../components/RecoveryKeyInput";
 
 export interface InitRecoveryDialogProps {
   isOpen: boolean;
@@ -30,6 +30,7 @@ export const InitRecoveryDialog: React.FC<InitRecoveryDialogProps> = ({
   onSubmit
 }) => {
   const { t } = useTranslation();
+  const [isValid, setIsValid] = useState<boolean>(false);
 
   return (
     <Dialog
@@ -37,7 +38,7 @@ export const InitRecoveryDialog: React.FC<InitRecoveryDialogProps> = ({
       onClose={onClose}
       title={t("account.e2ee.initWithRecoveryTitle")}
       icon="key"
-      className="dark:bg-gray-900"
+      className="dark:bg-gray-900 max-w-lg w-full"
     >
       <form onSubmit={onSubmit} autoComplete="off">
         <div className={Classes.DIALOG_BODY}>
@@ -49,25 +50,12 @@ export const InitRecoveryDialog: React.FC<InitRecoveryDialogProps> = ({
               {initRecoveryError}
             </Callout>
           )}
-          <FormGroup
-            label={t("account.e2ee.recoveryKeyInputLabel")}
-            labelFor="init-recovery-key-input"
-          >
-            <InputGroup
-              id="init-recovery-key-input"
-              name="init_recovery_key_input"
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              data-1p-ignore="true"
-              data-lpignore="true"
-              data-bwignore="true"
-              placeholder="123456-789012-345678-901234-567890"
+          <FormGroup label={t("account.e2ee.recoveryKeyInputLabel")}>
+            <RecoveryKeyInput
               value={initRecoveryKeyInput}
-              onChange={(e) => setInitRecoveryKeyInput(e.target.value)}
-              leftIcon="key"
-              className="font-mono text-xs"
+              onChange={setInitRecoveryKeyInput}
+              onValidityChange={(valid) => setIsValid(valid)}
+              disabled={processing}
               autoFocus
             />
           </FormGroup>
@@ -79,7 +67,7 @@ export const InitRecoveryDialog: React.FC<InitRecoveryDialogProps> = ({
               type="submit"
               intent={Intent.PRIMARY}
               loading={processing}
-              disabled={!initRecoveryKeyInput.trim()}
+              disabled={!isValid}
               text={t("account.e2ee.generateKeypairBtn")}
             />
           </div>

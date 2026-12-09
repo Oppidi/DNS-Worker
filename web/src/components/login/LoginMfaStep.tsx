@@ -67,6 +67,7 @@ export const LoginMfaStep: React.FC<LoginMfaStepProps> = ({
   optionalSessionExpirationDays
 }) => {
   const { t } = useTranslation();
+  const [isRecoveryValid, setIsRecoveryValid] = React.useState<boolean>(false);
 
   const handleSwitchMode = (target: "passkey" | "totp" | "recovery") => {
     setMfaMethod(target);
@@ -186,6 +187,7 @@ export const LoginMfaStep: React.FC<LoginMfaStepProps> = ({
               intent={Intent.PRIMARY}
               type="submit"
               loading={loading}
+              disabled={totpToken.replace(/\D/g, "").length !== 6}
               className="font-bold py-6 rounded-xl shadow-lg shadow-blue-500/20"
             >
               {t("auth.loginBtn", "Login")}
@@ -224,12 +226,13 @@ export const LoginMfaStep: React.FC<LoginMfaStepProps> = ({
         <div className="space-y-4">
           <FormGroup
             label={t("account.totp.recoveryKeysTitle", "Recovery Key")}
-            helperText={t("auth.recoveryPrompt", "Please enter your 30-character recovery key (5 groups of 6 digits)")}
+            helperText={t("auth.recoveryPromptMnemonic", "请输入 12 词 BIP-39 恢复助记词（或切换为旧版 30 位数字密钥）")}
           >
             <div className="pt-2">
               <RecoveryKeyInput
                 value={recoveryKey}
                 onChange={setRecoveryKey}
+                onValidityChange={(valid) => setIsRecoveryValid(valid)}
                 disabled={loading}
                 autoFocus
               />
@@ -252,6 +255,7 @@ export const LoginMfaStep: React.FC<LoginMfaStepProps> = ({
               intent={Intent.PRIMARY}
               type="submit"
               loading={loading}
+              disabled={!isRecoveryValid}
               className="font-bold py-6 rounded-xl shadow-lg shadow-blue-500/20"
             >
               {t("auth.loginBtn", "Login")}

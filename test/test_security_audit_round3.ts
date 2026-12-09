@@ -178,7 +178,7 @@ async function testRecoveryKeyPreservationLogic(): Promise<void> {
       .bind(userId, "totp_preserve_user", Math.floor(Date.now() / 1000))
       .run();
 
-    const initialKey = generateRecoveryKey();
+    const initialKey = await generateRecoveryKey();
     const initialHash = await hashRecoveryKey(initialKey);
     await userModel.updateRecoveryKeys(userId, [{ hash: initialHash }]);
     const beforeTotp = (await userModel.getById(userId))?.totp_recovery_keys;
@@ -395,7 +395,7 @@ async function testPasskeyRegistrationEnablesPasswordless(): Promise<void> {
     // Scenario B: an account with a password must re-authenticate, keeps its password requirement,
     // and preserves its existing registration recovery key without rotation or display.
     const withPassword = await insertUser("user_passkey_2", "passkey_pw_user", 1);
-    const initialRecoveryKey = generateRecoveryKey();
+    const initialRecoveryKey = await generateRecoveryKey();
     await userModel.updateRecoveryKeys(withPassword.id, [{ hash: await hashRecoveryKey(initialRecoveryKey) }]);
     const storedKeysBefore = (await userModel.getById(withPassword.id))?.totp_recovery_keys;
 

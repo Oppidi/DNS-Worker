@@ -302,6 +302,11 @@ export const ChangePasswordCard: React.FC<ChangePasswordCardProps> = ({ me, onRe
           intent={authMethod === "passkey" ? Intent.PRIMARY : Intent.WARNING}
           type="submit"
           loading={loading}
+          disabled={
+            !PASSWORD_REGEX.test(newPassword) ||
+            (!isPasswordlessAccount && authMethod === "password" && !oldPassword) ||
+            (authMethod === "totp" && totpToken.replace(/\D/g, "").length !== 6)
+          }
           icon={authMethod === "passkey" ? <Key size={16} /> : undefined}
           text={
             isPasswordlessAccount

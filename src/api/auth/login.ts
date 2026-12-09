@@ -323,7 +323,7 @@ export async function handleLoginRequest(request: Request, env: Env): Promise<Re
           }
         }
         // 恢复密钥单次使用后立即轮换，旧密钥失效
-        const rotated = generateRecoveryKey();
+        const rotated = await generateRecoveryKey();
         const rotatedHash = await hashRecoveryKey(rotated);
         await userModel.updateRecoveryKeys(userId, [{ hash: rotatedHash }] as any);
         rotatedRecoveryKey = rotated;

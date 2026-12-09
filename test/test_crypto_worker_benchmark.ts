@@ -35,9 +35,14 @@ import {
   verifyPassword,
   hashChallenge,
   hmacSha256,
-  sha256Hex,
   pbkdf2
 } from ${JSON.stringify(path.join(repoRoot, "src/utils/crypto.ts"))};
+
+async function rawSha256Hex(text) {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
 import {
   importJwtSecret,
   signJWT,
@@ -267,7 +272,7 @@ export default {
       {
         const token = results.v3Flow.accessToken;
         const v3User = await env.DB.prepare("SELECT id, username, role FROM users WHERE username = 'v3user01'").first();
-        const pinVerifierV2 = "v2:" + (await sha256Hex("1234:" + v3User.id));
+        const pinVerifierV2 = "v2:" + (await rawSha256Hex("1234:" + v3User.id));
 
         const setPinRes = await handlePinRequest(
           new Request("https://worker.test/api/account/pin", {
@@ -304,7 +309,7 @@ export default {
         if (unlockRes.status !== 200) throw new Error("unlock v2 failed: " + await unlockRes.text());
 
         // Legacy v1 64-hex PIN compat check
-        const legacyPinV1 = await sha256Hex("legacy-64-hex-v1-pin");
+        const legacyPinV1 = await rawSha256Hex("legacy-64-hex-v1-pin");
         await env.DB.prepare("UPDATE users SET pin_hash = ? WHERE id = ?").bind(legacyPinV1, v3User.id).run();
         const nonceRes1 = await handleSessionLockRequest(
           new Request("https://worker.test/api/auth/unlock-session", {
@@ -382,7 +387,7 @@ export default {
         const directRes = await verifyTOTPWithStep(sec, code);
         if (!directRes.valid) throw new Error("Direct TOTP failed");
         const salt = "totp-salt-123";
-        const legacyHash = await sha256Hex(code + salt);
+        const legacyHash = await rawSha256Hex(code + salt);
         const legacyRes = await verifyTOTPWithStep(sec, legacyHash, salt);
         if (!legacyRes.valid) throw new Error("Legacy salted TOTP failed");
         results.totpCompat = true;
@@ -479,7 +484,7 @@ export default {
       const benchmarks = [];
 
       // Warm up subtle crypto
-      await sha256Hex("warmup");
+      await rawSha256Hex("warmup");
 
       // A. generateSessionHash: Legacy 100-round PBKDF2 vs Optimized single SHA-256
       {
@@ -618,7 +623,7 @@ export default {
         const step = Math.floor(Date.now() / 1000 / 30);
         const code = await computeHotpForTest(sec, step);
         const salt = "fixed-test-salt";
-        const hashedCode = await sha256Hex(code + salt);
+        const hashedCode = await rawSha256Hex(code + salt);
 
         const t0 = performance.now();
         for (let i = 0; i < iters; i++) {

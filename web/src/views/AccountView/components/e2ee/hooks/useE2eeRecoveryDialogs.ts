@@ -8,6 +8,7 @@ import { Intent, OverlayToaster } from "@blueprintjs/core";
 import { useTranslation } from "react-i18next";
 import { e2ee } from "../../../../../services";
 import { rotateRecoveryKey } from "../../../../../services/account";
+import { validateRecoveryKeyInput } from "../../../../../utils/auth";
 
 export interface UseE2eeRecoveryDialogsProps {
   onRefresh?: () => void;
@@ -42,8 +43,18 @@ export function useE2eeRecoveryDialogs({
 
   const handleUnlockWithRecoveryKey = async (e: React.FormEvent) => {
     e.preventDefault();
-    const key = recoveryKeyInput.trim();
-    if (!key) return;
+    const validation = await validateRecoveryKeyInput(recoveryKeyInput);
+    if (!validation.valid) {
+      setRecoveryUnlockError(
+        validation.reason === "checksum_mismatch"
+          ? t("auth.recoveryChecksumFailedSubmit", "恢复密钥校验码错误，请核对后重试")
+          : validation.reason === "unknown_word"
+          ? t("auth.recoveryUnknownWordSubmit", "存在不在 BIP-39 词库中的助记词，请核对拼写")
+          : t("account.recoveryKey.keyRequired", "Recovery key is required")
+      );
+      return;
+    }
+    const key = validation.normalized;
 
     setProcessing(true);
     setRecoveryUnlockError("");
@@ -78,8 +89,18 @@ export function useE2eeRecoveryDialogs({
 
   const handleInitWithRecoveryKey = async (e: React.FormEvent) => {
     e.preventDefault();
-    const key = initRecoveryKeyInput.trim();
-    if (!key) return;
+    const validation = await validateRecoveryKeyInput(initRecoveryKeyInput);
+    if (!validation.valid) {
+      setInitRecoveryError(
+        validation.reason === "checksum_mismatch"
+          ? t("auth.recoveryChecksumFailedSubmit", "恢复密钥校验码错误，请核对后重试")
+          : validation.reason === "unknown_word"
+          ? t("auth.recoveryUnknownWordSubmit", "存在不在 BIP-39 词库中的助记词，请核对拼写")
+          : t("account.recoveryKey.keyRequired", "Recovery key is required")
+      );
+      return;
+    }
+    const key = validation.normalized;
 
     setProcessing(true);
     setInitRecoveryError("");

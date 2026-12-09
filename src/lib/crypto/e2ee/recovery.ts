@@ -1,4 +1,5 @@
 import { zeroizeBuffer } from "../../../utils/memory";
+import { normalizeRecoveryKeyForHash } from "../bip39";
 
 /**
  * @file recovery.ts
@@ -64,7 +65,7 @@ export async function deriveRecoveryKek(
   scheme: RecoveryKekScheme = "hkdf-v1"
 ): Promise<CryptoKey> {
   const subtle = crypto.subtle;
-  const normalized = plaintextRecoveryKey.replace(/[-\s]/g, "").toUpperCase().trim();
+  const normalized = normalizeRecoveryKeyForHash(plaintextRecoveryKey);
   const data = new TextEncoder().encode(normalized);
 
   try {

@@ -87,7 +87,7 @@ flowchart TD
 | **主密码服务端存储与校验** | **PBKDF2-HMAC-SHA256**（100,000 次迭代，256-bit，16 字节 CSPRNG 随机盐） | 盐与摘要拼接后 Base64 存储，采用恒定时间字节比较校验；无密码账号生成 64 字符 CSPRNG 占位串后再哈希 |
 | **密码泄露 k-匿名检查** | **SHA-1**（本地截断前 5 位 hex 前缀） | 注册与改密前本地计算 SHA-1 前缀并查询 Have I Been Pwned Range API，仅发送前 5 位哈希前缀 |
 | **锁屏 PIN 码（4 位数字）** | 设置：**PBKDF2-HMAC-SHA256**（600,000 次迭代，256-bit，小写 `userId` 作盐）<br />解锁：**PBKDF2-HMAC-SHA256**（10,000 次迭代，256-bit，小写 `nonce` 作盐） | 解锁采用 Nonce 挑战-响应 + 恒定时间比对；兼容旧版 Base64 SHA-256+Salt / PBKDF2 并在验证成功时自动升级 |
-| **30 位应急恢复密钥** | 格式：5 组 6 位数字（前 5 位 `crypto.getRandomValues`，第 6 位 **Modulo 11** 校验位）<br />存储：**SHA-256** 不可逆摘要 + 服务端信封加密 | 规范化去分隔符与空白并转大写后计算 SHA-256 存库；用于登录恢复后立即单次轮换并使旧密钥失效 |
+| **128-bit BIP-39 恢复助记词** | 格式：**12 个 BIP-39 英文单词**（128-bit CSPRNG 熵 + 4-bit **SHA-256** 校验和；兼容旧版 30 位模 11 数字密钥）<br />存储：每密钥 16 字节随机加盐 **SHA-256**（`v2:<salt>:<digest>`）+ 服务端信封加密 | 统一规范化并带随机盐计算 SHA-256 后加密存库，所有输入框提交前强制执行校验和校验，单次使用后立即自动轮换 |
 
 ### 3.2 多因素认证（MFA）、令牌与会话安全
 
@@ -96,7 +96,7 @@ flowchart TD
 | **TOTP 动态口令（RFC 6238）** | **HMAC-SHA1**（20 字节 / 160-bit CSPRNG 密钥 Base32 编码，30 秒步长，6 位动态截断）<br />传输哈希：**SHA-256**（`token + uuidSalt`） | 允许 ±1 个时间步长并记录 90 秒单次防重放键；客户端提交可先做加盐 SHA-256 哈希传输 |
 | **WebAuthn / Passkey** | **ES256**（COSE `-7`：ECDSA P-256 + SHA-256，支持 DER 转 IEEE P1363）<br />**RS256**（COSE `-257`：RSASSA-PKCS1-v1_5 + SHA-256）<br />RP ID / ClientData 摘要：**SHA-256** | 校验 `rpIdHash`、`challenge`、`origin`、HTTPS、UP/UV 标志与单调递增 `signCount`，并启用 **PRF 扩展**用于客户端 E2EE 密钥解封 |
 | **JWT 访问令牌** | 密钥派生：**SHA-256**（`${JWT_SECRET}:DNS_WORKER_JWT_KEY_SALT_v1` → 256-bit）<br />签名算法：**HMAC-SHA512（HS512）** | 拒绝预设占位密钥与空密钥，验证签名及 `exp` 过期时间 |
-| **会话审计脱敏哈希** | **PBKDF2-HMAC-SHA256**（100 次迭代，256-bit，`userId` 作确定性盐） | 生成 `sessionHash` 用于活动日志去标识化关联，避免日志直接记录明文 Session ID |
+| **会话审计脱敏哈希** | **加盐 SHA-256**（`dns-worker-session-v2:${userId}:${sessionId}`） | 生成域隔离加盐 `sessionHash` 用于活动日志去标识化关联，避免日志直接记录明文 Session ID |
 | **随机凭据与路由分片** | Access Key：`crypto.getRandomValues` 无偏采样 **z-base-32** 字符集<br />Session ID / Nonce / CSRF：Web Crypto CSPRNG<br />DO 分片路由：32-bit **FNV-1a**（非密码学哈希） | z-base-32 掩码 `0x1f` 消除取模偏差；`AccessKeyRegistry` Durable Object 通过 FNV-1a 均匀分片至 16 个实例 |
 
 ### 3.3 日志端到端加密（E2EE）与传输保护
@@ -105,7 +105,7 @@ flowchart TD
 | :--- | :--- | :--- |
 | **CNSA 2.0 后量子 E2EE（当前标准 `v3`）** | KEM：**ML-KEM-1024**（NIST FIPS 203 纯格密码；1568B 公钥 / 1568B `BLOB` 密文 / 32B 共享秘密 / 64B 私钥种子）<br />DEK 派生：**HKDF-SHA384**（`info: "obex-cnsa2-dek-v3"` → 256-bit AES-GCM）<br />日志密文：**AES-256-GCM**（12 字节随机 IV） | DEK 仅驻留 Worker Isolate 内存并按 `E2EE_DEK_TTL_SEC`（默认 4 小时）定时轮换，数据库仅以二进制 `BLOB` 存 `kem_ct`；更多细节见 [关于后量子抵御](/DNS-Worker/zh-cn/advanced/pqc-e2ee/) |
 | **历史 E2EE（兼容模式 `v1`/`v2`）** | `v2`：**P256-MLKEM768**（1249B 公钥 / 1153B 密文）+ **HKDF-SHA256**（`info: "obex-pqc-dek-v2"`）<br />`v1`：**ECDH P-256**（单条临时密钥对）+ **AES-256-GCM**（256-bit，12 字节 IV） | 兼容解密升级前的历史 `P256-MLKEM768`（`v2`）与 `ECDH P-256`（`v1`）加密日志（轮换密钥时自动携带旧密钥种子） |
-| **客户端私钥包裹（Key Wrapping）** | Passkey 模式：**WebAuthn PRF** 扩展（32 字节账户/Profile 盐导出 KEK）+ **AES-256-GCM**<br />恢复密钥模式：**PBKDF2-HMAC-SHA256**（100,000 次迭代，16 字节随机盐）+ **AES-256-GCM** | 在独立 Web Worker（`e2eeCrypto.worker.ts`）内执行解封与解密，关键缓冲区使用后执行内存清零 |
+| **客户端私钥包裹（Key Wrapping）** | Passkey 模式：**WebAuthn PRF** 扩展（32 字节账户/Profile 盐导出 KEK）+ **AES-256-GCM**<br />恢复密钥模式：**HKDF-SHA256**（`hkdf-v1`，16 字节随机盐；兼容历史 `pbkdf2-v1` 10 万轮回退）+ **AES-256-GCM** | 在独立 Web Worker（`e2eeCrypto.worker.ts`）内执行解封与解密，关键缓冲区使用后执行内存清零 |
 | **传输安全与 ECH** | DoH（HTTPS）与 DoT（TLS；Serverfull 使用 `node:crypto` `X509Certificate` 校验证书及通配符域名）<br />Best-Effort ECH：**RFC draft-13（`0xfe0d`）** `ECHConfigList` 外层 `public_name` 重写 | 在保留上游 KEM 公钥与加密套件参数的前提下重写外层 SNI 域名前置域 |
 
 ---

@@ -48,7 +48,7 @@ export async function handleRecoveryKeysRequest(
       });
     }
 
-    const plaintextKey = generateRecoveryKey();
+    const plaintextKey = await generateRecoveryKey();
     const hashedKey = await hashRecoveryKey(plaintextKey);
     const newItems: StoredRecoveryKeyItem[] = [{ hash: hashedKey } as any];
 
