@@ -17,6 +17,7 @@ import { ProfileBloomModel } from "../src/models/profileBloom";
 import { ProfileModel } from "../src/models/profile";
 import { AdguardRulesModel } from "../src/models/adguardRules";
 import { syncGlobalList } from "../src/utils/sync/singleListSync";
+import { syncAllListsForProfile } from "../src/utils/sync/orchestrator";
 import { combineAndPromote } from "../src/utils/sync/combine";
 import { BloomFilter } from "../src/utils/bloom";
 import { AdGuardProfileEngine } from "../src/lib/adguard";
@@ -212,6 +213,80 @@ async function runTests(): Promise<void> {
       "Single-list dimension mismatch must invalidate cached ETag so next sync rebuilds with updated capacity"
     );
     console.log("   ✓ Single-list dimension mismatch triggers clean cache invalidation.");
+
+    // 5. Test manual syncAllListsForProfile recovers from stale truncated/mismatched cache without 304 freeze
+    console.log("5. Testing syncAllListsForProfile auto-recovery on stale truncated/mismatched cache...");
+    const staleUrl = "http://93.184.216.34/stale-nrd.txt";
+    await profileModel.create({
+      id: "prof_stale",
+      owner_id: "u_bloom",
+      name: "Stale Recovery Test",
+      settings: {
+        upstream: ["1.1.1.1"],
+        ecs: { enabled: false, use_client_ip: false },
+        log_retention_days: 7,
+        default_policy: "ALLOW",
+      },
+    });
+    await listModel.addList("prof_stale", staleUrl);
+    const staleBloom = BloomFilter.create(500, 0.001);
+    await listBloomModel.upsertListBloom(staleUrl, staleBloom.toUint8Array().buffer as ArrayBuffer, now - 100);
+    await listModel.updateGlobalListMetadata(
+      staleUrl,
+      now - 100,
+      '"stale-etag"',
+      now - 100,
+      "List truncated at 64 MB: Maximum list size reached. Excess rules were omitted.",
+      {
+        total_rules: 500,
+        exact_rules: 500,
+        subdomain_rules: 0,
+        exception_rules: 0,
+        rewrite_rules: 0,
+        wildcard_rules: 0,
+        regex_rules: 0,
+        comment_lines: 0,
+        unsupported_lines: 0,
+        total_bytes: 1024,
+        truncated: true,
+      }
+    );
+
+    let receivedIfNoneMatch: string | undefined;
+    let fetchCount = 0;
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      fetchCount++;
+      const headers = (init?.headers || {}) as Record<string, string>;
+      receivedIfNoneMatch = headers["If-None-Match"];
+      if (receivedIfNoneMatch) {
+        return new Response(null, { status: 304 });
+      }
+      return new Response("stale-recovered-1.example\nstale-recovered-2.example\n", {
+        status: 200,
+        headers: { "Content-Type": "text/plain", ETag: '"fresh-etag"' },
+      });
+    }) as typeof fetch;
+
+    const recoveryEnv = {
+      DB: db,
+      MAX_SYNC_DOMAINS: 1000,
+      MAX_LIST_DOMAINS: 1000,
+      MAX_LIST_BYTES: 64 * 1024 * 1024,
+      BLOOM_FALSE_POSITIVE_RATE: 0.0001,
+    } as unknown as Env;
+
+    await syncAllListsForProfile("prof_stale", recoveryEnv, ctx);
+    assert.equal(fetchCount, 1, "syncAllListsForProfile must re-fetch stale truncated/mismatched list in one pass");
+    assert.equal(
+      receivedIfNoneMatch,
+      undefined,
+      "Stale truncated/mismatched cache recovery must NOT send If-None-Match"
+    );
+    const recoveredMeta = await listModel.getGlobalListMetadata(staleUrl);
+    assert.equal(recoveredMeta?.sync_error, null, "sync_error must be cleared after recovery");
+    assert.equal(recoveredMeta?.stats?.truncated, false, "stats.truncated must become false after recovery");
+    assert.equal(recoveredMeta?.stats?.total_rules, 2, "Recovered stats must reflect actual rules");
+    console.log("   ✓ syncAllListsForProfile cleanly bypassed stale 304 and rebuilt full filter in a single pass.");
   } finally {
     globalThis.fetch = origFetch;
     rawDb.close();

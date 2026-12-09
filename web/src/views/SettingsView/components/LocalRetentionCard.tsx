@@ -11,7 +11,7 @@ import {
   Alert,
   OverlayToaster
 } from "@blueprintjs/core";
-import { Database, HardDrive, Trash2 } from "lucide-react";
+import { Database, HardDrive, ShieldCheck, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { localDb } from "../../../services";
 
@@ -22,12 +22,13 @@ export interface LocalRetentionCardProps {
 
 /**
  * LocalRetentionCard allows users to configure client-side SQLite log persistence,
- * view local cache storage status (OPFS vs in-memory), and purge local cached logs.
+ * view local cache storage status (OPFS vs E2EE memory-only vs browser fallback), and purge local cached logs.
  */
 export const LocalRetentionCard: React.FC<LocalRetentionCardProps> = ({ profileId, toasterRef }) => {
   const { t } = useTranslation();
   const [retentionDays, setRetentionDays] = useState<number>(() => localDb.getLocalRetentionDays());
   const [isOpfs, setIsOpfs] = useState<boolean>(false);
+  const [isMemoryOnly, setIsMemoryOnly] = useState<boolean>(() => localDb.isMemoryOnlyMode());
   const [rowCount, setRowCount] = useState<number | null>(null);
   const [isAlertOpen, setIsAlertOpen] = useState<boolean>(false);
   const [clearing, setClearing] = useState<boolean>(false);
@@ -37,11 +38,13 @@ export const LocalRetentionCard: React.FC<LocalRetentionCardProps> = ({ profileI
       await localDb.init();
       const info = await localDb.getStorageInfo();
       setIsOpfs(info?.isOpfs ?? localDb.getIsOpfs());
+      setIsMemoryOnly(localDb.isMemoryOnlyMode());
       const profileStat = info.profileStats.find((s) => s.profile_id === profileId);
       setRowCount(profileStat ? profileStat.count : 0);
     } catch (err) {
       console.error("[LocalRetentionCard] Failed to load storage info:", err);
       setIsOpfs(localDb.getIsOpfs());
+      setIsMemoryOnly(localDb.isMemoryOnlyMode());
       setRowCount(0);
     }
   }, [profileId]);
@@ -114,14 +117,45 @@ export const LocalRetentionCard: React.FC<LocalRetentionCardProps> = ({ profileI
             </span>
             <Tag
               minimal
-              intent={isOpfs ? Intent.SUCCESS : Intent.WARNING}
+              intent={isOpfs ? Intent.SUCCESS : isMemoryOnly ? Intent.PRIMARY : Intent.WARNING}
               className="text-[11px]"
             >
               {isOpfs
                 ? t("settings.localEngineOpfs", "OPFS 本地持久化")
-                : t("settings.localEngineMemory", "内存临时存储 (无痕/私密模式)")}
+                : isMemoryOnly
+                  ? t("settings.localEngineE2eeMemory", "E2EE 纯内存安全模式 (不落盘)")
+                  : t("settings.localEngineMemory", "内存临时存储 (无痕/私密模式)")}
             </Tag>
           </div>
+
+          {!isOpfs && (
+            <div
+              className={`text-[11px] leading-relaxed rounded px-2.5 py-2 border ${
+                isMemoryOnly
+                  ? "bg-blue-50/70 dark:bg-blue-950/30 border-blue-200/70 dark:border-blue-800/60 text-blue-800 dark:text-blue-200"
+                  : "bg-amber-50/70 dark:bg-amber-950/30 border-amber-200/70 dark:border-amber-800/60 text-amber-800 dark:text-amber-200"
+              }`}
+            >
+              {isMemoryOnly ? (
+                <span className="flex items-start gap-1.5">
+                  <ShieldCheck size={14} className="shrink-0 mt-0.5 text-blue-500" />
+                  <span>
+                    {t(
+                      "settings.localEngineE2eeDesc",
+                      "已启用端到端加密 (E2EE)。为确保解密后的明文 DNS 日志零落盘、不写入浏览器持久存储 (OPFS)，本地 SQLite 已强制切换为纯内存临时模式，关闭标签页后自动销毁。"
+                    )}
+                  </span>
+                </span>
+              ) : (
+                <span>
+                  {t(
+                    "settings.localEngineUnavailableDesc",
+                    "当前浏览器会话不支持或已禁用 OPFS 持久化存储（常见于无痕/隐私浏览模式、非 HTTPS 环境或存储配额受限），本地日志仅临时缓存在内存中。"
+                  )}
+                </span>
+              )}
+            </div>
+          )}
 
           <div className="flex items-center justify-between text-xs">
             <span className="opacity-70">{t("settings.localCachedCount", "本地已缓存日志")}:</span>

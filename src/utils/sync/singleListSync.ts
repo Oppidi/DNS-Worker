@@ -41,6 +41,50 @@ function createEmptyStats(): ListMetadataStats {
 }
 
 /**
+ * Evaluates whether a globally cached filter list has a healthy, non-truncated,
+ * error-free snapshot whose Bloom filter dimensions match the active runtime limits.
+ *
+ * @param url - External filter list URL (canonicalized internally).
+ * @param listModel - List metadata data-access model.
+ * @param listBloomModel - Global per-list Bloom chunk model.
+ * @param maxDomains - Expected Bloom capacity (`MAX_SYNC_DOMAINS`).
+ * @param falsePositiveRate - Expected Bloom false-positive rate (`BLOOM_FALSE_POSITIVE_RATE`).
+ * @returns Cache health boolean alongside the fetched global list metadata row.
+ */
+export async function isGlobalListCacheHealthy(
+  url: string,
+  listModel: ListModel,
+  listBloomModel: ListBloomModel,
+  maxDomains: number,
+  falsePositiveRate: number
+): Promise<{
+  healthy: boolean;
+  meta: Awaited<ReturnType<ListModel["getGlobalListMetadata"]>>;
+}> {
+  const canonicalUrl = ListModel.normalizeUrl(url);
+  const [meta, existingBloomBuf] = await Promise.all([
+    listModel.getGlobalListMetadata(canonicalUrl),
+    listBloomModel.getListBloom(canonicalUrl),
+  ]);
+
+  if (!meta?.stats || meta.stats.truncated || Boolean(meta.sync_error) || !existingBloomBuf) {
+    return { healthy: false, meta };
+  }
+
+  const headerDims = BloomFilter.readHeaderDimensions(new Uint8Array(existingBloomBuf));
+  if (!headerDims) {
+    return { healthy: false, meta };
+  }
+
+  const expectedDims = BloomFilter.computeDimensions(maxDomains, falsePositiveRate);
+  const dimsMatch =
+    headerDims.size === expectedDims.size &&
+    headerDims.hashes === expectedDims.hashes;
+
+  return { healthy: dimsMatch, meta };
+}
+
+/**
  * Synchronizes an external blocklist URL globally on the system side.
  *
  * Performance and Architectural Guarantees:
@@ -79,7 +123,13 @@ export async function syncGlobalList(
   const yieldBatchSize = Number(env.SYNC_YIELD_BATCH_SIZE) || 5000;
   const yieldSleepMs = Number(env.SYNC_YIELD_SLEEP_MS) || 10;
 
-  const meta = await listModel.getGlobalListMetadata(canonicalUrl);
+  const { healthy: cacheHealthy, meta } = await isGlobalListCacheHealthy(
+    canonicalUrl,
+    listModel,
+    listBloomModel,
+    maxDomains,
+    falsePositiveRate
+  );
   const existingCheckpoint =
     typeof listModel.getSyncState === "function"
       ? await listModel.getSyncState(canonicalUrl)
@@ -155,10 +205,11 @@ export async function syncGlobalList(
     stats = createEmptyStats();
   };
 
-  // Skip conditional 304 headers when resuming an incomplete checkpoint or backfilling missing stats
+  // Skip conditional 304 headers when resuming an incomplete checkpoint, missing stats,
+  // recovering from a previous truncation/sync error, or rebuilding mismatched Bloom dimensions.
   const conditionalValidator = activeCheckpoint
     ? { etag: activeCheckpoint.etag, lastModified: activeCheckpoint.last_modified }
-    : meta?.stats
+    : cacheHealthy && meta
       ? { etag: meta.etag, lastModified: meta.last_modified }
       : undefined;
 
