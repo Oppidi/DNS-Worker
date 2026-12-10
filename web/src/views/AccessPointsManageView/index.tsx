@@ -208,7 +208,7 @@ export const AccessPointsManageView: React.FC<AccessPointsManageViewProps> = ({
               onChangeDeviceType={(apId, deviceType) => {
                 void handleChangeDeviceType(apId, deviceType);
               }}
-              onGoToSetup={(apId) => navigate(`/access-points/setup?ap=${encodeURIComponent(apId)}`)}
+              onGoToSetup={(apId) => navigate(`/access-points/setup?ap=${encodeURIComponent(apId)}#access-points`)}
               toasterRef={effectiveToasterRef}
               onRenameTrigger={(id, name) => {
                 setRenameApId(id);

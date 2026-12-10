@@ -1,10 +1,12 @@
 import React from "react";
-import { Section, SectionCard, Button, PopoverNext, Menu, MenuItem, Intent, Tag } from "@blueprintjs/core";
-import { MonitorSmartphone, ChevronDown, Check } from "lucide-react";
+import { Section, SectionCard, Button, AnchorButton, PopoverNext, Menu, MenuItem, Intent, Tag } from "@blueprintjs/core";
+import { MonitorSmartphone, ChevronDown, Check, Settings2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 import type { AccessPoint, Profile } from "../../../types/auth";
 import { StepStampWatermark } from "./StepStampWatermark";
 import { DeviceTypeEmblem } from "../../../components/DeviceTypeEmblem";
+import { createSpaLinkClickHandler } from "../../../utils/navigation";
 
 export interface AccessPointCardProps {
   accessPoints: AccessPoint[];
@@ -20,6 +22,7 @@ export const AccessPointCard: React.FC<AccessPointCardProps> = ({
   profiles = [],
 }) => {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const profileMap = React.useMemo(() => new Map(profiles.map((p) => [p.id, p])), [profiles]);
   const selectedBoundProfile = selectedAp?.profile_id ? profileMap.get(selectedAp.profile_id) || null : null;
 
@@ -28,6 +31,18 @@ export const AccessPointCard: React.FC<AccessPointCardProps> = ({
       title={t("setup.accessPointsCardTitle", "接入点")}
       icon={<MonitorSmartphone size={16} />}
       className="h-full flex flex-col group relative overflow-hidden [&_.bp6-section-header]:relative [&_.bp6-section-header]:z-10 [&_.bp6-section-card]:relative [&_.bp6-section-card]:z-10 [&_.bp6-section-card]:flex-1 [&_.bp6-section-card]:flex [&_.bp6-section-card]:flex-col [&_.bp6-section-card]:justify-center"
+      rightElement={
+        <AnchorButton
+          href="/access-points/manage"
+          variant="minimal"
+          intent={Intent.PRIMARY}
+          size="small"
+          icon={<Settings2 size={14} />}
+          text={t("setup.manageAccessPoints", "Manage Access Points")}
+          onClick={createSpaLinkClickHandler("/access-points/manage", navigate)}
+          className="text-xs! whitespace-nowrap"
+        />
+      }
     >
       <StepStampWatermark step={1} />
       <SectionCard>
