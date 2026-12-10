@@ -75,6 +75,14 @@ export function isNodeRuntime(): boolean {
 }
 
 /**
+ * Determines whether the current execution environment is the Bun JavaScript runtime.
+ */
+export function isBunRuntime(): boolean {
+  if (!isNodeRuntime()) return false;
+  return Boolean((process.versions as Record<string, string | undefined>)?.bun);
+}
+
+/**
  * Probes OpenSSL/TLS group support once per process and returns the `ecdhCurve` string
  * for either preferred-with-fallback mode or strict PQC-only mode.
  * Throws if `strictPqc` is true and the runtime OpenSSL build lacks `X25519MLKEM768`.
@@ -216,11 +224,10 @@ export function supportsOutboundQuic(): boolean {
 }
 
 /**
- * Checks whether native outbound HTTP/3 (`node:http3`) is supported by the current runtime.
- * Note: Bun 1.4+ exposes experimental `node:quic` primitives without an HTTP/3 client stack,
- * so DoH transport must gate HTTP/2 bypass specifically on HTTP/3 availability rather than `node:quic`.
+ * Checks whether native outbound HTTP/3 (`node:quic` with `QuicStream.prototype.sendHeaders`)
+ * is supported by the current runtime (e.g. Bun >= 1.4.5 or Node.js built with QUIC + `--experimental-quic`).
  *
- * @returns True only when the runtime provides a native `node:http3` client module.
+ * @returns True only when the runtime exposes both `node:quic` and nghttp3 header framing.
  */
 export function supportsOutboundHttp3(): boolean {
   if (!isNodeRuntime()) {
@@ -230,5 +237,15 @@ export function supportsOutboundHttp3(): boolean {
   if (typeof getBuiltin !== 'function') {
     return false;
   }
-  return Boolean(getBuiltin('node:http3'));
+  const quicMod = getBuiltin('node:quic') as
+    | {
+        connect?: unknown;
+        QuicEndpoint?: unknown;
+        QuicStream?: { prototype?: { sendHeaders?: unknown } };
+      }
+    | undefined;
+  if (!quicMod || typeof quicMod.connect !== 'function' || typeof quicMod.QuicEndpoint !== 'function') {
+    return false;
+  }
+  return typeof quicMod.QuicStream?.prototype?.sendHeaders === 'function';
 }

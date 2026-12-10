@@ -83,7 +83,47 @@ async function runServiceUnitTests(): Promise<void> {
   if (rootDetails.user !== 'root' || (process.platform === 'linux' && rootDetails.workDir !== '/root')) {
     throw new Error(`Unexpected rootDetails: ${JSON.stringify(rootDetails)}`);
   }
-  console.log('   ✓ getServiceExecDetails passed.');
+
+  // Deterministic Bun-priority & Node fallback verification for service installer
+  const linuxBunService = getServiceExecDetails('dnsadmin', {
+    env: {},
+    versions: { node: '26.7.0' },
+    platform: 'linux',
+    execPath: '/usr/local/bin/node',
+    scriptPath: '/opt/dns-worker/dist/serverfull.mjs',
+    scriptExists: true,
+    probeBinary: (rt) => (rt === 'bun' ? { executable: 'bun', version: '1.4.5', compatible: true } : null),
+  });
+  if (linuxBunService.execCmd !== 'bun /opt/dns-worker/dist/serverfull.mjs') {
+    throw new Error(`Expected Linux service installer to prefer Bun, got: ${linuxBunService.execCmd}`);
+  }
+
+  const linuxForcedNodeService = getServiceExecDetails('dnsadmin', {
+    env: { DNS_WORKER_RUNTIME: 'node' },
+    versions: { node: '26.7.0', bun: '1.4.5' },
+    platform: 'linux',
+    execPath: '/home/dnsadmin/.bun/bin/bun',
+    scriptPath: '/opt/dns-worker/dist/serverfull.mjs',
+    scriptExists: true,
+    probeBinary: (rt) => (rt === 'node' ? { executable: 'node', version: '26.7.0', compatible: true } : null),
+  });
+  if (linuxForcedNodeService.execCmd !== 'node --experimental-quic /opt/dns-worker/dist/serverfull.mjs') {
+    throw new Error(`Expected forced-Node Linux service cmd with --experimental-quic, got: ${linuxForcedNodeService.execCmd}`);
+  }
+
+  const winBunService = getServiceExecDetails(undefined, {
+    env: {},
+    versions: { node: '26.7.0' },
+    platform: 'win32',
+    execPath: 'C:\\Program Files\\nodejs\\node.exe',
+    scriptPath: 'C:\\dns-worker\\dist\\serverfull.mjs',
+    scriptExists: true,
+    probeBinary: (rt) => (rt === 'bun' ? { executable: 'C:\\Users\\test\\.bun\\bin\\bun.exe', version: '1.4.5', compatible: true } : null),
+  });
+  if (!winBunService.execCmd.includes('bun.exe') || winBunService.execCmd.includes('--experimental-quic')) {
+    throw new Error(`Expected Windows service installer to prefer Bun without --experimental-quic, got: ${winBunService.execCmd}`);
+  }
+  console.log('   ✓ getServiceExecDetails passed (including Bun-first & Node fallback assertions).');
 
   // 3. Test Linux systemd Unit Generator
   console.log('3. Testing generateSystemdUnit...');

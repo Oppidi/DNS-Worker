@@ -1,6 +1,7 @@
 import { connectUniversal } from "../../utils/sockets";
 import { parseDnsStamp } from "../../utils/dnsStamp";
 import { http2SessionPool, isHttp2Supported } from "../../utils/http2Client";
+import { http3SessionPool } from "../../utils/http3Client";
 import { supportsOutboundQuic, supportsOutboundHttp3, isForcePqcEnabled } from "../../utils/tlsConfig";
 import { getAppUserAgent } from "../../constants/version";
 import { DEFAULT_FAIL_OPEN_UPSTREAM } from "../../constants/presets";
@@ -335,8 +336,35 @@ export async function fetchFromUpstream(
     // ── DoH (DNS over HTTPS - RFC 8484) ─────────────────────────────────
     const dohUrl = new URL(effectiveUrl);
 
-    // 1. In Node.js/Bun Serverfull without native HTTP/3, use native HTTP/2 (H2) pool with PQC TLS
-    if (isHttp2Supported() && !supportsOutboundHttp3()) {
+    // 1. In Bun >= 1.4.5 or QUIC-enabled Node.js (--experimental-quic), prefer native HTTP/3 (DoH3 + PQC) first
+    if (
+      effectiveUrl.startsWith("https://") &&
+      supportsOutboundHttp3() &&
+      !http3SessionPool.isInCooldown(dohUrl.origin, strictPqc)
+    ) {
+      try {
+        const h3Res = await http3SessionPool.request(dohUrl, queryRaw, 5000, strictPqc);
+        if (h3Res.status >= 200 && h3Res.status < 300) {
+          const latency = Date.now() - startFetch;
+          return {
+            answer: h3Res.answer,
+            latency,
+            diagMethod: "H3",
+            diagTarget
+          };
+        }
+
+        throw new UpstreamHttpError(h3Res.status, "HTTP/3 Error", "");
+      } catch (h3Err) {
+        if (h3Err instanceof UpstreamHttpError) {
+          throw h3Err;
+        }
+        http3SessionPool.markCooldown(dohUrl.origin, strictPqc);
+      }
+    }
+
+    // 2. HTTP/2 (H2) connection pool fallback (RFC 8484 §5.2) with PQC TLS
+    if (isHttp2Supported()) {
       try {
         const h2Res = await http2SessionPool.request(dohUrl, queryRaw, 5000, strictPqc);
         if (h2Res.status >= 200 && h2Res.status < 300) {
@@ -360,7 +388,7 @@ export async function fetchFromUpstream(
       }
     }
 
-    // 2. Standard fetch (Cloudflare Workers Edge automatically negotiates HTTP/3 + PQC when supported)
+    // 3. Standard fetch (Cloudflare Workers Edge automatically negotiates HTTP/3 + PQC when supported)
     const response = await fetch(effectiveUrl, {
       method: "POST",
       redirect: "manual",
