@@ -20,6 +20,7 @@ export interface LogEntry {
   access_point_id?: string;
   access_point_name?: string;
   upstream?: string;
+  upstream_protocol?: DnsRequestProtocol | string | null;
   latency?: number;
   dest_country_code?: string | null;
   dest_country?: string | null;

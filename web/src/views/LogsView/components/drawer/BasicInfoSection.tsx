@@ -119,10 +119,12 @@ export const BasicInfoSection: React.FC<BasicInfoSectionProps> = ({
             label={t("logs.detailUpstream")}
             value={(() => {
               const upstreamVal = detailedLog?.upstream || selectedLog.upstream;
+              const upstreamProtoVal =
+                detailedLog?.upstream_protocol || selectedLog.upstream_protocol;
               if (!upstreamVal) {
                 return loading ? <Spinner size={12} /> : "-";
               }
-              const upstreamProtocol = deriveUpstreamProtocol(upstreamVal);
+              const upstreamProtocol = upstreamProtoVal || deriveUpstreamProtocol(upstreamVal);
               return (
                 <div className="flex items-center justify-end gap-1.5">
                   {upstreamProtocol && <RequestProtocolBadge protocol={upstreamProtocol} />}

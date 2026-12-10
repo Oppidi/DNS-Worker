@@ -9,7 +9,11 @@ import { buildDNSQuery, parseDNSAnswer } from "../src/utils/dns";
 import { http3SessionPool } from "../src/utils/http3Client";
 import { http2SessionPool } from "../src/utils/http2Client";
 import { supportsOutboundHttp3 } from "../src/utils/tlsConfig";
-import { resolveUpstreamEndpoint, fetchFromUpstream } from "../src/pipeline/resolver/transport";
+import {
+  resolveUpstreamEndpoint,
+  fetchFromUpstream,
+  resolveNormalizedUpstreamProtocol,
+} from "../src/pipeline/resolver/transport";
 
 async function runTests(): Promise<void> {
   console.log(">>> [TEST] Running Native HTTP/3 (node:quic) Transport Tests...\n");
@@ -47,6 +51,14 @@ async function runTests(): Promise<void> {
   http3SessionPool.closeAll();
   assert.equal(http3SessionPool.isInCooldown(testOrigin, false), false, "closeAll() clears cooldown state");
   console.log("3. ✓ Origin cooldown scoping & cleanup passed.");
+
+  // 3b. Upstream protocol normalization for Basic Info UI badge
+  assert.equal(resolveNormalizedUpstreamProtocol("H3", "https://dns.quad9.net/dns-query"), "DoH3");
+  assert.equal(resolveNormalizedUpstreamProtocol("H2", "https://dns.quad9.net/dns-query"), "DoH");
+  assert.equal(resolveNormalizedUpstreamProtocol("POST", "https://dns.quad9.net/dns-query"), "DoH");
+  assert.equal(resolveNormalizedUpstreamProtocol("DoQ", "tls://dns.quad9.net"), "DoQ");
+  assert.equal(resolveNormalizedUpstreamProtocol("DoT", "tls://dns.quad9.net"), "DoT");
+  assert.equal(resolveNormalizedUpstreamProtocol("TCP", "1.1.1.1:53"), "Classic");
 
   // 4. Live end-to-end resolution via fetchFromUpstream using public DoH upstreams
   if (hasH3) {

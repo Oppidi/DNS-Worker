@@ -447,3 +447,30 @@ export async function resolveFailOpenFallback(
   const endpoint = resolveUpstreamEndpoint(failOpenUpstream);
   return fetchFromUpstream(endpoint, queryRaw, undefined, isForcePqcEnabled(env));
 }
+
+/**
+ * Maps negotiated or planned upstream transport diagnostics (`H3`, `H2`, `DoH3`, `DoQ`, `DoT`, `POST`, `TCP`)
+ * and configured scheme to a normalized `DnsRequestProtocol` label (`DoH3`, `DoH`, `DoQ`, `DoT`, `Classic`).
+ *
+ * @param diagMethod - Negotiated or planned method reported by `fetchFromUpstream` / `resolveUpstreamEndpoint`.
+ * @param rawUpstreamUrl - Configured upstream URL or stamp fallback.
+ * @returns Normalized `DnsRequestProtocol` label.
+ */
+export function resolveNormalizedUpstreamProtocol(
+  diagMethod?: string | null,
+  rawUpstreamUrl?: string | null
+): "DoH" | "DoH3" | "DoT" | "DoQ" | "Classic" {
+  const methodUpper = (diagMethod || "").trim().toUpperCase();
+  if (methodUpper === "H3" || methodUpper === "DOH3") return "DoH3";
+  if (methodUpper === "H2" || methodUpper === "POST" || methodUpper === "DOH") return "DoH";
+  if (methodUpper === "DOQ") return "DoQ";
+  if (methodUpper === "DOT") return "DoT";
+  if (methodUpper === "TCP" || methodUpper === "UDP" || methodUpper === "CLASSIC") return "Classic";
+
+  const lower = (rawUpstreamUrl || "").trim().toLowerCase();
+  if (lower.startsWith("h3://")) return "DoH3";
+  if (lower.startsWith("https://") || lower.startsWith("http://")) return "DoH";
+  if (lower.startsWith("quic://") || lower.startsWith("doq://")) return "DoQ";
+  if (lower.startsWith("tls://") || lower.startsWith("dot://")) return "DoT";
+  return "Classic";
+}

@@ -65,9 +65,9 @@ function upsertMemPlainRows(
     INSERT OR REPLACE INTO mem_plain.decrypted_logs (
       profile_id, timestamp, id, domain, client_ip, geo_country, answer,
       dest_geoip, dest_country_code, dest_country, dest_isp, ecs, upstream, reason,
-      has_ciphertext, action, record_type, protocol, access_point_id, access_point_name,
+      has_ciphertext, action, record_type, protocol, upstream_protocol, access_point_id, access_point_name,
       latency, kem_key_id, kem_ct, last_accessed_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
   `);
 
   try {
@@ -92,6 +92,7 @@ function upsertMemPlainRows(
         log.action || 'PASS',
         log.record_type || 'A',
         log.protocol || null,
+        log.upstream_protocol || null,
         log.access_point_id || null,
         log.access_point_name || null,
         log.latency !== undefined ? log.latency : null,
@@ -147,10 +148,10 @@ export function handleSyncBatch(payload: SyncBatchPayload): { inserted: number }
     const insertStmt = db.prepare(`
       INSERT OR REPLACE INTO main.local_logs (
         profile_id, timestamp, id, domain, record_type, protocol, action, reason,
-        client_ip, geo_country, answer, dest_geoip, ecs, upstream, latency,
+        client_ip, geo_country, answer, dest_geoip, ecs, upstream, upstream_protocol, latency,
         access_point_id, access_point_name, dest_country_code, dest_country, dest_isp,
         encrypt_version, kem_key_id, kem_ct, encrypted_payload
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
     `);
 
     try {
@@ -199,6 +200,7 @@ export function handleSyncBatch(payload: SyncBatchPayload): { inserted: number }
             null,
             null,
             null,
+            log.upstream_protocol || null,
             log.latency !== undefined ? log.latency : null,
             log.access_point_id || null,
             log.access_point_name || null,
@@ -245,6 +247,7 @@ export function handleSyncBatch(payload: SyncBatchPayload): { inserted: number }
           log.dest_geoip || null,
           log.ecs || null,
           log.upstream || null,
+          log.upstream_protocol || null,
           log.latency !== undefined ? log.latency : null,
           log.access_point_id || null,
           log.access_point_name || null,

@@ -65,7 +65,7 @@ interface PooledQuicSession {
 }
 
 const DEFAULT_H3_COOLDOWN_MS = 5 * 60 * 1000;
-const DEFAULT_HANDSHAKE_TIMEOUT_MS = 3500;
+const DEFAULT_HANDSHAKE_TIMEOUT_MS = 4500;
 const MAX_H3_RESPONSE_BYTES = 65_536;
 
 /**
@@ -245,7 +245,8 @@ export class Http3SessionPool {
 
     const poolKey = this.getPoolKey(url.origin, strictPqc);
     const existing = this.sessions.get(poolKey);
-    if (existing && !existing.closed && !existing.session.closed && !existing.session.closing && !existing.session.destroyed) {
+    // Note: `session.closed` is a Promise in node:quic (always truthy); track closure via `existing.closed` + closing/destroyed booleans.
+    if (existing && !existing.closed && !existing.session.closing && !existing.session.destroyed) {
       return existing;
     }
     if (existing) {

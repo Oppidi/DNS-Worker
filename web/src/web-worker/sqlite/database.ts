@@ -49,6 +49,7 @@ const LOCAL_DB_SCHEMA_SQL = `
     dest_geoip TEXT,
     ecs TEXT,
     upstream TEXT,
+    upstream_protocol TEXT,
     latency INTEGER,
     access_point_id TEXT,
     access_point_name TEXT,
@@ -101,6 +102,7 @@ const MEM_PLAIN_SCHEMA_SQL = `
     action TEXT NOT NULL DEFAULT 'PASS',
     record_type TEXT NOT NULL DEFAULT 'A',
     protocol TEXT,
+    upstream_protocol TEXT,
     access_point_id TEXT,
     access_point_name TEXT,
     latency INTEGER,
@@ -151,6 +153,7 @@ function applyLocalSchema(database: SqliteDatabase): void {
   const legacyAlterColumns = [
     'ALTER TABLE local_logs ADD COLUMN access_point_name TEXT;',
     'ALTER TABLE local_logs ADD COLUMN protocol TEXT;',
+    'ALTER TABLE local_logs ADD COLUMN upstream_protocol TEXT;',
     'ALTER TABLE local_logs ADD COLUMN encrypt_version INTEGER DEFAULT 0;',
     'ALTER TABLE local_logs ADD COLUMN kem_key_id TEXT;',
     'ALTER TABLE local_logs ADD COLUMN kem_ct TEXT;',
