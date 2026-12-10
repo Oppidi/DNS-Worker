@@ -192,7 +192,7 @@ export async function handleProfileLogsWs(
       // Step 2: Since new logs are confirmed, fetch details with access point name
       const { results } = await env.DB.prepare(`
         SELECT l.id, l.timestamp, l.client_ip, l.domain, l.action, l.record_type, l.protocol,
-               l.latency, l.answer, l.geo_country, l.reason, l.access_point_id, 
+               l.upstream_protocol, l.latency, l.answer, l.geo_country, l.reason, l.access_point_id, 
                l.dest_country_code, l.dest_country, l.dest_isp, l.encrypt_version, 
                l.kem_key_id, l.encrypted_payload, k.kem_ct, ap.name as access_point_name 
         FROM logs l 
@@ -263,7 +263,7 @@ export async function handleProfileLogsWs(
           const limit = Math.max(1, Math.min(Number(msg.limit) || 100, 100));
           const { results } = await env.DB.prepare(`
             SELECT l.id, l.timestamp, l.client_ip, l.domain, l.action, l.record_type, l.protocol,
-                   l.latency, l.answer, l.geo_country, l.reason, l.access_point_id, 
+                   l.upstream_protocol, l.latency, l.answer, l.geo_country, l.reason, l.access_point_id, 
                    l.dest_country_code, l.dest_country, l.dest_isp, l.encrypt_version, 
                    l.kem_key_id, l.encrypted_payload, k.kem_ct, ap.name as access_point_name 
             FROM logs l 

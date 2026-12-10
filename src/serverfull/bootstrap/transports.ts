@@ -10,6 +10,8 @@ import { UdpDnsServer } from '../udp';
 import { TcpDnsServer } from '../tcp';
 import { DotDnsServer } from '../dot';
 import { HttpServer, HttpsServer } from '../http';
+import { http2SessionPool } from '../../utils/http2Client';
+import { http3SessionPool } from '../../utils/http3Client';
 
 export interface ServerfullTransports {
   udpServer: UdpDnsServer | null;
@@ -101,6 +103,8 @@ export async function startServerfullTransports(
  * Gracefully stops all active network server transports in parallel.
  */
 export async function stopServerfullTransports(transports: ServerfullTransports): Promise<void> {
+  http3SessionPool.closeAll();
+  http2SessionPool.closeAll();
   await Promise.all([
     transports.udpServer?.stop(),
     transports.tcpServer?.stop(),

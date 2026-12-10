@@ -5,9 +5,11 @@
  */
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { execSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { isCompatibleBunVersion, probeRuntimeBinary } from '../src/serverfull/commands/checkEnv';
 
 // Support both ESM and CJS path resolution
 const currentDir = typeof __dirname !== 'undefined'
@@ -37,25 +39,74 @@ function findTsxCli(): string {
 
 /**
  * Generates the systemd unit file content with proper paths, capabilities, and security hardening.
+ * Prefers Bun (>= 1.4.0) when installed unless Node is forced via DNS_WORKER_NODE_BIN or DNS_WORKER_RUNTIME=node.
  *
  * @returns Complete systemd unit file string
  */
 function generateServiceContent(): string {
-  // Use 'node' directly from PATH (or DNS_WORKER_NODE_BIN override) so Node version upgrades
-  // (e.g. system packages or symlinks) do not require regenerating the systemd service file.
-  const nodePath = process.env.DNS_WORKER_NODE_BIN || 'node';
-  const tsxCli = findTsxCli();
+  const requestedRuntime = (process.env.DNS_WORKER_RUNTIME || process.env.SERVERFULL_RUNTIME || 'auto')
+    .toLowerCase()
+    .trim();
+  const rawWorkers = (process.env.SERVERFULL_WORKERS || '').toLowerCase().trim();
+  const explicitMultiWorker = rawWorkers !== '' && rawWorkers !== '1' && rawWorkers !== '0';
+  const forceNode = Boolean(process.env.DNS_WORKER_NODE_BIN) || requestedRuntime === 'node' || (requestedRuntime === 'auto' && explicitMultiWorker);
 
-  let execStart = '';
-  if (tsxCli.endsWith('.mjs') || tsxCli.endsWith('.js')) {
-    execStart = `${nodePath} ${tsxCli} src/serverfull/index.ts`;
-  } else {
-    execStart = `${tsxCli} src/serverfull/index.ts`;
-  }
+  const currentBunVersion = (process.versions as Record<string, string | undefined>).bun;
+  const bunProbe = forceNode
+    ? null
+    : (currentBunVersion && isCompatibleBunVersion(currentBunVersion)
+        ? { executable: 'bun', version: currentBunVersion, compatible: true }
+        : probeRuntimeBinary('bun'));
 
   const envServerfullPath = path.join(PROJECT_DIR, '.env.serverfull');
   const envPath = path.join(PROJECT_DIR, '.env');
   const devVarsPath = path.join(PROJECT_DIR, '.dev.vars');
+
+  let execStart = '';
+  let runtimeEnvBlock = '';
+
+  if (bunProbe?.compatible) {
+    const sudoUser = process.env.SUDO_USER;
+    const bunFallbackDir = sudoUser && /^[a-zA-Z0-9._-]+$/.test(sudoUser)
+      ? `/home/${sudoUser}/.bun/bin`
+      : `${os.homedir()}/.bun/bin`;
+    const resolvedDir = path.isAbsolute(bunProbe.executable)
+      ? path.posix.dirname(bunProbe.executable)
+      : (() => {
+          try {
+            const whichRes = spawnSync('which', ['bun'], { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] });
+            const found = whichRes.status === 0 ? whichRes.stdout.trim() : '';
+            return found ? path.posix.dirname(found) : bunFallbackDir;
+          } catch {
+            return bunFallbackDir;
+          }
+        })();
+    const servicePath = Array.from(new Set([
+      resolvedDir,
+      '/root/.bun/bin',
+      '/usr/local/sbin',
+      '/usr/local/bin',
+      '/usr/sbin',
+      '/usr/bin',
+      '/sbin',
+      '/bin'
+    ])).join(':');
+
+    execStart = 'bun src/serverfull/index.ts';
+    runtimeEnvBlock = `Environment="PATH=${servicePath}"\n# JavaScriptCore (Bun v${bunProbe.version}) runtime engine enabled`;
+  } else {
+    // Use 'node' directly from PATH (or DNS_WORKER_NODE_BIN override) so Node version upgrades
+    // (e.g. system packages or symlinks) do not require regenerating the systemd service file.
+    const nodePath = process.env.DNS_WORKER_NODE_BIN || 'node';
+    const tsxCli = findTsxCli();
+
+    if (tsxCli.endsWith('.mjs') || tsxCli.endsWith('.js')) {
+      execStart = `${nodePath} --experimental-quic ${tsxCli} src/serverfull/index.ts`;
+    } else {
+      execStart = `${tsxCli} src/serverfull/index.ts`;
+    }
+    runtimeEnvBlock = 'Environment="NODE_OPTIONS=--max-semi-space-size=64"';
+  }
 
   return `[Unit]
 Description=DNS Worker Serverfull Service (UDP DNS, DoT & Web)
@@ -72,7 +123,7 @@ EnvironmentFile=-${envPath}
 EnvironmentFile=-${devVarsPath}
 LimitNOFILE=65535
 LimitNPROC=65535
-Environment="NODE_OPTIONS=--max-semi-space-size=64"
+${runtimeEnvBlock}
 
 # Grant capability to bind ports 53 and 853 without full root privileges
 AmbientCapabilities=CAP_NET_BIND_SERVICE

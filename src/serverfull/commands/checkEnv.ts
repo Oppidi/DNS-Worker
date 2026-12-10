@@ -3,6 +3,9 @@
  * @description Validates and coordinates runtime execution across Node.js and Bun engines.
  */
 
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
 import { formatDiagnostic } from '../format';
 
@@ -130,34 +133,70 @@ export function stripRuntimeFlags(args: string[]): string[] {
 }
 
 /**
- * Probes PATH for the requested runtime command (`'bun'` or `'node'`), matching standard CLI resolution
- * without invoking hardcoded absolute installation paths.
+ * Builds candidate executable names/paths for runtime probing.
+ * Always tries bare command on `PATH` first, then falls back to standard Bun install
+ * directories (helpful under `sudo` where `~/.bun/bin` is stripped from `PATH`).
+ */
+function getRuntimeProbeCandidates(runtime: 'bun' | 'node'): string[] {
+  const candidates: string[] = [runtime];
+  if (runtime !== 'bun') {
+    return candidates;
+  }
+
+  const exeName = process.platform === 'win32' ? 'bun.exe' : 'bun';
+  const extraPaths: string[] = [];
+  if (process.env.BUN_INSTALL) {
+    extraPaths.push(path.join(process.env.BUN_INSTALL, 'bin', exeName));
+  }
+  const sudoUser = process.env.SUDO_USER;
+  if (process.platform !== 'win32' && sudoUser && /^[a-zA-Z0-9._-]+$/.test(sudoUser)) {
+    extraPaths.push(path.join('/home', sudoUser, '.bun', 'bin', 'bun'));
+  }
+  extraPaths.push(path.join(os.homedir(), '.bun', 'bin', exeName));
+  if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
+    extraPaths.push(path.join(process.env.LOCALAPPDATA, 'bun', 'bin', 'bun.exe'));
+  } else if (process.platform !== 'win32') {
+    extraPaths.push('/usr/local/bin/bun', '/opt/homebrew/bin/bun');
+  }
+
+  for (const candidate of extraPaths) {
+    if (candidate && !candidates.includes(candidate) && fs.existsSync(candidate)) {
+      candidates.push(candidate);
+    }
+  }
+  return candidates;
+}
+
+/**
+ * Probes PATH (and standard Bun install locations) for the requested runtime command (`'bun'` or `'node'`).
  *
  * @param runtime - Target runtime command ('bun' or 'node').
- * @returns Probe metadata if executable is available in PATH, otherwise null.
+ * @returns Probe metadata if executable is available, otherwise null.
  */
 export function probeRuntimeBinary(runtime: 'bun' | 'node'): RuntimeProbeResult | null {
-  try {
-    const check = spawnSync(runtime, ['--version'], {
-      encoding: 'utf-8',
-      stdio: ['ignore', 'pipe', 'ignore']
-    });
-    if (check.status === 0 && check.stdout) {
-      const version = check.stdout.trim().replace(/^v/i, '');
-      const compatible = runtime === 'bun'
-        ? isCompatibleBunVersion(version)
-        : (() => {
-            const [maj, min] = version.split('.').map(Number);
-            return Number.isFinite(maj) && (maj > 22 || (maj === 22 && (min ?? 0) >= 5));
-          })();
-      return {
-        executable: runtime,
-        version,
-        compatible
-      };
+  for (const candidate of getRuntimeProbeCandidates(runtime)) {
+    try {
+      const check = spawnSync(candidate, ['--version'], {
+        encoding: 'utf-8',
+        stdio: ['ignore', 'pipe', 'ignore']
+      });
+      if (check.status === 0 && check.stdout) {
+        const version = check.stdout.trim().replace(/^v/i, '');
+        const compatible = runtime === 'bun'
+          ? isCompatibleBunVersion(version)
+          : (() => {
+              const [maj, min] = version.split('.').map(Number);
+              return Number.isFinite(maj) && (maj > 22 || (maj === 22 && (min ?? 0) >= 5));
+            })();
+        return {
+          executable: candidate,
+          version,
+          compatible
+        };
+      }
+    } catch {
+      // Candidate not available or not executable
     }
-  } catch {
-    // Runtime command not available in PATH
   }
 
   return null;
@@ -323,7 +362,12 @@ export function handleRuntimeSwitch(requestedRuntime?: string, options?: Runtime
   }
 
   try {
-    const child = spawn(plan.executable, plan.cleanArgs, {
+    const baseExec = path.basename(plan.executable).replace(/\.exe$/i, '').toLowerCase();
+    const spawnArgs =
+      baseExec === 'node' && !plan.cleanArgs.includes('--experimental-quic')
+        ? ['--experimental-quic', ...plan.cleanArgs]
+        : plan.cleanArgs;
+    const child = spawn(plan.executable, spawnArgs, {
       stdio: 'inherit',
       env: { ...process.env, DNS_WORKER_SWITCHED_RUNTIME: '1' }
     });

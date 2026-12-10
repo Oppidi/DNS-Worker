@@ -30,7 +30,8 @@ export const WINDOWS_BAT_FILE = path.join(WINDOWS_DATA_DIR, 'run-service.bat');
  * @returns Windows batch script content.
  */
 export function generateWindowsBat(details: ServiceExecDetails): string {
-  return `@echo off\r\nsetlocal\r\ncd /d "${details.workDir}"\r\n"${details.nodePath}" "${details.scriptPath}" >> "${WINDOWS_LOG_FILE}" 2>&1\r\n`;
+  const launchCmd = details.execCmd?.trim() || `"${details.nodePath}" "${details.scriptPath}"`;
+  return `@echo off\r\nsetlocal\r\ncd /d "${details.workDir}"\r\n${launchCmd} >> "${WINDOWS_LOG_FILE}" 2>&1\r\n`;
 }
 
 /**

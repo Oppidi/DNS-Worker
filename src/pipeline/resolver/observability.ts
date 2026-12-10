@@ -36,7 +36,8 @@ export function recordSuccessAndCache(
   answer: Uint8Array,
   minTTL: number,
   rawUpstreamUrl: string,
-  ecs?: string
+  ecs?: string,
+  upstreamProtocol?: string
 ): void {
   const clientIp = request.headers.get("CF-Connecting-IP") || "127.0.0.1";
 
@@ -94,6 +95,7 @@ export function recordSuccessAndCache(
             dest_country: destCountry,
             dest_isp: destIsp,
             upstream: rawUpstreamUrl,
+            upstream_protocol: upstreamProtocol ?? null,
             latency,
             ecs
           },
@@ -164,7 +166,8 @@ export function recordFailure(
   error: unknown,
   ecs?: string,
   diagTarget?: string,
-  diagMethod?: string
+  diagMethod?: string,
+  upstreamProtocol?: string
 ): ResolutionResult {
   let status = 0;
   let statusText: string | undefined;
@@ -222,6 +225,7 @@ export function recordFailure(
             dest_country: null,
             dest_isp: null,
             upstream: rawUpstreamUrl,
+            upstream_protocol: upstreamProtocol ?? null,
             latency: Date.now() - context.startTime,
             ecs
           },

@@ -375,6 +375,7 @@ export interface ResolutionLog {
   latency?: number;
   ecs?: string;
   upstream?: string;
+  upstream_protocol?: DnsRequestProtocol | string | null;
   encrypt_version?: number; // 0: unencrypted, 1: pure P-256 legacy, 2: P256-MLKEM768 legacy, 3: ML-KEM-1024 CNSA 2.0
   kem_key_id?: string | null;
   kem_ct?: string | null;

@@ -1,7 +1,8 @@
 import { connectUniversal } from "../../utils/sockets";
 import { parseDnsStamp } from "../../utils/dnsStamp";
 import { http2SessionPool, isHttp2Supported } from "../../utils/http2Client";
-import { supportsOutboundQuic, isForcePqcEnabled } from "../../utils/tlsConfig";
+import { http3SessionPool } from "../../utils/http3Client";
+import { supportsOutboundQuic, supportsOutboundHttp3, isForcePqcEnabled } from "../../utils/tlsConfig";
 import { getAppUserAgent } from "../../constants/version";
 import { DEFAULT_FAIL_OPEN_UPSTREAM } from "../../constants/presets";
 import { Env, ResolutionResult } from "../../types";
@@ -335,8 +336,35 @@ export async function fetchFromUpstream(
     // ── DoH (DNS over HTTPS - RFC 8484) ─────────────────────────────────
     const dohUrl = new URL(effectiveUrl);
 
-    // 1. In Node.js Serverfull without native QUIC/H3, degrade automatically to HTTP/2 (H2) with PQC TLS
-    if (isHttp2Supported() && !supportsOutboundQuic()) {
+    // 1. In Bun >= 1.4.5 or QUIC-enabled Node.js (--experimental-quic), prefer native HTTP/3 (DoH3 + PQC) first
+    if (
+      effectiveUrl.startsWith("https://") &&
+      supportsOutboundHttp3() &&
+      !http3SessionPool.isInCooldown(dohUrl.origin, strictPqc)
+    ) {
+      try {
+        const h3Res = await http3SessionPool.request(dohUrl, queryRaw, 5000, strictPqc);
+        if (h3Res.status >= 200 && h3Res.status < 300) {
+          const latency = Date.now() - startFetch;
+          return {
+            answer: h3Res.answer,
+            latency,
+            diagMethod: "H3",
+            diagTarget
+          };
+        }
+
+        throw new UpstreamHttpError(h3Res.status, "HTTP/3 Error", "");
+      } catch (h3Err) {
+        if (h3Err instanceof UpstreamHttpError) {
+          throw h3Err;
+        }
+        http3SessionPool.markCooldown(dohUrl.origin, strictPqc);
+      }
+    }
+
+    // 2. HTTP/2 (H2) connection pool fallback (RFC 8484 §5.2) with PQC TLS
+    if (isHttp2Supported()) {
       try {
         const h2Res = await http2SessionPool.request(dohUrl, queryRaw, 5000, strictPqc);
         if (h2Res.status >= 200 && h2Res.status < 300) {
@@ -360,7 +388,7 @@ export async function fetchFromUpstream(
       }
     }
 
-    // 2. Standard fetch (Cloudflare Workers Edge automatically negotiates HTTP/3 + PQC when supported)
+    // 3. Standard fetch (Cloudflare Workers Edge automatically negotiates HTTP/3 + PQC when supported)
     const response = await fetch(effectiveUrl, {
       method: "POST",
       redirect: "manual",
@@ -418,4 +446,31 @@ export async function resolveFailOpenFallback(
   const failOpenUpstream = env.FAIL_OPEN_UPSTREAM || DEFAULT_FAIL_OPEN_UPSTREAM;
   const endpoint = resolveUpstreamEndpoint(failOpenUpstream);
   return fetchFromUpstream(endpoint, queryRaw, undefined, isForcePqcEnabled(env));
+}
+
+/**
+ * Maps negotiated or planned upstream transport diagnostics (`H3`, `H2`, `DoH3`, `DoQ`, `DoT`, `POST`, `TCP`)
+ * and configured scheme to a normalized `DnsRequestProtocol` label (`DoH3`, `DoH`, `DoQ`, `DoT`, `Classic`).
+ *
+ * @param diagMethod - Negotiated or planned method reported by `fetchFromUpstream` / `resolveUpstreamEndpoint`.
+ * @param rawUpstreamUrl - Configured upstream URL or stamp fallback.
+ * @returns Normalized `DnsRequestProtocol` label.
+ */
+export function resolveNormalizedUpstreamProtocol(
+  diagMethod?: string | null,
+  rawUpstreamUrl?: string | null
+): "DoH" | "DoH3" | "DoT" | "DoQ" | "Classic" {
+  const methodUpper = (diagMethod || "").trim().toUpperCase();
+  if (methodUpper === "H3" || methodUpper === "DOH3") return "DoH3";
+  if (methodUpper === "H2" || methodUpper === "POST" || methodUpper === "DOH") return "DoH";
+  if (methodUpper === "DOQ") return "DoQ";
+  if (methodUpper === "DOT") return "DoT";
+  if (methodUpper === "TCP" || methodUpper === "UDP" || methodUpper === "CLASSIC") return "Classic";
+
+  const lower = (rawUpstreamUrl || "").trim().toLowerCase();
+  if (lower.startsWith("h3://")) return "DoH3";
+  if (lower.startsWith("https://") || lower.startsWith("http://")) return "DoH";
+  if (lower.startsWith("quic://") || lower.startsWith("doq://")) return "DoQ";
+  if (lower.startsWith("tls://") || lower.startsWith("dot://")) return "DoT";
+  return "Classic";
 }
