@@ -17,7 +17,8 @@ import {
   resolvePreferredTlsEcdhCurveSync,
   getPqcTlsOptionsSync,
   isForcePqcEnabled,
-  supportsOutboundQuic
+  supportsOutboundQuic,
+  supportsOutboundHttp3
 } from "../src/utils/tlsConfig";
 import { connectUniversal } from "../src/utils/sockets";
 import { getAppUserAgent, getListFetcherUserAgent, getSystemVersion } from "../src/constants/version";
@@ -182,6 +183,7 @@ async function runTests(): Promise<void> {
   // 9. Verify PQC-first TLS key exchange negotiation and graceful downgrade
   console.log("\n[9] Testing PQC-first TLS key exchange negotiation and downgrade fallback...");
   assert.strictEqual(typeof supportsOutboundQuic(), "boolean");
+  assert.strictEqual(supportsOutboundHttp3(), false, "Node/Bun do not yet provide native node:http3");
   const preferredCurve = resolvePreferredTlsEcdhCurveSync(tls);
   if (preferredCurve === PQC_PREFERRED_TLS_GROUPS) {
     const cert = fs.readFileSync("test/fixtures/tls/test_cert.pem");
@@ -197,7 +199,7 @@ async function runTests(): Promise<void> {
     const connectAndInspect = (port: number) =>
       new Promise<{ protocol: string | null; groupName?: string }>((resolve, reject) => {
         const sock = tls.connect(
-          { host: "127.0.0.1", port, ca: cert, rejectUnauthorized: true, ecdhCurve: preferredCurve },
+          { host: "127.0.0.1", port, ca: cert, servername: "test.dns.local", rejectUnauthorized: true, ecdhCurve: preferredCurve },
           () => {
             const info = sock.getEphemeralKeyInfo() as { name?: string } | null;
             const res = { protocol: sock.getProtocol(), groupName: info?.name };
@@ -253,7 +255,7 @@ async function runTests(): Promise<void> {
     const classicOnlyPort = (classicOnlyServer.address() as any).port;
     const dialTls = (port: number, opts: tls.ConnectionOptions) =>
       new Promise<string | undefined>((resolve, reject) => {
-        const sock = tls.connect({ host: "127.0.0.1", port, ca: cert, servername: "localhost", ...opts }, () => {
+        const sock = tls.connect({ host: "127.0.0.1", port, ca: cert, servername: "test.dns.local", ...opts }, () => {
           const info = sock.getEphemeralKeyInfo() as { name?: string } | null;
           sock.end();
           resolve(info?.name);

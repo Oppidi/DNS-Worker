@@ -214,3 +214,21 @@ export function supportsOutboundQuic(): boolean {
   }
   return Boolean(getBuiltin('node:quic'));
 }
+
+/**
+ * Checks whether native outbound HTTP/3 (`node:http3`) is supported by the current runtime.
+ * Note: Bun 1.4+ exposes experimental `node:quic` primitives without an HTTP/3 client stack,
+ * so DoH transport must gate HTTP/2 bypass specifically on HTTP/3 availability rather than `node:quic`.
+ *
+ * @returns True only when the runtime provides a native `node:http3` client module.
+ */
+export function supportsOutboundHttp3(): boolean {
+  if (!isNodeRuntime()) {
+    return false;
+  }
+  const getBuiltin = (process as unknown as { getBuiltinModule?: (id: string) => unknown }).getBuiltinModule;
+  if (typeof getBuiltin !== 'function') {
+    return false;
+  }
+  return Boolean(getBuiltin('node:http3'));
+}

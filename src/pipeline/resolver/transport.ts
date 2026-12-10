@@ -1,7 +1,7 @@
 import { connectUniversal } from "../../utils/sockets";
 import { parseDnsStamp } from "../../utils/dnsStamp";
 import { http2SessionPool, isHttp2Supported } from "../../utils/http2Client";
-import { supportsOutboundQuic, isForcePqcEnabled } from "../../utils/tlsConfig";
+import { supportsOutboundQuic, supportsOutboundHttp3, isForcePqcEnabled } from "../../utils/tlsConfig";
 import { getAppUserAgent } from "../../constants/version";
 import { DEFAULT_FAIL_OPEN_UPSTREAM } from "../../constants/presets";
 import { Env, ResolutionResult } from "../../types";
@@ -335,8 +335,8 @@ export async function fetchFromUpstream(
     // ── DoH (DNS over HTTPS - RFC 8484) ─────────────────────────────────
     const dohUrl = new URL(effectiveUrl);
 
-    // 1. In Node.js Serverfull without native QUIC/H3, degrade automatically to HTTP/2 (H2) with PQC TLS
-    if (isHttp2Supported() && !supportsOutboundQuic()) {
+    // 1. In Node.js/Bun Serverfull without native HTTP/3, use native HTTP/2 (H2) pool with PQC TLS
+    if (isHttp2Supported() && !supportsOutboundHttp3()) {
       try {
         const h2Res = await http2SessionPool.request(dohUrl, queryRaw, 5000, strictPqc);
         if (h2Res.status >= 200 && h2Res.status < 300) {
