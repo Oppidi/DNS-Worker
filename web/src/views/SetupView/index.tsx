@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useMemo, useCallback } from "react";
 import { Intent, Callout, Button, Spinner } from "@blueprintjs/core";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { Settings2 } from "lucide-react";
 import { setSystemTimeZone } from "../../utils/date";
 
@@ -34,6 +34,7 @@ export const SetupView: React.FC<SetupViewProps> = ({ profiles, toasterRef }) =>
   const displayHostname = getDisplayHostname(isDemoMode, demoDomain);
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [accessPoints, setAccessPoints] = useState<AccessPoint[]>([]);
@@ -75,6 +76,17 @@ export const SetupView: React.FC<SetupViewProps> = ({ profiles, toasterRef }) =>
   useEffect(() => {
     void fetchAccessPoints();
   }, [fetchAccessPoints]);
+
+  useEffect(() => {
+    if (loadingAccessPoints || location.hash !== "#access-points") return;
+    const rafId = window.requestAnimationFrame(() => {
+      document.getElementById("access-points")?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [loadingAccessPoints, location.hash, location.search]);
 
   // Auto-refresh Setup view Access Point bindings when modified via WebMCP
   useEffect(() => {
@@ -345,7 +357,10 @@ export const SetupView: React.FC<SetupViewProps> = ({ profiles, toasterRef }) =>
       ) : (
         <>
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div className={activeToken ? "lg:col-span-5 min-w-0" : "lg:col-span-12 min-w-0"}>
+            <div
+              id="access-points"
+              className={`${activeToken ? "lg:col-span-5" : "lg:col-span-12"} min-w-0 scroll-mt-6`}
+            >
               <AccessPointCard
                 accessPoints={accessPoints}
                 selectedAp={activeAp}
