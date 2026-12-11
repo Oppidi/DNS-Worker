@@ -1,7 +1,66 @@
-import { isSafeUrlWithDnsCheck } from "./validator";
+import { isSafeUrlWithDnsCheck, safeNodeDnsLookup } from "./validator";
 import { getListFetcherUserAgent } from "../constants/version";
 import { parseAdGuardLine, AdGuardRuleKind, ParsedAdGuardRule } from "../lib/adguard";
 import { isForcePqcEnabled } from "./tlsConfig";
+
+/**
+ * Fetches a URL using `safeNodeDnsLookup` at socket connect time on Node/Bun
+ * to prevent DNS rebinding TOCTOU, falling back to native `fetch` on Edge Workers.
+ */
+async function fetchWithPinnedDnsIfNode(
+  url: string,
+  headers: Record<string, string>,
+  timeoutMs: number
+): Promise<Response> {
+  if (typeof process === "undefined" || !process.versions?.node) {
+    return fetch(url, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeoutMs),
+      headers,
+    });
+  }
+
+  const parsed = new URL(url);
+  const isHttps = parsed.protocol === "https:";
+  const transport = isHttps ? await import("node:https") : await import("node:http");
+  const { Readable } = await import("node:stream");
+
+  return new Promise<Response>((resolve, reject) => {
+    const req = transport.request(
+      url,
+      {
+        method: "GET",
+        headers,
+        lookup: safeNodeDnsLookup as any,
+        timeout: timeoutMs,
+      },
+      (res) => {
+        const resHeaders = new Headers();
+        for (const [k, v] of Object.entries(res.headers)) {
+          if (v === undefined) continue;
+          if (Array.isArray(v)) {
+            for (const item of v) resHeaders.append(k, item);
+          } else {
+            resHeaders.set(k, v);
+          }
+        }
+        const webStream = Readable.toWeb(res) as unknown as ReadableStream<Uint8Array>;
+        resolve(
+          new Response(webStream, {
+            status: res.statusCode || 500,
+            statusText: res.statusMessage || "",
+            headers: resHeaders,
+          })
+        );
+      }
+    );
+    req.on("timeout", () => {
+      req.destroy(new Error("Request timed out"));
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
 
 const DEFAULT_SEGMENT_BYTES = 4 * 1024 * 1024; // 4 MB HTTP Range slice size
 
@@ -193,11 +252,7 @@ async function performSafeFetch(
           ...extraHeaders,
         };
 
-        response = await fetch(currentUrl, {
-          redirect: "manual",
-          signal: AbortSignal.timeout(remainingTimeout),
-          headers: requestHeaders,
-        });
+        response = await fetchWithPinnedDnsIfNode(currentUrl, requestHeaders, remainingTimeout);
 
         if (response.status === 304) {
           return {

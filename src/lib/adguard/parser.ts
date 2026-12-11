@@ -110,8 +110,13 @@ function isSafeRegexPattern(pattern: string): boolean {
         if (stack.length > 0) {
           stack[stack.length - 1].hasQuantifier = true;
         }
-      } else if (group.hasQuantifier && stack.length > 0) {
-        stack[stack.length - 1].hasQuantifier = true;
+      } else if (stack.length > 0) {
+        if (group.hasQuantifier) {
+          stack[stack.length - 1].hasQuantifier = true;
+        }
+        if (group.hasAlternation) {
+          stack[stack.length - 1].hasAlternation = true;
+        }
       }
     }
   }

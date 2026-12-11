@@ -17,7 +17,10 @@ import { zeroizeBuffer } from '../utils/memory';
 import { getPqcTlsOptionsSync, isForcePqcEnabled } from '../utils/tlsConfig';
 import { formatDiagnostic, formatPortError } from './format';
 import { inspectTlsCertificate, getCertbotCommand } from './cert';
-import { attachLengthPrefixedDnsReader, sendLengthPrefixedDnsAnswer } from './dnsCommon';
+import { attachLengthPrefixedDnsReader, createIpRateLimiter, sendLengthPrefixedDnsAnswer } from './dnsCommon';
+
+const MAX_ACTIVE_DOT_SOCKETS = 2048;
+const MAX_DOT_SOCKETS_PER_IP = 64;
 
 export interface DotServerOptions {
   port: number;
@@ -33,6 +36,8 @@ export class DotDnsServer {
   private server: tls.Server | null = null;
   private isRunning: boolean = false;
   private activeSockets = new Set<tls.TLSSocket>();
+  private activeSocketsPerIp = new Map<string, number>();
+  private readonly allowDotQuery = createIpRateLimiter(120, 60);
 
   constructor(private options: DotServerOptions) {}
 
@@ -101,9 +106,22 @@ export class DotDnsServer {
         };
 
         this.server = tls.createServer(tlsOptions, (socket: tls.TLSSocket) => {
+          const remoteIp = socket.remoteAddress?.replace(/^::ffff:/, '') || '127.0.0.1';
+          const ipCount = this.activeSocketsPerIp.get(remoteIp) || 0;
+          if (this.activeSockets.size >= MAX_ACTIVE_DOT_SOCKETS || ipCount >= MAX_DOT_SOCKETS_PER_IP) {
+            socket.destroy();
+            return;
+          }
           this.activeSockets.add(socket);
+          this.activeSocketsPerIp.set(remoteIp, ipCount + 1);
           socket.once('close', () => {
             this.activeSockets.delete(socket);
+            const cur = this.activeSocketsPerIp.get(remoteIp) || 0;
+            if (cur <= 1) {
+              this.activeSocketsPerIp.delete(remoteIp);
+            } else {
+              this.activeSocketsPerIp.set(remoteIp, cur - 1);
+            }
           });
           this.handleConnection(socket);
         });
@@ -193,6 +211,10 @@ export class DotDnsServer {
     });
 
     attachLengthPrefixedDnsReader(socket, async (frame: Buffer) => {
+      if (!this.allowDotQuery(remoteIp)) {
+        socket.destroy();
+        return;
+      }
       await this.processQuery(socket, frame, remoteIp, candidateKey);
     });
   }
@@ -204,6 +226,14 @@ export class DotDnsServer {
     sniKey: string
   ): Promise<void> {
     try {
+      // Profile selection:
+      // In strict wildcard SNI routing mode, query must provide an SNI profile key (<profileKey>.<domain>).
+      // Accessing default profile without a wildcard profile key is completely disabled.
+      if (!sniKey) {
+        socket.destroy();
+        return;
+      }
+
       const query = parseDNSQueryFromRaw(rawMsg);
       if (!query) return;
 
@@ -214,14 +244,6 @@ export class DotDnsServer {
         },
         passThroughOnException() {}
       } as any;
-
-      // Profile selection:
-      // In strict wildcard SNI routing mode, query must provide an SNI profile key (<profileKey>.<domain>).
-      // Accessing default profile without a wildcard profile key is completely disabled.
-      if (!sniKey) {
-        socket.destroy();
-        return;
-      }
 
       const profile = await resolveProfileByKey(sniKey, env, ctx);
       if (!profile) {

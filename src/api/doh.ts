@@ -108,7 +108,7 @@ export async function resolveProfileByKey(
       }
       profileKeyMemoryMap.set(profileKey, { data: profile, ts: now });
       if (cache) {
-        ctx.waitUntil(cacheUtils.set(cache, cacheKey, profile, 3600));
+        ctx.waitUntil(cacheUtils.set(cache, cacheKey, profile, 3600, [`profile-${profile.id}`, `key-${profileKey}`]));
       }
       ctx.waitUntil(syncResolvedProfileKeyToDo(env, profileKey, profile));
       return profile;

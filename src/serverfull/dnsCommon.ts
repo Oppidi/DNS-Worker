@@ -169,6 +169,9 @@ export function attachLengthPrefixedDnsReader(
 ): void {
   let buffer = Buffer.alloc(0);
   let processingChain: Promise<void> = Promise.resolve();
+  let pendingFrames = 0;
+  const MAX_PENDING_DNS_FRAMES = 32;
+  const PAUSE_WATERMARK = 16;
 
   socket.on('data', (chunk: Buffer) => {
     if (buffer.length + chunk.length > MAX_TCP_DNS_BUFFER) {
@@ -194,10 +197,25 @@ export function attachLengthPrefixedDnsReader(
     }
 
     if (frames.length > 0) {
+      if (pendingFrames + frames.length > MAX_PENDING_DNS_FRAMES) {
+        socket.destroy();
+        return;
+      }
+      pendingFrames += frames.length;
+      if (pendingFrames >= PAUSE_WATERMARK) {
+        socket.pause();
+      }
       processingChain = processingChain.then(async () => {
         for (const frame of frames) {
           if (socket.destroyed) break;
-          await onFrame(frame);
+          try {
+            await onFrame(frame);
+          } finally {
+            pendingFrames = Math.max(0, pendingFrames - 1);
+          }
+        }
+        if (!socket.destroyed && pendingFrames < PAUSE_WATERMARK) {
+          socket.resume();
         }
       });
     }
