@@ -1402,7 +1402,11 @@
       "usersCount": "{{count}} 个账号",
       "resultSummaryWithFailed": "系统共 {{total}} 个账号：成功下发至 {{added}} 个账号，跳过 {{skipped}} 个已存在该规则的账号，{{failed}} 个账号下发失败。",
       "failedUsers": "下发失败账号",
-      "toastPartialSuccess": "系统过滤列表已下发至 {{added}} 个账号，{{failed}} 个账号下发失败"
+      "toastPartialSuccess": "系统过滤列表已下发至 {{added}} 个账号，{{failed}} 个账号下发失败",
+      "systemListsOnlyLabel": "仅支持系统级列表",
+      "systemListsOnlyDesc": "启用后将禁止普通用户自行添加自定义过滤列表，仅保留系统下发的过滤列表。",
+      "systemListsOnlyEnabled": "已启用仅支持系统级列表（禁止用户自行添加过滤列表）",
+      "systemListsOnlyDisabled": "已停用仅系统级列表限制（允许用户自行添加过滤列表）"
     }
   },
   "system": {

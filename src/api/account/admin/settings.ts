@@ -17,7 +17,8 @@ const ALLOWED_ADMIN_SETTINGS_KEYS = new Set<string>([
   'turnstile_enabled_login',
   'registration_enabled',
   'invite_code_enabled',
-  'max_users'
+  'max_users',
+  'system_lists_only'
 ]);
 
 /**

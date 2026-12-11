@@ -1402,7 +1402,11 @@
       "usersCount": "{{count}} 人のユーザー",
       "resultSummaryWithFailed": "全 {{total}} ユーザー：{{added}} 人に配信成功、{{skipped}} 人をスキップ、{{failed}} 人の配信に失敗しました。",
       "failedUsers": "配信失敗ユーザー",
-      "toastPartialSuccess": "システムフィルターリストを {{added}} 人に配信しました（{{failed}} 人失敗）"
+      "toastPartialSuccess": "システムフィルターリストを {{added}} 人に配信しました（{{failed}} 人失敗）",
+      "systemListsOnlyLabel": "システムフィルターリストのみ許可",
+      "systemListsOnlyDesc": "有効にすると、ユーザーによるカスタムフィルターリストの追加を禁止し、システム配布リストのみをサポートします。",
+      "systemListsOnlyEnabled": "システムフィルターリストのみを有効にしました（ユーザー追加を禁止）",
+      "systemListsOnlyDisabled": "システムフィルターリストのみを無効にしました（ユーザー追加を許可）"
     }
   },
   "system": {

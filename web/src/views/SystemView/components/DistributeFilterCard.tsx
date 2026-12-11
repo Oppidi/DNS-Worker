@@ -12,6 +12,7 @@ import {
   Tag,
   Divider,
   PopoverNext,
+  Switch,
   type OverlayToaster
 } from "@blueprintjs/core";
 import { Send, CheckCircle2, AlertCircle, Filter, Undo2, ListFilter } from "lucide-react";
@@ -22,6 +23,8 @@ import {
   getPresetFilters,
   getDistributedFilters,
   revokeDistributedFilter,
+  getSystemSettings,
+  updateSystemSettings,
   type DistributeFilterResponse,
   type DistributedFilterItem
 } from "../../../services";
@@ -46,6 +49,8 @@ export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({
   const [loadingDistributed, setLoadingDistributed] = useState(false);
   const [revokingUrl, setRevokingUrl] = useState<string | null>(null);
   const [revokeConfirmUrl, setRevokeConfirmUrl] = useState<string | null>(null);
+  const [systemListsOnly, setSystemListsOnly] = useState(false);
+  const [savingToggle, setSavingToggle] = useState(false);
 
   const fetchDistributed = useCallback(async () => {
     setLoadingDistributed(true);
@@ -74,7 +79,40 @@ export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({
       .catch((e) => console.warn("Failed to fetch preset filters", e));
 
     fetchDistributed();
+    getSystemSettings()
+      .then((s) => {
+        if (s && s.system_lists_only !== undefined) {
+          setSystemListsOnly(s.system_lists_only === "true");
+        }
+      })
+      .catch((e) => console.warn("Failed to fetch system settings", e));
   }, [t, fetchDistributed]);
+
+  const handleToggleSystemListsOnly = async (checked: boolean) => {
+    setSavingToggle(true);
+    onSavingChange?.(true);
+    try {
+      await updateSystemSettings({ system_lists_only: checked ? "true" : "false" });
+      setSystemListsOnly(checked);
+      toasterRef?.current?.show({
+        message: checked
+          ? t("admin.distributeFilter.systemListsOnlyEnabled")
+          : t("admin.distributeFilter.systemListsOnlyDisabled"),
+        intent: Intent.SUCCESS,
+        icon: "tick",
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toasterRef?.current?.show({
+        message: msg,
+        intent: Intent.DANGER,
+        icon: "error",
+      });
+    } finally {
+      setSavingToggle(false);
+      onSavingChange?.(false);
+    }
+  };
 
   const handleDistribute = async () => {
     const trimmed = url.trim();
@@ -93,12 +131,10 @@ export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({
       const toastMessage = res.failedCount > 0
         ? t(
             "admin.distributeFilter.toastPartialSuccess",
-            "系统过滤列表已下发至 {{added}} 个账号，{{failed}} 个账号下发失败",
             { added: res.addedCount, failed: res.failedCount }
           )
         : t(
             "admin.distributeFilter.toastSuccess",
-            "系统过滤列表已成功下发至 {{count}} 个账号",
             { count: res.addedCount }
           );
 
@@ -155,7 +191,6 @@ export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({
       toasterRef?.current?.show({
         message: t(
           "admin.distributeFilter.toastRevokeSuccess",
-          "已成功撤回系统过滤列表，移除了 {{count}} 个账号的系统规则",
           { count: res.revokedCount }
         ),
         intent: Intent.SUCCESS,
@@ -184,22 +219,40 @@ export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({
         <div>
           <H4 className="flex items-center space-x-2 text-base font-semibold">
             <Send className="w-5 h-5 text-indigo-500" />
-            <span>{t("admin.distributeFilter.title", "系统过滤列表 (管理员)")}</span>
+            <span>{t("admin.distributeFilter.title")}</span>
           </H4>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
             {t(
-              "admin.distributeFilter.description",
-              "向系统中所有账号下发系统级过滤列表。规则自动继承并应用于所有账号，带有“系统”标签。如果账号已存在相同规则则自动跳过。"
+              "admin.distributeFilter.description"
             )}
           </p>
         </div>
+      </div>
+
+      <div className="flex items-center justify-between p-3 rounded-lg bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800">
+        <div className="pr-4">
+          <div className="text-sm font-medium text-gray-800 dark:text-gray-200">
+            {t("admin.distributeFilter.systemListsOnlyLabel")}
+          </div>
+          <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+            {t(
+              "admin.distributeFilter.systemListsOnlyDesc"
+            )}
+          </div>
+        </div>
+        <Switch
+          checked={systemListsOnly}
+          disabled={savingToggle}
+          onChange={(e) => handleToggleSystemListsOnly((e.target as HTMLInputElement).checked)}
+          className="mb-0 shrink-0"
+        />
       </div>
 
       {presets.length > 0 && (
         <div className="space-y-2">
           <div className="text-xs font-medium text-gray-500 dark:text-gray-400 flex items-center space-x-1">
             <Filter className="w-3.5 h-3.5" />
-            <span>{t("admin.distributeFilter.quickPresets", "快捷预设")}</span>
+            <span>{t("admin.distributeFilter.quickPresets")}</span>
           </div>
           <div className="flex flex-wrap gap-2">
             {presets.map((preset) => (
@@ -220,9 +273,9 @@ export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({
 
       <div className="space-y-4">
         <FormGroup
-          label={t("admin.distributeFilter.urlLabel", "规则列表 URL")}
+          label={t("admin.distributeFilter.urlLabel")}
           labelFor="distribute-filter-url"
-          helperText={t("admin.distributeFilter.urlHelper", "支持 AdGuard、Hosts、EasyList 等标准格式 URL")}
+          helperText={t("admin.distributeFilter.urlHelper")}
         >
           <div className="flex flex-col sm:flex-row gap-3">
             <InputGroup
@@ -242,7 +295,7 @@ export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({
             <Button
               intent={Intent.PRIMARY}
               icon={<Send className="w-4 h-4 mr-1" />}
-              text={t("admin.distributeFilter.submitBtn", "立即下发")}
+              text={t("admin.distributeFilter.submitBtn")}
               loading={loading}
               disabled={!url.trim()}
               onClick={handleDistribute}
@@ -255,7 +308,7 @@ export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({
           <Callout intent={Intent.DANGER} icon={null}>
             <H5 className="flex items-center gap-2 mb-2 font-semibold">
               <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{t("common.error", "错误")}</span>
+              <span>{t("common.error")}</span>
             </H5>
             <div className="text-sm">{error}</div>
           </Callout>
@@ -272,14 +325,13 @@ export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({
               ) : (
                 <CheckCircle2 className="w-4 h-4 shrink-0 text-green-500" />
               )}
-              <span>{t("admin.distributeFilter.resultTitle", "下发执行完成")}</span>
+              <span>{t("admin.distributeFilter.resultTitle")}</span>
             </H5>
             <div className="space-y-2 text-sm">
               <p>
                 {result.failedCount > 0
                   ? t(
                       "admin.distributeFilter.resultSummaryWithFailed",
-                      "系统共 {{total}} 个账号：成功下发至 {{added}} 个账号，跳过 {{skipped}} 个已存在该规则的账号，{{failed}} 个账号下发失败。",
                       {
                         total: result.totalUsers,
                         added: result.addedCount,
@@ -289,7 +341,6 @@ export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({
                     )
                   : t(
                       "admin.distributeFilter.resultSummary",
-                      "系统共 {{total}} 个账号：成功下发至 {{added}} 个账号，跳过 {{skipped}} 个已存在该规则的账号。",
                       {
                         total: result.totalUsers,
                         added: result.addedCount,
@@ -301,7 +352,7 @@ export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({
               {result.addedUsernames.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   <span className="text-xs font-medium text-gray-500">
-                    {t("admin.distributeFilter.addedUsers", "下发成功账号")}:
+                    {t("admin.distributeFilter.addedUsers")}:
                   </span>
                   {result.addedUsernames.map((u) => (
                     <Tag key={u} intent={Intent.SUCCESS} minimal round>
@@ -314,7 +365,7 @@ export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({
               {result.skippedUsernames.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   <span className="text-xs font-medium text-gray-500">
-                    {t("admin.distributeFilter.skippedUsers", "已存在规则账号")}:
+                    {t("admin.distributeFilter.skippedUsers")}:
                   </span>
                   {result.skippedUsernames.map((u) => (
                     <Tag key={u} intent={Intent.NONE} minimal round>
@@ -327,7 +378,7 @@ export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({
               {result.failedUsernames.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   <span className="text-xs font-medium text-red-500 dark:text-red-400">
-                    {t("admin.distributeFilter.failedUsers", "下发失败账号")}:
+                    {t("admin.distributeFilter.failedUsers")}:
                   </span>
                   {result.failedUsernames.map((u) => (
                     <Tag key={u} intent={Intent.DANGER} minimal round>
@@ -347,7 +398,7 @@ export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({
         <div className="flex items-center justify-between">
           <div className="text-sm font-semibold flex items-center space-x-2">
             <ListFilter className="w-4 h-4 text-indigo-500" />
-            <span>{t("admin.distributeFilter.activeDistributedTitle", "已下发系统规则")}</span>
+            <span>{t("admin.distributeFilter.activeDistributedTitle")}</span>
           </div>
           {distributed.length > 0 && (
             <Tag minimal round intent={Intent.PRIMARY}>
@@ -357,18 +408,17 @@ export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({
         </div>
         <p className="text-xs text-gray-500 dark:text-gray-400">
           {t(
-            "admin.distributeFilter.activeDistributedDesc",
-            "当前处于系统下发状态且带有“系统”标签的规则列表。撤回后将从所有账号中移除此系统规则，账号自建的同名规则不受影响。"
+            "admin.distributeFilter.activeDistributedDesc"
           )}
         </p>
 
         {loadingDistributed ? (
           <div className="text-xs text-gray-400 py-3 text-center">
-            {t("common.loading", "加载中...")}
+            {t("common.loading")}
           </div>
         ) : distributed.length === 0 ? (
           <div className="text-xs text-gray-400 dark:text-gray-500 py-4 px-3 bg-gray-50 dark:bg-gray-800/50 rounded-lg text-center border border-dashed border-gray-200 dark:border-gray-700">
-            {t("admin.distributeFilter.noDistributedFilters", "当前系统中无已下发的系统过滤列表")}
+            {t("admin.distributeFilter.noDistributedFilters")}
           </div>
         ) : (
           <div className="divide-y divide-gray-100 dark:divide-gray-800 border border-gray-200 dark:border-gray-800 rounded-lg overflow-hidden">
@@ -393,22 +443,21 @@ export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({
                       <div className="p-3 space-y-3 max-w-xs">
                         <p className="text-xs font-semibold leading-relaxed m-0 text-gray-800 dark:text-gray-200">
                           {t(
-                            "admin.distributeFilter.revokeConfirm",
-                            "确定撤回此系统过滤列表？系统将从所有账号中移除此系统规则，账号自建的同名规则不受影响。"
+                            "admin.distributeFilter.revokeConfirm"
                           )}
                         </p>
                         <div className="flex justify-end gap-2">
                           <Button
                             small
                             variant="minimal"
-                            text={t("common.cancel", "取消")}
+                            text={t("common.cancel")}
                             onClick={() => setRevokeConfirmUrl(null)}
                           />
                           <Button
                             small
                             intent={Intent.DANGER}
                             loading={revokingUrl === item.url}
-                            text={t("admin.distributeFilter.confirmRevoke", "确认撤回")}
+                            text={t("admin.distributeFilter.confirmRevoke")}
                             onClick={() => handleRevoke(item.url)}
                           />
                         </div>
@@ -420,7 +469,7 @@ export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({
                       intent={Intent.DANGER}
                       minimal
                       icon={<Undo2 className="w-3.5 h-3.5" />}
-                      text={t("admin.distributeFilter.revokeBtn", "撤回")}
+                      text={t("admin.distributeFilter.revokeBtn")}
                       loading={revokingUrl === item.url}
                       onClick={() => setRevokeConfirmUrl(item.url)}
                     />

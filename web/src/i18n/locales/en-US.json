@@ -1402,7 +1402,11 @@
       "usersCount": "{{count}} users",
       "resultSummaryWithFailed": "Total {{total}} user(s): Successfully distributed to {{added}} user(s), skipped {{skipped}} user(s) who already had this filter, and failed for {{failed}} user(s).",
       "failedUsers": "Failed Users",
-      "toastPartialSuccess": "System filter list distributed to {{added}} user(s); {{failed}} user(s) failed"
+      "toastPartialSuccess": "System filter list distributed to {{added}} user(s); {{failed}} user(s) failed",
+      "systemListsOnlyLabel": "System Filter Lists Only",
+      "systemListsOnlyDesc": "When enabled, users cannot add custom filter lists; only system-distributed filter lists are supported.",
+      "systemListsOnlyEnabled": "System-only filter lists enabled (user-added filter lists disabled)",
+      "systemListsOnlyDisabled": "System-only filter lists disabled (user-added filter lists allowed)"
     }
   },
   "system": {

@@ -1402,7 +1402,11 @@
       "usersCount": "{{count}} usuarios",
       "resultSummaryWithFailed": "Total {{total}} usuario(s): Distribuido a {{added}} usuario(s), omitido(s) {{skipped}} usuario(s), y falló para {{failed}} usuario(s).",
       "failedUsers": "Usuarios fallidos",
-      "toastPartialSuccess": "Lista distribuida a {{added}} usuario(s); falló para {{failed}} usuario(s)"
+      "toastPartialSuccess": "Lista distribuida a {{added}} usuario(s); falló para {{failed}} usuario(s)",
+      "systemListsOnlyLabel": "Solo listas de filtros del sistema",
+      "systemListsOnlyDesc": "Si está activado, los usuarios no pueden añadir listas personalizadas; solo se admiten las listas distribuidas por el sistema.",
+      "systemListsOnlyEnabled": "Solo listas del sistema activado (listas de usuario deshabilitadas)",
+      "systemListsOnlyDisabled": "Solo listas del sistema desactivado (listas de usuario permitidas)"
     }
   },
   "system": {

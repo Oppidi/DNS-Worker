@@ -1402,7 +1402,11 @@
       "usersCount": "{{count}} Benutzer",
       "resultSummaryWithFailed": "Insgesamt {{total}} Benutzer: Erfolgreich an {{added}} Benutzer verteilt, {{skipped}} Benutzer übersprungen, bei {{failed}} Benutzern fehlgeschlagen.",
       "failedUsers": "Fehlgeschlagene Benutzer",
-      "toastPartialSuccess": "System-Filterliste an {{added}} Benutzer verteilt; bei {{failed}} Benutzern fehlgeschlagen"
+      "toastPartialSuccess": "System-Filterliste an {{added}} Benutzer verteilt; bei {{failed}} Benutzern fehlgeschlagen",
+      "systemListsOnlyLabel": "Nur System-Filterlisten",
+      "systemListsOnlyDesc": "Wenn aktiviert, können Benutzer keine benutzerdefinierten Filterlisten hinzufügen; es werden nur vom System verteilte Listen unterstützt.",
+      "systemListsOnlyEnabled": "Nur System-Filterlisten aktiviert (Benutzerlisten deaktiviert)",
+      "systemListsOnlyDisabled": "Nur System-Filterlisten deaktiviert (Benutzerlisten erlaubt)"
     }
   },
   "system": {

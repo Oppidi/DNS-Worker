@@ -1402,7 +1402,11 @@
       "usersCount": "{{count}} 個帳號",
       "resultSummaryWithFailed": "系統共 {{total}} 個帳號：成功下發至 {{added}} 個帳號，跳過 {{skipped}} 個已存在該規則的帳號，{{failed}} 個帳號下發失敗。",
       "failedUsers": "下發失敗帳號",
-      "toastPartialSuccess": "系統過濾列表已下發至 {{added}} 個帳號，{{failed}} 個帳號下發失敗"
+      "toastPartialSuccess": "系統過濾列表已下發至 {{added}} 個帳號，{{failed}} 個帳號下發失敗",
+      "systemListsOnlyLabel": "僅支援系統級列表",
+      "systemListsOnlyDesc": "啟用後將禁止一般使用者自行新增自訂過濾列表，僅支援系統下發的過濾列表。",
+      "systemListsOnlyEnabled": "已啟用僅支援系統級列表（禁止使用者自行新增過濾列表）",
+      "systemListsOnlyDisabled": "已停用僅系統級列表限制（允許使用者自行新增過濾列表）"
     }
   },
   "system": {

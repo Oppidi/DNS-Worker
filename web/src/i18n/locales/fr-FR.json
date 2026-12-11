@@ -1402,7 +1402,11 @@
       "usersCount": "{{count}} utilisateurs",
       "resultSummaryWithFailed": "Total {{total}} utilisateur(s) : distribuée à {{added}} utilisateur(s), {{skipped}} ignoré(s), et échec pour {{failed}} utilisateur(s).",
       "failedUsers": "Utilisateurs en échec",
-      "toastPartialSuccess": "Liste distribuée à {{added}} utilisateur(s) ; échec pour {{failed}} utilisateur(s)"
+      "toastPartialSuccess": "Liste distribuée à {{added}} utilisateur(s) ; échec pour {{failed}} utilisateur(s)",
+      "systemListsOnlyLabel": "Listes de filtres système uniquement",
+      "systemListsOnlyDesc": "Une fois activé, les utilisateurs ne peuvent plus ajouter de listes personnalisées ; seules les listes distribuées par le système sont prises en charge.",
+      "systemListsOnlyEnabled": "Mode listes système uniquement activé (ajout utilisateur désactivé)",
+      "systemListsOnlyDisabled": "Mode listes système uniquement désactivé (ajout utilisateur autorisé)"
     }
   },
   "system": {

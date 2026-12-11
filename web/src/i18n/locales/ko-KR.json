@@ -1402,7 +1402,11 @@
       "usersCount": "{{count}}명의 사용자",
       "resultSummaryWithFailed": "총 {{total}}명: {{added}}명에게 배포 성공, {{skipped}}명 건너뜀, {{failed}}명 배포 실패.",
       "failedUsers": "배포 실패 사용자",
-      "toastPartialSuccess": "{{added}}명의 사용자에게 배포 완료, {{failed}}명 배포 실패"
+      "toastPartialSuccess": "{{added}}명의 사용자에게 배포 완료, {{failed}}명 배포 실패",
+      "systemListsOnlyLabel": "시스템 필터 목록만 허용",
+      "systemListsOnlyDesc": "활성화하면 사용자가 사용자 지정 필터 목록을 직접 추가할 수 없으며 시스템 배포 목록만 지원됩니다.",
+      "systemListsOnlyEnabled": "시스템 필터 목록 전용 모드가 활성화되었습니다(사용자 추가 차단)",
+      "systemListsOnlyDisabled": "시스템 필터 목록 전용 모드가 비활성화되었습니다(사용자 추가 허용)"
     }
   },
   "system": {

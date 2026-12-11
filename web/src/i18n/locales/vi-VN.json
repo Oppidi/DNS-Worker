@@ -1402,7 +1402,11 @@
       "usersCount": "{{count}} người dùng",
       "resultSummaryWithFailed": "Tổng cộng {{total}} người dùng: Đã phân phối tới {{added}} người dùng, bỏ qua {{skipped}}, và thất bại cho {{failed}} người dùng.",
       "failedUsers": "Người dùng thất bại",
-      "toastPartialSuccess": "Đã phân phối tới {{added}} người dùng; thất bại cho {{failed}} người dùng"
+      "toastPartialSuccess": "Đã phân phối tới {{added}} người dùng; thất bại cho {{failed}} người dùng",
+      "systemListsOnlyLabel": "Chỉ hỗ trợ danh sách bộ lọc hệ thống",
+      "systemListsOnlyDesc": "Khi bật, người dùng không thể tự thêm danh sách bộ lọc tùy chỉnh; chỉ hỗ trợ các danh sách do hệ thống phân phối.",
+      "systemListsOnlyEnabled": "Đã bật chế độ chỉ danh sách hệ thống (tắt tự thêm danh sách)",
+      "systemListsOnlyDisabled": "Đã tắt chế độ chỉ danh sách hệ thống (cho phép tự thêm danh sách)"
     }
   },
   "system": {
