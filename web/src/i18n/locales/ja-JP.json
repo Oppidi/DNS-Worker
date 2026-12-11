@@ -698,7 +698,8 @@
     "noUserSystemListsTitle": "ユーザー級・システム級リストはありません",
     "noUserSystemListsDesc": "アカウント設定ページですべてのプロファイルに適用するルールを追加できます。",
     "userListNotice": "すべてのプロファイルに適用されるアカウント級ルールです。このプロファイルで無効化するか、アカウント設定で削除できます。",
-    "cannotDeleteUserListDesc": "ユーザー級およびシステム級リストはプロファイル設定からは削除できません"
+    "cannotDeleteUserListDesc": "ユーザー級およびシステム級リストはプロファイル設定からは削除できません",
+    "addListDisabledNotice": "フィルターリストの追加は無効になっています。詳細は管理者にお問い合わせください。"
   },
   "settings": {
     "dangerZone": "危険ゾーン",

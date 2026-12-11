@@ -698,7 +698,8 @@
     "noUserSystemListsTitle": "暫無帳號級與系統級清單",
     "noUserSystemListsDesc": "可在帳號設定頁面中新增套用於所有設定檔的帳號級規則。",
     "userListNotice": "此清單為帳號級規則並套用於所有設定檔。可在目前設定檔中停用；如需刪除，請前往「帳號」管理頁面。",
-    "cannotDeleteUserListDesc": "帳號級與系統級清單不可在設定檔中刪除"
+    "cannotDeleteUserListDesc": "帳號級與系統級清單不可在設定檔中刪除",
+    "addListDisabledNotice": "列表新增已停用，詳情請洽詢管理員。"
   },
   "settings": {
     "dangerZone": "危險區域",

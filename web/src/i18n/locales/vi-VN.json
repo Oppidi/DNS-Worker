@@ -698,7 +698,8 @@
     "noUserSystemListsTitle": "Chưa có danh sách người dùng hoặc hệ thống",
     "noUserSystemListsDesc": "Bạn có thể thêm quy tắc trong cài đặt tài khoản để áp dụng cho tất cả cấu hình.",
     "userListNotice": "Đây là quy tắc cấp tài khoản áp dụng cho mọi cấu hình. Có thể tắt tại đây hoặc xóa trong Cài đặt tài khoản.",
-    "cannotDeleteUserListDesc": "Không thể xóa danh sách người dùng và hệ thống trong cấu hình"
+    "cannotDeleteUserListDesc": "Không thể xóa danh sách người dùng và hệ thống trong cấu hình",
+    "addListDisabledNotice": "Tính năng thêm danh sách bộ lọc đã bị tắt. Vui lòng liên hệ quản trị viên để biết chi tiết."
   },
   "settings": {
     "dangerZone": "Khu vực nguy hiểm",

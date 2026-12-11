@@ -11,9 +11,11 @@ export interface AddListCardProps {
   syncing: boolean;
   loading: boolean;
   lists: FilterList[];
+  systemListsOnly?: boolean;
+  onDisabledClick?: () => void;
 }
 
-export const AddListCard: React.FC<AddListCardProps> = ({ newUrl, setNewUrl, onAddList, syncing, loading, lists }) => {
+export const AddListCard: React.FC<AddListCardProps> = ({ newUrl, setNewUrl, onAddList, syncing, loading, lists, systemListsOnly = false, onDisabledClick }) => {
   const { t } = useTranslation();
   const PRESET_LISTS = usePresetLists();
 
@@ -42,22 +44,36 @@ export const AddListCard: React.FC<AddListCardProps> = ({ newUrl, setNewUrl, onA
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          if (systemListsOnly) {
+            onDisabledClick?.();
+            return;
+          }
           if (!syncing && !loading) {
             onAddList();
           }
         }}
       >
-        <div className="flex gap-2 flex-col sm:flex-row">
+        <div
+          className="flex gap-2 flex-col sm:flex-row"
+          onClickCapture={(e) => {
+            if (systemListsOnly) {
+              e.preventDefault();
+              e.stopPropagation();
+              onDisabledClick?.();
+            }
+          }}
+        >
           <InputGroup
             fill
             size="large"
             placeholder={t("filtering.urlPlaceholder")}
             value={newUrl}
             onChange={(e) => setNewUrl(e.target.value)}
+            disabled={systemListsOnly}
             leftIcon="globe"
             rightElement={
-              <PopoverNext content={presetMenu} placement="bottom-end" animation="minimal" arrow={false} usePortal={true}>
-                <Button type="button" variant="minimal" icon="chevron-down" />
+              <PopoverNext content={presetMenu} placement="bottom-end" animation="minimal" arrow={false} usePortal={true} disabled={systemListsOnly}>
+                <Button type="button" variant="minimal" icon="chevron-down" disabled={systemListsOnly} />
               </PopoverNext>
             }
           />
@@ -68,7 +84,7 @@ export const AddListCard: React.FC<AddListCardProps> = ({ newUrl, setNewUrl, onA
             icon="plus"
             className="shrink-0"
             loading={syncing || loading}
-            disabled={syncing || loading}
+            disabled={syncing || loading || systemListsOnly}
           >
             {t("filtering.addSubscription")}
           </Button>

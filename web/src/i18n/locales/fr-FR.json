@@ -698,7 +698,8 @@
     "noUserSystemListsTitle": "Aucune liste utilisateur ou système",
     "noUserSystemListsDesc": "Vous pouvez ajouter des règles au niveau du compte pour les appliquer à tous les profils.",
     "userListNotice": "Règle au niveau du compte appliquée à tous les profils. Peut être désactivée ici ou supprimée dans le Compte.",
-    "cannotDeleteUserListDesc": "Les listes utilisateur et système ne peuvent être supprimées dans le profil"
+    "cannotDeleteUserListDesc": "Les listes utilisateur et système ne peuvent être supprimées dans le profil",
+    "addListDisabledNotice": "L'ajout de listes de filtres est désactivé. Veuillez contacter votre administrateur pour plus de détails."
   },
   "settings": {
     "dangerZone": "Zone de danger",

@@ -698,7 +698,8 @@
     "noUserSystemListsTitle": "Keine Benutzer- oder Systemlisten",
     "noUserSystemListsDesc": "Sie können in den Kontoeinstellungen Regeln hinzufügen, die für alle Profile gelten.",
     "userListNotice": "Dies ist eine benutzerdefinierte Regel auf Kontoebene. Kann für dieses Profil deaktiviert oder in den Kontoeinstellungen gelöscht werden.",
-    "cannotDeleteUserListDesc": "Benutzer- und Systemlisten können im Profil nicht gelöscht werden"
+    "cannotDeleteUserListDesc": "Benutzer- und Systemlisten können im Profil nicht gelöscht werden",
+    "addListDisabledNotice": "Das Hinzufügen von Filterlisten ist deaktiviert. Weitere Informationen erhalten Sie von Ihrem Administrator."
   },
   "settings": {
     "dangerZone": "Gefahrenbereich",

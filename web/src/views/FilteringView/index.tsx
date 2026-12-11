@@ -11,7 +11,7 @@ import { ListDetailsDialog } from "./components/ListDetailsDialog";
 import { SyncProgressButton } from "./components/SyncProgressButton";
 import { PAGE_CONTAINER_STANDARD } from "../../constants/layout";
 import { useStickyHeaderTitle } from "../../layouts/HeaderTitleContext";
-import { getProfileLists, addCustomProfileList, deleteCustomProfileList, syncProfileLists, syncSingleProfileList, getProfileSyncStatus, toggleProfileList, addProfileRule } from "../../services";
+import { getProfileLists, addCustomProfileList, deleteCustomProfileList, syncProfileLists, syncSingleProfileList, getProfileSyncStatus, toggleProfileList, addProfileRule, getAuthConfig } from "../../services";
 import { subscribeWebMcpDataChanged } from "../../webmcp";
 
 /**
@@ -65,6 +65,7 @@ export const FilteringView: React.FC<FilteringViewProps> = ({ profileId, toaster
   const headerTitleRef = useStickyHeaderTitle<HTMLDivElement>(t("filtering.title"));
 
   const [selectedList, setSelectedList] = useState<FilterList | null>(null);
+  const [systemListsOnly, setSystemListsOnly] = useState(false);
   const profileLists = useMemo(() => lists.filter((l) => l.scope === "profile"), [lists]);
   const userAndSystemLists = useMemo(() => mergeUserAndSystemLists(lists), [lists]);
 
@@ -369,6 +370,9 @@ export const FilteringView: React.FC<FilteringViewProps> = ({ profileId, toaster
 
   useEffect(() => {
     void fetchData();
+    getAuthConfig()
+      .then((cfg) => setSystemListsOnly(Boolean(cfg?.system_lists_only)))
+      .catch(() => {});
   }, [fetchData]);
 
   // Auto-refresh filter list tables when an authorized WebMCP agent modifies lists or triggers sync
@@ -424,6 +428,14 @@ export const FilteringView: React.FC<FilteringViewProps> = ({ profileId, toaster
         syncing={syncing}
         loading={loading}
         lists={lists}
+        systemListsOnly={systemListsOnly}
+        onDisabledClick={() => {
+          toasterRef?.current?.show({
+            message: t("filtering.addListDisabledNotice", "列表增加已停用，详情请咨询管理员。"),
+            intent: Intent.WARNING,
+            icon: "warning-sign",
+          });
+        }}
       />
 
       <div className="mb-6">

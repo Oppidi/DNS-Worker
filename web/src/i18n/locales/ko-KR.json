@@ -698,7 +698,8 @@
     "noUserSystemListsTitle": "사용자 또는 시스템 목록이 없습니다",
     "noUserSystemListsDesc": "계정 설정 페이지에서 모든 프로필에 적용할 규칙을 추가할 수 있습니다.",
     "userListNotice": "모든 프로필에 적용되는 계정 수준의 사용자 규칙입니다. 이 프로필에서 비활성화하거나 계정 설정에서 삭제할 수 있습니다.",
-    "cannotDeleteUserListDesc": "사용자 및 시스템 목록은 프로필 설정에서 삭제할 수 없습니다"
+    "cannotDeleteUserListDesc": "사용자 및 시스템 목록은 프로필 설정에서 삭제할 수 없습니다",
+    "addListDisabledNotice": "필터 목록 추가가 비활성화되어 있습니다. 자세한 내용은 관리자에게 문의하세요."
   },
   "settings": {
     "dangerZone": "위험 구역",

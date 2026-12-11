@@ -23,6 +23,7 @@ import {
   toggleUserList,
   deleteUserList,
   getPresetFilters,
+  getAuthConfig,
   type UserList,
 } from "../../../services";
 import { formatDateTime } from "../../../utils/date";
@@ -53,6 +54,15 @@ export const UserFilterListsCard: React.FC<UserFilterListsCardProps> = ({
   const [presets, setPresets] = useState<{ label: string; url: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
+  const [systemListsOnly, setSystemListsOnly] = useState(false);
+
+  const showAddDisabledToast = useCallback(() => {
+    toasterRef?.current?.show({
+      message: t("filtering.addListDisabledNotice", "列表增加已停用，详情请咨询管理员。"),
+      intent: Intent.WARNING,
+      icon: "warning-sign",
+    });
+  }, [toasterRef, t]);
 
   const fetchLists = useCallback(async () => {
     try {
@@ -67,6 +77,9 @@ export const UserFilterListsCard: React.FC<UserFilterListsCardProps> = ({
 
   useEffect(() => {
     fetchLists();
+    getAuthConfig()
+      .then((cfg) => setSystemListsOnly(Boolean(cfg?.system_lists_only)))
+      .catch(() => {});
     getPresetFilters()
       .then((config) => {
         if (config && Array.isArray(config)) {
@@ -221,11 +234,17 @@ export const UserFilterListsCard: React.FC<UserFilterListsCardProps> = ({
               {presets.map((preset) => (
                 <Tag
                   key={preset.url}
-                  interactive
+                  interactive={!systemListsOnly}
                   minimal
                   round
-                  className="cursor-pointer hover:opacity-80 transition-opacity"
-                  onClick={() => setNewUrl(preset.url)}
+                  className={systemListsOnly ? "opacity-50 cursor-not-allowed" : "cursor-pointer hover:opacity-80 transition-opacity"}
+                  onClick={() => {
+                    if (systemListsOnly) {
+                      showAddDisabledToast();
+                      return;
+                    }
+                    setNewUrl(preset.url);
+                  }}
                 >
                   {preset.label}
                 </Tag>
@@ -234,7 +253,16 @@ export const UserFilterListsCard: React.FC<UserFilterListsCardProps> = ({
           </div>
         )}
 
-        <div className="flex flex-col sm:flex-row gap-2">
+        <div
+          className="flex flex-col sm:flex-row gap-2"
+          onClickCapture={(e) => {
+            if (systemListsOnly) {
+              e.preventDefault();
+              e.stopPropagation();
+              showAddDisabledToast();
+            }
+          }}
+        >
           <FormGroup
             className="mb-0 flex-1"
             helperText={t("account.userFilterLists.urlHelper", "支持 AdGuard、Hosts、EasyList 等标准格式 URL")}
@@ -244,9 +272,9 @@ export const UserFilterListsCard: React.FC<UserFilterListsCardProps> = ({
               placeholder="https://example.com/filters.txt"
               value={newUrl}
               onChange={(e) => setNewUrl(e.target.value)}
-              disabled={adding}
+              disabled={adding || systemListsOnly}
               onKeyDown={(e) => {
-                if (e.key === "Enter") void handleAdd();
+                if (e.key === "Enter" && !systemListsOnly) void handleAdd();
               }}
             />
           </FormGroup>
@@ -257,7 +285,7 @@ export const UserFilterListsCard: React.FC<UserFilterListsCardProps> = ({
             text={t("account.userFilterLists.addBtn", "添加列表")}
             onClick={() => void handleAdd()}
             loading={adding}
-            disabled={!newUrl.trim() || adding}
+            disabled={!newUrl.trim() || adding || systemListsOnly}
             className="self-start sm:mt-0"
           />
         </div>

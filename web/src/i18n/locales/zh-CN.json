@@ -698,7 +698,8 @@
     "noUserSystemListsTitle": "暂无账号级与系统级列表",
     "noUserSystemListsDesc": "可在账号设置页面中添加应用于所有配置的账号级规则。",
     "userListNotice": "此列表为账号级规则并应用于所有配置。可在当前配置中停用；如需删除，请前往「账号」管理页面。",
-    "cannotDeleteUserListDesc": "账号级与系统级列表不可在配置中删除"
+    "cannotDeleteUserListDesc": "账号级与系统级列表不可在配置中删除",
+    "addListDisabledNotice": "列表增加已停用，详情请咨询管理员。"
   },
   "settings": {
     "dangerZone": "危险区域",

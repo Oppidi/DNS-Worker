@@ -698,7 +698,8 @@
     "noUserSystemListsTitle": "No user-level or system lists",
     "noUserSystemListsDesc": "You can add user-level rules in Account Settings to apply them across all profiles.",
     "userListNotice": "This is an account-level user rule applied to all profiles. You can disable it for this profile, or delete it in Account Settings.",
-    "cannotDeleteUserListDesc": "User and system lists cannot be deleted in profile settings"
+    "cannotDeleteUserListDesc": "User and system lists cannot be deleted in profile settings",
+    "addListDisabledNotice": "Adding filter lists is disabled. Please contact your administrator for details."
   },
   "settings": {
     "dangerZone": "Danger Zone",
