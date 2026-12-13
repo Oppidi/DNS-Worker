@@ -24,6 +24,7 @@ async function fetchWithPinnedDnsIfNode(
   const isHttps = parsed.protocol === "https:";
   const transport = isHttps ? await import("node:https") : await import("node:http");
   const { Readable } = await import("node:stream");
+  const zlib = await import("node:zlib");
 
   return new Promise<Response>((resolve, reject) => {
     const req = transport.request(
@@ -44,7 +45,30 @@ async function fetchWithPinnedDnsIfNode(
             resHeaders.set(k, v);
           }
         }
-        const webStream = Readable.toWeb(res) as unknown as ReadableStream<Uint8Array>;
+
+        const encoding = String(res.headers["content-encoding"] || "").toLowerCase().trim();
+        let bodyNodeStream: NodeJS.ReadableStream = res;
+        if (encoding === "gzip" || encoding === "x-gzip") {
+          const gunzip = zlib.createGunzip();
+          res.on("error", (err) => gunzip.destroy(err));
+          bodyNodeStream = res.pipe(gunzip);
+          resHeaders.delete("content-encoding");
+          resHeaders.delete("content-length");
+        } else if (encoding === "deflate") {
+          const inflate = zlib.createInflate();
+          res.on("error", (err) => inflate.destroy(err));
+          bodyNodeStream = res.pipe(inflate);
+          resHeaders.delete("content-encoding");
+          resHeaders.delete("content-length");
+        } else if (encoding === "br") {
+          const brotli = zlib.createBrotliDecompress();
+          res.on("error", (err) => brotli.destroy(err));
+          bodyNodeStream = res.pipe(brotli);
+          resHeaders.delete("content-encoding");
+          resHeaders.delete("content-length");
+        }
+
+        const webStream = Readable.toWeb(bodyNodeStream as any) as unknown as ReadableStream<Uint8Array>;
         resolve(
           new Response(webStream, {
             status: res.statusCode || 500,
