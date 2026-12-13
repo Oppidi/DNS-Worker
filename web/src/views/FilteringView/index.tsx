@@ -161,7 +161,7 @@ export const FilteringView: React.FC<FilteringViewProps> = ({ profileId, toaster
         const newLists = data as FilterList[];
         const current = newLists.find((l) => l.id === listId);
         const timestampUpdated = current && (current.last_synced_at ?? 0) !== (oldSyncTime ?? 0);
-        const serverDone = status && !status.syncing && attempts >= 1;
+        const serverDone = status && !status.syncing && status.stage === "done" && attempts >= 1;
 
         if (timestampUpdated || (serverDone && current?.last_synced_at)) {
           setSyncSingleProgress(100);

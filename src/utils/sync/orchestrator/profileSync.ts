@@ -235,7 +235,8 @@ export async function syncSingleListForProfile(
   profileId: string,
   listId: number,
   env: Env,
-  ctx: ExecutionContext
+  ctx: ExecutionContext,
+  force: boolean = false
 ): Promise<void> {
   const activeSync = inFlightSyncs.get(profileId);
   if (activeSync) {
@@ -261,7 +262,7 @@ export async function syncSingleListForProfile(
     "single",
     { syncing: true, type: "single", listId, stage: "preparing", current: 0, total: 1, percent: 10 },
     listId,
-    () => _executeSyncSingleListForProfile(profileId, listId, env, ctx)
+    () => _executeSyncSingleListForProfile(profileId, listId, env, ctx, force)
   );
 }
 
@@ -269,7 +270,8 @@ async function _executeSyncSingleListForProfile(
   profileId: string,
   listId: number,
   env: Env,
-  ctx: ExecutionContext
+  ctx: ExecutionContext,
+  force: boolean = false
 ): Promise<void> {
   const listModel = new ListModel(env.DB);
   const listBloomModel = new ListBloomModel(env.DB);
@@ -288,15 +290,17 @@ async function _executeSyncSingleListForProfile(
     const falsePositiveRate = Number(env.BLOOM_FALSE_POSITIVE_RATE) || 0.0001;
 
     updateInFlightProgress(profileId, { stage: "fetching", current: 0, total: 1, percent: 25 });
-    const { healthy } = await isGlobalListCacheHealthy(
-      list.url,
-      listModel,
-      listBloomModel,
-      maxDomains,
-      falsePositiveRate
-    );
+    const { healthy } = force
+      ? { healthy: false }
+      : await isGlobalListCacheHealthy(
+          list.url,
+          listModel,
+          listBloomModel,
+          maxDomains,
+          falsePositiveRate
+        );
     if (!healthy) {
-      await syncGlobalList(list.url, env, listModel, listBloomModel, now, { allowPartial: false });
+      await syncGlobalList(list.url, env, listModel, listBloomModel, now, { allowPartial: false, force });
     }
     updateInFlightProgress(profileId, { stage: "combining", current: 1, total: 1, percent: 75 });
 

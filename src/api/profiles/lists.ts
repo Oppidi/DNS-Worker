@@ -206,7 +206,7 @@ export async function handleProfileListsRequest(
       const list = await listModel.getListById(listId, profileId);
       if (!list) return new Response("List Not Found", { status: 404 });
 
-      ctx.waitUntil(syncSingleListForProfile(profileId, listId, env, ctx));
+      ctx.waitUntil(syncSingleListForProfile(profileId, listId, env, ctx, true));
       return new Response(JSON.stringify({ message: "List sync started", id: listId }), {
         status: 202,
         headers: { 'Content-Type': 'application/json' }
