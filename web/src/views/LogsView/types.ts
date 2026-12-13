@@ -22,6 +22,7 @@ export interface LogEntry {
   upstream?: string;
   upstream_protocol?: DnsRequestProtocol | string | null;
   latency?: number;
+  ttl?: number | null;
   dest_country_code?: string | null;
   dest_country?: string | null;
   dest_isp?: string | null;

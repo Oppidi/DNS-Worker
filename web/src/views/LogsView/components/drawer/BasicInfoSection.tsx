@@ -63,6 +63,16 @@ export const BasicInfoSection: React.FC<BasicInfoSectionProps> = ({
             value={selectedLog.latency ? `${selectedLog.latency} ms` : "-"}
           />
           <DetailItem
+            label={t("logs.detailTtl", "TTL")}
+            value={(() => {
+              const ttlVal = detailedLog?.ttl ?? selectedLog.ttl;
+              if (ttlVal !== undefined && ttlVal !== null) {
+                return `${ttlVal} s`;
+              }
+              return loading ? <Spinner size={12} /> : "-";
+            })()}
+          />
+          <DetailItem
             label={t("logs.detailAccessPoint")}
             value={
               (() => {

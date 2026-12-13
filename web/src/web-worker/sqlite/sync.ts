@@ -66,8 +66,8 @@ function upsertMemPlainRows(
       profile_id, timestamp, id, domain, client_ip, geo_country, answer,
       dest_geoip, dest_country_code, dest_country, dest_isp, ecs, upstream, reason,
       has_ciphertext, action, record_type, protocol, upstream_protocol, access_point_id, access_point_name,
-      latency, kem_key_id, kem_ct, last_accessed_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+      latency, ttl, kem_key_id, kem_ct, last_accessed_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
   `);
 
   try {
@@ -96,6 +96,7 @@ function upsertMemPlainRows(
         log.access_point_id || null,
         log.access_point_name || null,
         log.latency !== undefined ? log.latency : null,
+        log.ttl !== undefined && log.ttl !== null ? log.ttl : null,
         log.kem_key_id || null,
         log.kem_ct || null,
         now,
@@ -148,10 +149,10 @@ export function handleSyncBatch(payload: SyncBatchPayload): { inserted: number }
     const insertStmt = db.prepare(`
       INSERT OR REPLACE INTO main.local_logs (
         profile_id, timestamp, id, domain, record_type, protocol, action, reason,
-        client_ip, geo_country, answer, dest_geoip, ecs, upstream, upstream_protocol, latency,
+        client_ip, geo_country, answer, dest_geoip, ecs, upstream, upstream_protocol, latency, ttl,
         access_point_id, access_point_name, dest_country_code, dest_country, dest_isp,
         encrypt_version, kem_key_id, kem_ct, encrypted_payload
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
     `);
 
     try {
@@ -202,6 +203,7 @@ export function handleSyncBatch(payload: SyncBatchPayload): { inserted: number }
             null,
             log.upstream_protocol || null,
             log.latency !== undefined ? log.latency : null,
+            log.ttl !== undefined && log.ttl !== null ? log.ttl : null,
             log.access_point_id || null,
             log.access_point_name || null,
             null,
@@ -249,6 +251,7 @@ export function handleSyncBatch(payload: SyncBatchPayload): { inserted: number }
           log.upstream || null,
           log.upstream_protocol || null,
           log.latency !== undefined ? log.latency : null,
+          log.ttl !== undefined && log.ttl !== null ? log.ttl : null,
           log.access_point_id || null,
           log.access_point_name || null,
           log.dest_country_code || null,
