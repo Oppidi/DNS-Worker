@@ -76,9 +76,7 @@ export const ListDomainChecker: React.FC<ListDomainCheckerProps> = ({
     if (!result?.matchedEntry) return;
     setAllowing(true);
     try {
-      // Scope the exception to what was asked about rather than un-blocking parent wildcard siblings.
       await onAllowDomain(result.domain);
-      setAllowed(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {

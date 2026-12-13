@@ -33,8 +33,6 @@ export const preloadHeavyViews = () => {
 
 interface ProfileRoutesProps {
   selectedProfile: any;
-  prefilledRule: any;
-  setPrefilledRule: any;
   handleQuickAction: any;
   toasterRef: any;
   currentUser: any;
@@ -43,8 +41,6 @@ interface ProfileRoutesProps {
 
 export const ProfileRoutes = ({
   selectedProfile,
-  prefilledRule,
-  setPrefilledRule,
   handleQuickAction,
   toasterRef,
   currentUser,
@@ -65,15 +61,13 @@ export const ProfileRoutes = ({
         <Route path="setup" element={<Navigate to="/access-points/setup" replace />} />
         <Route
           path="filter"
-          element={<FilteringView profileId={id} toasterRef={toasterRef} />}
+          element={<FilteringView profileId={id} toasterRef={toasterRef} onQuickAction={handleQuickAction} />}
         />
         <Route
           path="rules"
           element={
             <RulesView
               profileId={id}
-              prefill={prefilledRule}
-              onPrefillUsed={() => setPrefilledRule(null)}
               toasterRef={toasterRef}
             />
           }

@@ -1,5 +1,6 @@
 import { Env, User, ExecutionContext } from "../../types";
 import { ListModel } from "../../models/list";
+import { SystemSettingsModel } from "../../models/systemSettings";
 import { ListBloomModel } from "../../models/listBloom";
 import { isSafeUrl } from "../../utils/validator";
 import { syncGlobalList, rebuildProfileBloom } from "../../utils/sync";
@@ -43,6 +44,13 @@ export async function handleUserListsRequest(
 
   // 2. POST /api/account/user-lists
   if (request.method === "POST") {
+    const systemListsOnly = await new SystemSettingsModel(env.DB).get("system_lists_only");
+    if (systemListsOnly === "true") {
+      return new Response(
+        JSON.stringify({ error: "User-added filter lists are disabled. Only system-level lists are supported." }),
+        { status: 403, headers: { "Content-Type": "application/json" } }
+      );
+    }
     let body: { url?: string };
     try {
       body = await request.json() as { url?: string };

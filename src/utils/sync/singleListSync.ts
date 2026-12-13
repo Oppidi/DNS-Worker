@@ -22,6 +22,8 @@ export interface SingleListSyncResult {
 export interface GlobalListSyncOptions {
   /** Whether a large list may pause at per-run segment budgets and save a resumable D1 checkpoint (default: false for single-call compatibility). */
   allowPartial?: boolean;
+  /** Whether to bypass ETag/Last-Modified conditional caching and partial checkpoints for a fresh re-fetch. */
+  force?: boolean;
 }
 
 function createEmptyStats(): ListMetadataStats {
@@ -144,7 +146,7 @@ export async function syncGlobalList(
   let rewriteCount = 0;
   let count = 0;
   let stats: ListMetadataStats = createEmptyStats();
-  let activeCheckpoint = existingCheckpoint;
+  let activeCheckpoint = options?.force ? null : existingCheckpoint;
 
   const clearCheckpointArtifacts = async (): Promise<void> => {
     if (typeof listModel.clearSyncState === "function") {
@@ -295,8 +297,8 @@ export async function syncGlobalList(
       }
     },
     {
-      etag: activeCheckpoint ? undefined : conditionalValidator?.etag,
-      lastModified: activeCheckpoint ? undefined : conditionalValidator?.lastModified,
+      etag: activeCheckpoint || options?.force ? undefined : conditionalValidator?.etag,
+      lastModified: activeCheckpoint || options?.force ? undefined : conditionalValidator?.lastModified,
       segmentBytes,
       startByteOffset: activeCheckpoint?.supports_range ? activeCheckpoint.next_byte_offset : 0,
       skipRules: activeCheckpoint && !activeCheckpoint.supports_range ? activeCheckpoint.skip_rules : 0,

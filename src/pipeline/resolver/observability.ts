@@ -97,6 +97,7 @@ export function recordSuccessAndCache(
             upstream: rawUpstreamUrl,
             upstream_protocol: upstreamProtocol ?? null,
             latency,
+            ttl: minTTL,
             ecs
           },
           settings,
@@ -108,12 +109,9 @@ export function recordSuccessAndCache(
         const isZeroRetention = Number(settings.log_retention_days) === 0;
         const hasE2ee = await hasProfileE2eeConfigured(context.env.DB, context.profileId);
 
-        // Zero-retention and E2EE profiles skip Worker in-memory DNS caching completely
-        if (!isZeroRetention && !hasE2ee) {
-          const maxCacheTtlSec = Math.max(
-            1,
-            Math.min(minTTL, MAX_DNS_CACHE_TTL_SEC)
-          );
+        // Zero-retention, E2EE profiles, and 0-TTL responses skip Worker in-memory DNS caching
+        if (!isZeroRetention && !hasE2ee && minTTL > 0) {
+          const maxCacheTtlSec = Math.min(minTTL, MAX_DNS_CACHE_TTL_SEC);
           const pauseExpiresMs =
             settings.pause_filtering?.enabled &&
             settings.pause_filtering?.expires_at &&

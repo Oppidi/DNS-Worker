@@ -698,7 +698,8 @@
     "noUserSystemListsTitle": "No hay listas de usuario o de sistema",
     "noUserSystemListsDesc": "Puede añadir reglas en la Configuración de Cuenta para aplicarlas a todos los perfiles.",
     "userListNotice": "Esta es una regla a nivel de cuenta aplicada a todos los perfiles. Puede desactivarse aquí o eliminarse en la Cuenta.",
-    "cannotDeleteUserListDesc": "Las listas de usuario y sistema no se pueden eliminar en el perfil"
+    "cannotDeleteUserListDesc": "Las listas de usuario y sistema no se pueden eliminar en el perfil",
+    "addListDisabledNotice": "La adición de listas de filtros está deshabilitada. Póngase en contacto con su administrador para obtener más detalles."
   },
   "settings": {
     "dangerZone": "Zona de peligro",
@@ -1402,7 +1403,11 @@
       "usersCount": "{{count}} usuarios",
       "resultSummaryWithFailed": "Total {{total}} usuario(s): Distribuido a {{added}} usuario(s), omitido(s) {{skipped}} usuario(s), y falló para {{failed}} usuario(s).",
       "failedUsers": "Usuarios fallidos",
-      "toastPartialSuccess": "Lista distribuida a {{added}} usuario(s); falló para {{failed}} usuario(s)"
+      "toastPartialSuccess": "Lista distribuida a {{added}} usuario(s); falló para {{failed}} usuario(s)",
+      "systemListsOnlyLabel": "Solo listas de filtros del sistema",
+      "systemListsOnlyDesc": "Si está activado, los usuarios no pueden añadir listas personalizadas; solo se admiten las listas distribuidas por el sistema.",
+      "systemListsOnlyEnabled": "Solo listas del sistema activado (listas de usuario deshabilitadas)",
+      "systemListsOnlyDisabled": "Solo listas del sistema desactivado (listas de usuario permitidas)"
     }
   },
   "system": {

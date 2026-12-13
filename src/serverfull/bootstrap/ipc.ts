@@ -4,6 +4,7 @@
  */
 
 import { registerActiveDnsSyncPublisher, applySyncedActiveDnsConnection } from '../../lib/activeDns';
+import { cacheUtils } from '../../utils/cache';
 import {
   registerProfileKeyInvalidatePublisher,
   invalidateProfileKeyCache,
@@ -73,6 +74,9 @@ export function registerWorkerIpcHandlers(): void {
       const payload = message as { profileKey?: unknown };
       if (typeof payload.profileKey === 'string') {
         invalidateProfileKeyCache(payload.profileKey, false);
+        if (typeof caches !== 'undefined' && caches && (caches as { default?: Cache }).default) {
+          void cacheUtils.delete((caches as { default: Cache }).default, `doh_key_v1:${payload.profileKey}`).catch(() => {});
+        }
       }
     } else if (msgType === 'AUTH_CACHE_INVALIDATE') {
       const payload = message as { sessionId?: unknown; userId?: unknown };

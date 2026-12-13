@@ -373,6 +373,7 @@ export interface ResolutionLog {
   dest_country?: string | null;
   dest_isp?: string | null;
   latency?: number;
+  ttl?: number | null;
   ecs?: string;
   upstream?: string;
   upstream_protocol?: DnsRequestProtocol | string | null;

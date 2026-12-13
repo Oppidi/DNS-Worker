@@ -19,6 +19,7 @@ export interface AuthConfig {
   invite_code_enabled?: boolean;
   max_users?: number | null;
   max_users_reached?: boolean;
+  system_lists_only?: boolean;
 }
 
 export interface PreloginPayload {

@@ -15,12 +15,6 @@ export interface Rule {
 
 export interface RulesViewProps {
   profileId: string;
-  prefill?: {
-    domain: string;
-    type: "ALLOW" | "BLOCK" | "REDIRECT";
-    recordType?: string;
-  } | null;
-  onPrefillUsed?: () => void;
   toasterRef?: React.RefObject<OverlayToaster | null>;
 }
 

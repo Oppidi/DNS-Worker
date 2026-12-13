@@ -512,6 +512,16 @@ export default defineConfig({
               },
               slug: 'advanced/compliance',
             },
+            {
+              label: 'Threat Model & Trust Boundaries',
+              translations: {
+                'zh-CN': '威胁模型与信任边界',
+                'zh-cn': '威胁模型与信任边界',
+                'zh-TW': '威脅模型與信任邊界',
+                'zh-tw': '威脅模型與信任邊界',
+              },
+              slug: 'advanced/threat-model',
+            },
           ],
         },
         {

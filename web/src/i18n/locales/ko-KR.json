@@ -698,7 +698,8 @@
     "noUserSystemListsTitle": "사용자 또는 시스템 목록이 없습니다",
     "noUserSystemListsDesc": "계정 설정 페이지에서 모든 프로필에 적용할 규칙을 추가할 수 있습니다.",
     "userListNotice": "모든 프로필에 적용되는 계정 수준의 사용자 규칙입니다. 이 프로필에서 비활성화하거나 계정 설정에서 삭제할 수 있습니다.",
-    "cannotDeleteUserListDesc": "사용자 및 시스템 목록은 프로필 설정에서 삭제할 수 없습니다"
+    "cannotDeleteUserListDesc": "사용자 및 시스템 목록은 프로필 설정에서 삭제할 수 없습니다",
+    "addListDisabledNotice": "필터 목록 추가가 비활성화되어 있습니다. 자세한 내용은 관리자에게 문의하세요."
   },
   "settings": {
     "dangerZone": "위험 구역",
@@ -1402,7 +1403,11 @@
       "usersCount": "{{count}}명의 사용자",
       "resultSummaryWithFailed": "총 {{total}}명: {{added}}명에게 배포 성공, {{skipped}}명 건너뜀, {{failed}}명 배포 실패.",
       "failedUsers": "배포 실패 사용자",
-      "toastPartialSuccess": "{{added}}명의 사용자에게 배포 완료, {{failed}}명 배포 실패"
+      "toastPartialSuccess": "{{added}}명의 사용자에게 배포 완료, {{failed}}명 배포 실패",
+      "systemListsOnlyLabel": "시스템 필터 목록만 허용",
+      "systemListsOnlyDesc": "활성화하면 사용자가 사용자 지정 필터 목록을 직접 추가할 수 없으며 시스템 배포 목록만 지원됩니다.",
+      "systemListsOnlyEnabled": "시스템 필터 목록 전용 모드가 활성화되었습니다(사용자 추가 차단)",
+      "systemListsOnlyDisabled": "시스템 필터 목록 전용 모드가 비활성화되었습니다(사용자 추가 허용)"
     }
   },
   "system": {

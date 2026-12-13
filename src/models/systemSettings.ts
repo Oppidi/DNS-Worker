@@ -15,6 +15,7 @@ const SECURITY_CRITICAL_SETTING_KEYS = new Set([
   "turnstile_enabled_signup",
   "turnstile_enabled_login",
   "max_users",
+  "system_lists_only",
 ]);
 
 type SystemSettingsInvalidatePublisher = (keys: string[]) => void;

@@ -321,7 +321,8 @@ export function rewriteDNSPacketTTL(raw: Uint8Array, ttl: number): Uint8Array {
   const qCount = (out[4] << 8) | out[5];
   const anCount = (out[6] << 8) | out[7];
   const nsCount = (out[8] << 8) | out[9];
-  const rrCount = anCount + nsCount;
+  const arCount = (out[10] << 8) | out[11];
+  const rrCount = anCount + nsCount + arCount;
 
   if (rrCount === 0) {
     return out;

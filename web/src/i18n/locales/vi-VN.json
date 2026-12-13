@@ -698,7 +698,8 @@
     "noUserSystemListsTitle": "Chưa có danh sách người dùng hoặc hệ thống",
     "noUserSystemListsDesc": "Bạn có thể thêm quy tắc trong cài đặt tài khoản để áp dụng cho tất cả cấu hình.",
     "userListNotice": "Đây là quy tắc cấp tài khoản áp dụng cho mọi cấu hình. Có thể tắt tại đây hoặc xóa trong Cài đặt tài khoản.",
-    "cannotDeleteUserListDesc": "Không thể xóa danh sách người dùng và hệ thống trong cấu hình"
+    "cannotDeleteUserListDesc": "Không thể xóa danh sách người dùng và hệ thống trong cấu hình",
+    "addListDisabledNotice": "Tính năng thêm danh sách bộ lọc đã bị tắt. Vui lòng liên hệ quản trị viên để biết chi tiết."
   },
   "settings": {
     "dangerZone": "Khu vực nguy hiểm",
@@ -1402,7 +1403,11 @@
       "usersCount": "{{count}} người dùng",
       "resultSummaryWithFailed": "Tổng cộng {{total}} người dùng: Đã phân phối tới {{added}} người dùng, bỏ qua {{skipped}}, và thất bại cho {{failed}} người dùng.",
       "failedUsers": "Người dùng thất bại",
-      "toastPartialSuccess": "Đã phân phối tới {{added}} người dùng; thất bại cho {{failed}} người dùng"
+      "toastPartialSuccess": "Đã phân phối tới {{added}} người dùng; thất bại cho {{failed}} người dùng",
+      "systemListsOnlyLabel": "Chỉ hỗ trợ danh sách bộ lọc hệ thống",
+      "systemListsOnlyDesc": "Khi bật, người dùng không thể tự thêm danh sách bộ lọc tùy chỉnh; chỉ hỗ trợ các danh sách do hệ thống phân phối.",
+      "systemListsOnlyEnabled": "Đã bật chế độ chỉ danh sách hệ thống (tắt tự thêm danh sách)",
+      "systemListsOnlyDisabled": "Đã tắt chế độ chỉ danh sách hệ thống (cho phép tự thêm danh sách)"
     }
   },
   "system": {

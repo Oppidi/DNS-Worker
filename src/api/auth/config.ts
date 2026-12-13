@@ -22,7 +22,8 @@ export async function handleAuthConfigRequest(request: Request, env: Env): Promi
       userCount,
       registrationEnabled,
       inviteCodeEnabled,
-      maxUsersSetting
+      maxUsersSetting,
+      systemListsOnly
     ] = await Promise.all([
       settingsModel.get('turnstile_site_key'),
       settingsModel.get('turnstile_enabled_signup'),
@@ -30,7 +31,8 @@ export async function handleAuthConfigRequest(request: Request, env: Env): Promi
       userModel.count().catch(() => 0),
       settingsModel.get('registration_enabled'),
       settingsModel.get('invite_code_enabled'),
-      settingsModel.get('max_users')
+      settingsModel.get('max_users'),
+      settingsModel.get('system_lists_only')
     ]);
     const hasUsers = userCount > 0;
     const rawMaxUsers = maxUsersSetting !== null ? maxUsersSetting : env.MAX_USERS;
@@ -46,7 +48,8 @@ export async function handleAuthConfigRequest(request: Request, env: Env): Promi
       registration_enabled: registrationEnabled !== 'false' && !isMaxUsersReached,
       invite_code_enabled: hasUsers && inviteCodeEnabled === 'true',
       max_users: maxUsers > 0 ? maxUsers : null,
-      max_users_reached: isMaxUsersReached
+      max_users_reached: isMaxUsersReached,
+      system_lists_only: systemListsOnly === 'true'
     }), {
       headers: {
         'Content-Type': 'application/json',

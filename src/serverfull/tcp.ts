@@ -16,6 +16,7 @@ import {
 } from './dnsCommon';
 
 const MAX_ACTIVE_TCP_SOCKETS = 2048;
+const MAX_TCP_SOCKETS_PER_IP = 64;
 
 export interface TcpServerOptions {
   port: number;
@@ -28,6 +29,7 @@ export class TcpDnsServer {
   private server: net.Server | null = null;
   private isRunning: boolean = false;
   private activeSockets = new Set<net.Socket>();
+  private activeSocketsPerIp = new Map<string, number>();
   private allowTcpQuery = createIpRateLimiter(120, 60, 10000);
 
   constructor(private options: TcpServerOptions) {}
@@ -37,13 +39,22 @@ export class TcpDnsServer {
       const { port, host } = this.options;
       try {
         this.server = net.createServer((socket: net.Socket) => {
-          if (this.activeSockets.size >= MAX_ACTIVE_TCP_SOCKETS) {
+          const remoteIp = socket.remoteAddress?.replace(/^::ffff:/, '') || '127.0.0.1';
+          const ipCount = this.activeSocketsPerIp.get(remoteIp) || 0;
+          if (this.activeSockets.size >= MAX_ACTIVE_TCP_SOCKETS || ipCount >= MAX_TCP_SOCKETS_PER_IP) {
             socket.destroy();
             return;
           }
           this.activeSockets.add(socket);
+          this.activeSocketsPerIp.set(remoteIp, ipCount + 1);
           socket.once('close', () => {
             this.activeSockets.delete(socket);
+            const cur = this.activeSocketsPerIp.get(remoteIp) || 0;
+            if (cur <= 1) {
+              this.activeSocketsPerIp.delete(remoteIp);
+            } else {
+              this.activeSocketsPerIp.set(remoteIp, cur - 1);
+            }
           });
           this.handleConnection(socket);
         });
@@ -98,11 +109,11 @@ export class TcpDnsServer {
     });
 
     attachLengthPrefixedDnsReader(socket, async (frame: Buffer) => {
-      if (frame.length < 12) {
-        return;
-      }
       if (!this.allowTcpQuery(remoteIp)) {
         socket.destroy();
+        return;
+      }
+      if (frame.length < 12) {
         return;
       }
       const rawBytes = new Uint8Array(frame.buffer, frame.byteOffset, frame.byteLength);

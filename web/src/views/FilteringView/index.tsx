@@ -11,7 +11,7 @@ import { ListDetailsDialog } from "./components/ListDetailsDialog";
 import { SyncProgressButton } from "./components/SyncProgressButton";
 import { PAGE_CONTAINER_STANDARD } from "../../constants/layout";
 import { useStickyHeaderTitle } from "../../layouts/HeaderTitleContext";
-import { getProfileLists, addCustomProfileList, deleteCustomProfileList, syncProfileLists, syncSingleProfileList, getProfileSyncStatus, toggleProfileList, addProfileRule } from "../../services";
+import { getProfileLists, addCustomProfileList, deleteCustomProfileList, syncProfileLists, syncSingleProfileList, getProfileSyncStatus, toggleProfileList, getAuthConfig } from "../../services";
 import { subscribeWebMcpDataChanged } from "../../webmcp";
 
 /**
@@ -51,7 +51,7 @@ function mergeUserAndSystemLists(rawLists: FilterList[]): FilterList[] {
   return Array.from(byUrl.values());
 }
 
-export const FilteringView: React.FC<FilteringViewProps> = ({ profileId, toasterRef }) => {
+export const FilteringView: React.FC<FilteringViewProps> = ({ profileId, toasterRef, onQuickAction }) => {
   const isMobile = useIsMobile();
   const [lists, setLists] = useState<FilterList[]>([]);
   const [newUrl, setNewUrl] = useState("");
@@ -65,6 +65,7 @@ export const FilteringView: React.FC<FilteringViewProps> = ({ profileId, toaster
   const headerTitleRef = useStickyHeaderTitle<HTMLDivElement>(t("filtering.title"));
 
   const [selectedList, setSelectedList] = useState<FilterList | null>(null);
+  const [systemListsOnly, setSystemListsOnly] = useState(false);
   const profileLists = useMemo(() => lists.filter((l) => l.scope === "profile"), [lists]);
   const userAndSystemLists = useMemo(() => mergeUserAndSystemLists(lists), [lists]);
 
@@ -160,7 +161,7 @@ export const FilteringView: React.FC<FilteringViewProps> = ({ profileId, toaster
         const newLists = data as FilterList[];
         const current = newLists.find((l) => l.id === listId);
         const timestampUpdated = current && (current.last_synced_at ?? 0) !== (oldSyncTime ?? 0);
-        const serverDone = status && !status.syncing && attempts >= 1;
+        const serverDone = status && !status.syncing && status.stage === "done" && attempts >= 1;
 
         if (timestampUpdated || (serverDone && current?.last_synced_at)) {
           setSyncSingleProgress(100);
@@ -310,17 +311,14 @@ export const FilteringView: React.FC<FilteringViewProps> = ({ profileId, toaster
   };
 
   /**
-   * Adds an ALLOW rule for a domain an external list blocks. The resolver
-   * checks the allow list before consulting the bloom filter, so the exception
-   * wins - and because rules live outside lists, it survives the next sync.
+   * Navigates to `/rules` with a prefilled wildcard ALLOW rule (`*.domain`)
+   * so the user can review and save the exception rule.
    */
   const allowDomain = async (domain: string) => {
-    await addProfileRule(profileId, { type: "ALLOW", pattern: domain });
-    toasterRef?.current?.show({
-      message: t("filtering.allowRuleAdded", "Exception added for {{domain}}", { domain }),
-      intent: Intent.SUCCESS,
-      icon: "tick",
-    });
+    const clean = domain.trim().replace(/\.$/, "");
+    const wildcardPattern = clean.startsWith("*.") ? clean : `*.${clean}`;
+    setSelectedList(null);
+    onQuickAction?.(wildcardPattern, "ALLOW");
   };
 
   const deleteList = async (id: number) => {
@@ -369,6 +367,9 @@ export const FilteringView: React.FC<FilteringViewProps> = ({ profileId, toaster
 
   useEffect(() => {
     void fetchData();
+    getAuthConfig()
+      .then((cfg) => setSystemListsOnly(Boolean(cfg?.system_lists_only)))
+      .catch(() => {});
   }, [fetchData]);
 
   // Auto-refresh filter list tables when an authorized WebMCP agent modifies lists or triggers sync
@@ -424,6 +425,14 @@ export const FilteringView: React.FC<FilteringViewProps> = ({ profileId, toaster
         syncing={syncing}
         loading={loading}
         lists={lists}
+        systemListsOnly={systemListsOnly}
+        onDisabledClick={() => {
+          toasterRef?.current?.show({
+            message: t("filtering.addListDisabledNotice", "列表增加已停用，详情请咨询管理员。"),
+            intent: Intent.WARNING,
+            icon: "warning-sign",
+          });
+        }}
       />
 
       <div className="mb-6">

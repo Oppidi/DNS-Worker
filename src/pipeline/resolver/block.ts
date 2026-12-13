@@ -141,6 +141,12 @@ export async function handleBlockOrRedirect(
   }
 
   const latency = Date.now() - context.startTime;
+  const blockMode = settings.block_mode || "NULL_IP";
+  const effectiveTtl =
+    overrideTtl ??
+    (action === "REDIRECT" || blockMode === "NULL_IP" || blockMode === "CUSTOM_IP"
+      ? 60
+      : 3600);
 
   context.ctx.waitUntil(
     (async () => {
@@ -159,6 +165,7 @@ export async function handleBlockOrRedirect(
             action,
             reason,
             answer: displayAnswer,
+            ttl: effectiveTtl,
             latency
           },
           settings,
@@ -171,5 +178,5 @@ export async function handleBlockOrRedirect(
     })()
   );
 
-  return { answer, ttl: overrideTtl ?? 3600, action, reason, latency };
+  return { answer, ttl: effectiveTtl, action, reason, latency };
 }

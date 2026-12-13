@@ -56,11 +56,9 @@ function distributeByWeight<T>(items: readonly T[], total: number, weights: read
   const weightSum = weights.reduce((acc, w) => acc + w, 0) || items.length;
   const counts = items.map((_, i) => Math.floor((total * (weights[i] ?? 1)) / weightSum));
   let assigned = counts.reduce((acc, c) => acc + c, 0);
-  let idx = 0;
-  while (assigned < total) {
-    counts[idx % counts.length] += 1;
-    assigned += 1;
-    idx += 1;
+  const remaining = Math.max(0, Math.min(items.length, Math.floor(total - assigned)));
+  for (let i = 0; i < remaining; i++) {
+    counts[i] += 1;
   }
   return counts;
 }
@@ -72,10 +70,13 @@ function distributeByWeight<T>(items: readonly T[], total: number, weights: read
 export function buildDemoAnalyticsPayload(
   options: DemoAnalyticsQueryOptions
 ): DemoAnalyticsResultPayload {
-  const safeUntil = Number.isFinite(options.until) ? Math.floor(options.until) : Math.floor(Date.now() / 1000);
-  const safeSince = Number.isFinite(options.since)
-    ? Math.min(Math.floor(options.since), safeUntil)
+  const maxEpochSec = 8_640_000_000;
+  const rawUntil = Number.isFinite(options.until) ? Math.floor(options.until) : Math.floor(Date.now() / 1000);
+  const safeUntil = Math.max(0, Math.min(maxEpochSec, rawUntil));
+  const rawSince = Number.isFinite(options.since)
+    ? Math.floor(options.since)
     : safeUntil - 3600;
+  const safeSince = Math.max(0, Math.min(safeUntil, rawSince));
   const bucketSec = resolveDemoAnalyticsBucketSec(options.range);
   const baseSeed = hashSeedString(`${options.profileId}|${options.accessPointId || "all"}`);
   const apScale = options.accessPointId ? 0.3 : 1;
@@ -96,7 +97,7 @@ export function buildDemoAnalyticsPayload(
   let totalBlock = 0;
   let totalRedirect = 0;
 
-  for (let ts = startBucket, idx = 0; ts <= endBucket; ts += effectiveStep, idx++) {
+  for (let ts = startBucket, idx = 0; ts <= endBucket && idx <= maxRenderedBuckets + 1; ts += effectiveStep, idx++) {
     const wave = 0.72 + 0.48 * (0.5 + 0.5 * Math.sin(idx * 0.55 + (baseSeed % 11)));
     const jitter = ((hashSeedString(`${baseSeed}:${ts}`) % 37) - 18) / 100;
     const factor = Math.max(0.35, (wave + jitter) * apScale * stepMultiplier);
