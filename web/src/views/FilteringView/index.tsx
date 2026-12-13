@@ -11,7 +11,7 @@ import { ListDetailsDialog } from "./components/ListDetailsDialog";
 import { SyncProgressButton } from "./components/SyncProgressButton";
 import { PAGE_CONTAINER_STANDARD } from "../../constants/layout";
 import { useStickyHeaderTitle } from "../../layouts/HeaderTitleContext";
-import { getProfileLists, addCustomProfileList, deleteCustomProfileList, syncProfileLists, syncSingleProfileList, getProfileSyncStatus, toggleProfileList, addProfileRule, getAuthConfig } from "../../services";
+import { getProfileLists, addCustomProfileList, deleteCustomProfileList, syncProfileLists, syncSingleProfileList, getProfileSyncStatus, toggleProfileList, getAuthConfig } from "../../services";
 import { subscribeWebMcpDataChanged } from "../../webmcp";
 
 /**
@@ -51,7 +51,7 @@ function mergeUserAndSystemLists(rawLists: FilterList[]): FilterList[] {
   return Array.from(byUrl.values());
 }
 
-export const FilteringView: React.FC<FilteringViewProps> = ({ profileId, toasterRef }) => {
+export const FilteringView: React.FC<FilteringViewProps> = ({ profileId, toasterRef, onQuickAction }) => {
   const isMobile = useIsMobile();
   const [lists, setLists] = useState<FilterList[]>([]);
   const [newUrl, setNewUrl] = useState("");
@@ -311,17 +311,14 @@ export const FilteringView: React.FC<FilteringViewProps> = ({ profileId, toaster
   };
 
   /**
-   * Adds an ALLOW rule for a domain an external list blocks. The resolver
-   * checks the allow list before consulting the bloom filter, so the exception
-   * wins - and because rules live outside lists, it survives the next sync.
+   * Navigates to `/rules` with a prefilled wildcard ALLOW rule (`*.domain`)
+   * so the user can review and save the exception rule.
    */
   const allowDomain = async (domain: string) => {
-    await addProfileRule(profileId, { type: "ALLOW", pattern: domain });
-    toasterRef?.current?.show({
-      message: t("filtering.allowRuleAdded", "Exception added for {{domain}}", { domain }),
-      intent: Intent.SUCCESS,
-      icon: "tick",
-    });
+    const clean = domain.trim().replace(/\.$/, "");
+    const wildcardPattern = clean.startsWith("*.") ? clean : `*.${clean}`;
+    setSelectedList(null);
+    onQuickAction?.(wildcardPattern, "ALLOW");
   };
 
   const deleteList = async (id: number) => {

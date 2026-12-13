@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Intent, type OverlayToaster } from "@blueprintjs/core";
 import type { TFunction } from "i18next";
 import type { Rule, ProfileSettings, RulesViewProps } from "../types";
@@ -93,6 +94,8 @@ export function useRulesManager({
   toasterRef,
   t,
 }: UseRulesManagerParams): UseRulesManagerResult {
+  const [searchParams] = useSearchParams();
+  const appliedQueryPrefillRef = useRef<string | null>(null);
   const [rules, setRules] = useState<Rule[]>([]);
   const [settings, setSettings] = useState<ProfileSettings | null>(null);
   const [loading, setLoading] = useState(true);
@@ -149,6 +152,30 @@ export function useRulesManager({
   }, [substituteDomain]);
 
   useEffect(() => {
+    const queryDomain = searchParams.get("domain");
+    const rawType = searchParams.get("type")?.toUpperCase();
+    const queryType: "ALLOW" | "BLOCK" | "REDIRECT" | null =
+      rawType === "ALLOW" || rawType === "BLOCK" || rawType === "REDIRECT" ? rawType : null;
+    const queryRecordType = searchParams.get("recordType") || undefined;
+    const querySignature = queryDomain ? `${queryDomain}|${queryType || "ALLOW"}|${queryRecordType || ""}` : null;
+
+    if (queryDomain && querySignature && appliedQueryPrefillRef.current !== querySignature) {
+      appliedQueryPrefillRef.current = querySignature;
+      setNewRule({
+        type: queryType || "ALLOW",
+        pattern: queryDomain,
+        include_subdomains: false,
+        v_a: queryRecordType === "A" ? "0.0.0.0" : "",
+        v_aaaa: queryRecordType === "AAAA" ? "::" : "",
+        v_txt: queryRecordType === "TXT" ? "Pre-filled" : "",
+        v_cname: queryRecordType === "CNAME" ? "target.com" : "",
+      });
+      setTimeout(() => {
+        document.getElementById("rule-pattern")?.focus();
+      }, 100);
+      return;
+    }
+
     if (prefill) {
       setNewRule({
         type: prefill.type,
@@ -161,7 +188,7 @@ export function useRulesManager({
       });
       onPrefillUsed?.();
     }
-  }, [prefill, onPrefillUsed]);
+  }, [searchParams, prefill, onPrefillUsed]);
 
   const fetchRules = useCallback(async (): Promise<void> => {
     setLoading(true);

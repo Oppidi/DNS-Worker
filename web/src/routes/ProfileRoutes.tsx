@@ -65,7 +65,7 @@ export const ProfileRoutes = ({
         <Route path="setup" element={<Navigate to="/access-points/setup" replace />} />
         <Route
           path="filter"
-          element={<FilteringView profileId={id} toasterRef={toasterRef} />}
+          element={<FilteringView profileId={id} toasterRef={toasterRef} onQuickAction={handleQuickAction} />}
         />
         <Route
           path="rules"

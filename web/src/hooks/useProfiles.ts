@@ -136,10 +136,15 @@ export function useProfiles(isLoggedIn: boolean | null) {
     type: "ALLOW" | "BLOCK" | "REDIRECT",
     recordType?: string
   ) => {
-    setPrefilledRule({ domain, type, recordType });
     const profileId = selectedProfile?.id || location.pathname.split("/")[2];
     if (profileId) {
-      navigate(`/dash/${profileId}/rules`);
+      const params = new URLSearchParams();
+      params.set("domain", domain);
+      params.set("type", type);
+      if (recordType) {
+        params.set("recordType", recordType);
+      }
+      navigate(`/dash/${profileId}/rules?${params.toString()}`);
     }
   };
 
