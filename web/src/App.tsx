@@ -62,8 +62,6 @@ function App() {
     newProfileName,
     setNewProfileName,
     createError,
-    prefilledRule,
-    setPrefilledRule,
     fetchProfiles,
     handleCreateProfile,
     handleRenameProfile,
@@ -226,8 +224,6 @@ function App() {
             element={wrapMainLayout(
               <ProfileRoutes
                 selectedProfile={selectedProfile}
-                prefilledRule={prefilledRule}
-                setPrefilledRule={setPrefilledRule}
                 handleQuickAction={handleQuickAction}
                 toasterRef={toasterRef}
                 currentUser={currentUser}

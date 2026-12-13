@@ -33,8 +33,6 @@ export const preloadHeavyViews = () => {
 
 interface ProfileRoutesProps {
   selectedProfile: any;
-  prefilledRule: any;
-  setPrefilledRule: any;
   handleQuickAction: any;
   toasterRef: any;
   currentUser: any;
@@ -43,8 +41,6 @@ interface ProfileRoutesProps {
 
 export const ProfileRoutes = ({
   selectedProfile,
-  prefilledRule,
-  setPrefilledRule,
   handleQuickAction,
   toasterRef,
   currentUser,
@@ -72,8 +68,6 @@ export const ProfileRoutes = ({
           element={
             <RulesView
               profileId={id}
-              prefill={prefilledRule}
-              onPrefillUsed={() => setPrefilledRule(null)}
               toasterRef={toasterRef}
             />
           }

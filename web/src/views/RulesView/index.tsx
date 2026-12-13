@@ -21,8 +21,6 @@ import { useStickyHeaderTitle } from "../../layouts/HeaderTitleContext";
  */
 export const RulesView: React.FC<RulesViewProps> = ({
   profileId,
-  prefill,
-  onPrefillUsed,
   toasterRef,
 }) => {
   const { t } = useTranslation();
@@ -30,8 +28,6 @@ export const RulesView: React.FC<RulesViewProps> = ({
   const headerTitleRef = useStickyHeaderTitle<HTMLDivElement>(t("rules.title"));
   const manager = useRulesManager({
     profileId,
-    prefill,
-    onPrefillUsed,
     toasterRef,
     t,
   });

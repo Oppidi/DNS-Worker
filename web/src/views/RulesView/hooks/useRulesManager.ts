@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Intent, type OverlayToaster } from "@blueprintjs/core";
 import type { TFunction } from "i18next";
-import type { Rule, ProfileSettings, RulesViewProps } from "../types";
+import type { Rule, ProfileSettings } from "../types";
 import { downloadAdGuardRulesList } from "../utils/adguardExport";
 import {
   getProfileRules,
@@ -38,8 +38,6 @@ const INITIAL_NEW_RULE: NewRuleDraft = {
 
 export interface UseRulesManagerParams {
   profileId: string;
-  prefill?: RulesViewProps["prefill"];
-  onPrefillUsed?: () => void;
   toasterRef?: React.RefObject<OverlayToaster | null>;
   t: TFunction;
 }
@@ -89,8 +87,6 @@ export interface UseRulesManagerResult {
  */
 export function useRulesManager({
   profileId,
-  prefill,
-  onPrefillUsed,
   toasterRef,
   t,
 }: UseRulesManagerParams): UseRulesManagerResult {
@@ -173,22 +169,8 @@ export function useRulesManager({
       setTimeout(() => {
         document.getElementById("rule-pattern")?.focus();
       }, 100);
-      return;
     }
-
-    if (prefill) {
-      setNewRule({
-        type: prefill.type,
-        pattern: prefill.domain,
-        include_subdomains: false,
-        v_a: prefill.recordType === "A" ? "0.0.0.0" : "",
-        v_aaaa: prefill.recordType === "AAAA" ? "::" : "",
-        v_txt: prefill.recordType === "TXT" ? "Pre-filled" : "",
-        v_cname: prefill.recordType === "CNAME" ? "target.com" : "",
-      });
-      onPrefillUsed?.();
-    }
-  }, [searchParams, prefill, onPrefillUsed]);
+  }, [searchParams]);
 
   const fetchRules = useCallback(async (): Promise<void> => {
     setLoading(true);

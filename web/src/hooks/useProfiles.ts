@@ -11,15 +11,9 @@ import {
 import { formatApiErrorMessage } from "../utils/auth";
 import type { Profile } from "../services";
 
-interface PrefilledRule {
-  domain: string;
-  type: "ALLOW" | "BLOCK" | "REDIRECT";
-  recordType?: string;
-}
-
 /**
  * Custom hook managing profiles list, selected profile,
- * dialog states, prefilled rules, and profile CRUD operations.
+ * dialog states, and profile CRUD operations.
  *
  * @param isLoggedIn - Auth status from useAuth hook.
  */
@@ -32,9 +26,6 @@ export function useProfiles(isLoggedIn: boolean | null) {
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [newProfileName, setNewProfileName] = useState("");
   const [createError, setCreateError] = useState("");
-
-  // Quick Action / Prefilled Rule states
-  const [prefilledRule, setPrefilledRule] = useState<PrefilledRule | null>(null);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -158,8 +149,6 @@ export function useProfiles(isLoggedIn: boolean | null) {
     setNewProfileName,
     createError,
     setCreateError,
-    prefilledRule,
-    setPrefilledRule,
     fetchProfiles,
     handleCreateProfile,
     handleRenameProfile,
