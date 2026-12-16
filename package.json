@@ -57,6 +57,7 @@
     "test:distribute-filter": "tsx test/test_distribute_filter.ts",
     "test:inactivity": "tsx test/test_inactivity_policy.ts",
     "test:quad9": "tsx test/test_quad9_transport.ts",
+    "test:dnssec": "tsx test/test_classic_dnssec.ts",
     "test:sync-optimizations": "tsx test/test_sync_optimizations.ts",
     "test:segmented-sync": "tsx test/test_segmented_worker_sync.ts",
     "test:serverfull": "tsx test/test_serverfull.ts",
