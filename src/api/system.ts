@@ -65,9 +65,9 @@ function isIpOrLocalHostname(hostname: string): boolean {
 }
 
 /**
- * Determines whether the current dashboard hostname is proxied behind Cloudflare CDN edge IPs.
+ * Determines whether the current dashboard hostname resolves to Cloudflare CDN proxy IPs.
  */
-async function isCloudflareProxiedHost(hostname: string, request: Request, env: Env): Promise<boolean> {
+async function isCloudflareProxiedHost(hostname: string, env: Env): Promise<boolean> {
   const cleanHost = hostname.trim().toLowerCase();
   if (isIpOrLocalHostname(cleanHost)) {
     return false;
@@ -89,14 +89,9 @@ async function isCloudflareProxiedHost(hostname: string, request: Request, env: 
     const allIps = [...v4, ...v6];
     if (allIps.length > 0) {
       isCf = allIps.some((ip) => isCloudflareIp(ip));
-    } else {
-      // Fallback when outbound DNS is unreachable on Cloudflare Workers edge
-      const cf = (request as { cf?: unknown }).cf;
-      isCf = !detectServerfullMode(env) && Boolean(cf) && request.headers.has('cf-ray');
     }
   } catch {
-    const cf = (request as { cf?: unknown }).cf;
-    isCf = !detectServerfullMode(env) && Boolean(cf) && request.headers.has('cf-ray');
+    isCf = false;
   }
 
   if (cfDomainCache.size >= 200) {
@@ -220,7 +215,9 @@ export async function handleSystemRequest(request: Request, env: Env): Promise<R
       }
     }
 
-    const isCloudflareDomain = await isCloudflareProxiedHost(url.hostname, request, env);
+    const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim().replace(/:\d+$/, '');
+    const effectiveHost = forwardedHost && !isIpOrLocalHostname(forwardedHost) ? forwardedHost : url.hostname;
+    const isCloudflareDomain = await isCloudflareProxiedHost(effectiveHost, env);
 
     return new Response(JSON.stringify({
       ip: clientIp,

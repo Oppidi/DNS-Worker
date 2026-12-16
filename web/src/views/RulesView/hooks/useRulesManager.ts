@@ -13,6 +13,7 @@ import {
   deleteProfileRulesBulk,
   toggleProfileRulesBulk,
   getClientInfo,
+  resolveDomainWithCloudflareCheck,
 } from "../../../services";
 import { subscribeWebMcpDataChanged } from "../../../webmcp";
 
@@ -110,14 +111,24 @@ export function useRulesManager({
   const [isPromptOpen, setIsPromptOpen] = useState(false);
 
   useEffect(() => {
-    getClientInfo()
-      .then((info) => {
+    let active = true;
+    Promise.all([
+      getClientInfo(),
+      resolveDomainWithCloudflareCheck(window.location.hostname),
+    ])
+      .then(([info, resolved]) => {
+        if (!active) return;
         if (info.substituteDomain) {
           setSubstituteDomain(info.substituteDomain);
         }
-        setIsCloudflareDomain(Boolean(info.isCloudflareDomain));
+        setIsCloudflareDomain(
+          info.isDemoMode ? Boolean(info.isCloudflareDomain) : Boolean(resolved.isCloudflare)
+        );
       })
-      .catch((e) => console.warn("Failed to fetch clientInfo for substituteDomain:", e));
+      .catch((e) => console.warn("Failed to fetch clientInfo/CF status for substituteDomain:", e));
+    return () => {
+      active = false;
+    };
   }, []);
 
   const hasSelfRedirect = useMemo(() => {
