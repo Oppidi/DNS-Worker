@@ -24,6 +24,7 @@ import { useIsMobile } from "../../hooks/useIsMobile";
 import { PAGE_CONTAINER_STANDARD } from "../../constants/layout";
 import { useStickyHeaderTitle } from "../../layouts/HeaderTitleContext";
 import { UserRoleBadge } from "../../components/UserRoleBadge";
+import { AccountSkeleton } from "../../components/skeletons";
 
 export interface AccountViewProps {
   onSavingChange?: (saving: boolean) => void;
@@ -150,8 +151,9 @@ export const AccountView: React.FC<AccountViewProps> = ({ onSavingChange, toaste
     fetchMe();
   }, [fetchMe]);
 
-  if (loading)
-    return <div className="p-8 text-center">{t("common.loading")}</div>;
+  if (loading) {
+    return <AccountSkeleton isMobile={isMobile} />;
+  }
 
   return (
     <div className={clsx(PAGE_CONTAINER_STANDARD, "mx-auto space-y-8", isMobile ? "p-0" : "px-8")}>

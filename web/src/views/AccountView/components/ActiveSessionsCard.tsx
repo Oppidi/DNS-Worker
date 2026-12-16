@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { Card, Elevation, H4, Tag, Button, Intent, HTMLTable, Spinner, Alert } from "@blueprintjs/core";
+import { Card, Elevation, H4, Tag, Button, Intent, HTMLTable, Alert } from "@blueprintjs/core";
 import { Monitor, RefreshCw, LogOut } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatDateTime } from "../../../utils/date";
 import { getSessions, revokeSession, revokeOtherSessions } from "../../../services";
 import type { SessionInfo } from "../../../services";
 import { UserAgentDisplay } from "./UserAgentDisplay";
+import { ActiveSessionsSkeleton } from "../../../components/skeletons";
 
 interface ActiveSessionsCardProps {
   hoveredSessionId?: string | null;
@@ -101,9 +102,7 @@ export const ActiveSessionsCard: React.FC<ActiveSessionsCardProps> = ({
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-4">
-          <Spinner size={24} />
-        </div>
+        <ActiveSessionsSkeleton />
       ) : sessions.length === 0 ? (
         <p className="text-sm text-gray-500 text-center py-4">
           {t("account.sessions.empty", "No active sessions found.")}

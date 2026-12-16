@@ -1,5 +1,5 @@
 import React from "react";
-import { Section, SectionCard, Tag, Intent, Spinner } from "@blueprintjs/core";
+import { Section, SectionCard, Tag, Intent } from "@blueprintjs/core";
 import { Activity, Lock } from "lucide-react";
 import { clsx } from "clsx";
 import { useTranslation } from "react-i18next";
@@ -8,6 +8,7 @@ import type { LogEntry } from "../../types";
 import { DetailItem } from "./DetailItem";
 import { RequestProtocolBadge, deriveUpstreamProtocol } from "../RequestProtocolBadge";
 import { DomainIcon } from "../../../../components/DomainIcon";
+import { Skeleton } from "../../../../components/skeletons";
 
 export interface BasicInfoSectionProps {
   selectedLog: LogEntry;
@@ -69,7 +70,7 @@ export const BasicInfoSection: React.FC<BasicInfoSectionProps> = ({
               if (ttlVal !== undefined && ttlVal !== null) {
                 return `${ttlVal} s`;
               }
-              return loading ? <Spinner size={12} /> : "-";
+              return loading ? <Skeleton className="h-3.5 w-12 inline-block" /> : "-";
             })()}
           />
           <DetailItem
@@ -92,7 +93,7 @@ export const BasicInfoSection: React.FC<BasicInfoSectionProps> = ({
                   return <span className="font-mono text-xs">{apId}</span>;
                 }
                 if (loading) {
-                  return <Spinner size={12} />;
+                  return <Skeleton className="h-3.5 w-20 inline-block" />;
                 }
                 return "-";
               })()
@@ -101,7 +102,7 @@ export const BasicInfoSection: React.FC<BasicInfoSectionProps> = ({
           <DetailItem
             label={t("logs.detailProfile")}
             value={
-              detailedLog?.profile_name || detailedLog?.client_ip || selectedLog.client_ip || (loading ? <Spinner size={12} /> : "-")
+              detailedLog?.profile_name || detailedLog?.client_ip || selectedLog.client_ip || (loading ? <Skeleton className="h-3.5 w-20 inline-block" /> : "-")
             }
           />
           <DetailItem
@@ -132,7 +133,7 @@ export const BasicInfoSection: React.FC<BasicInfoSectionProps> = ({
               const upstreamProtoVal =
                 detailedLog?.upstream_protocol || selectedLog.upstream_protocol;
               if (!upstreamVal) {
-                return loading ? <Spinner size={12} /> : "-";
+                return loading ? <Skeleton className="h-3.5 w-28 inline-block" /> : "-";
               }
               const upstreamProtocol = upstreamProtoVal || deriveUpstreamProtocol(upstreamVal);
               return (
@@ -150,7 +151,7 @@ export const BasicInfoSection: React.FC<BasicInfoSectionProps> = ({
           />
           <DetailItem
             label={t("logs.detailECS")}
-            value={detailedLog?.ecs || selectedLog.ecs || (loading ? <Spinner size={12} /> : "-")}
+            value={detailedLog?.ecs || selectedLog.ecs || (loading ? <Skeleton className="h-3.5 w-24 inline-block" /> : "-")}
             italic
           />
           <DetailItem

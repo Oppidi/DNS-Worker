@@ -8,11 +8,10 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
   getDefaultDbPath,
-  getDefaultDataDir,
-  getDefaultConfigDir,
   getDefaultConfigFilePath,
   loadEnvFiles,
-  getLoadedEnvFiles
+  getLoadedEnvFiles,
+  getServerfullConfig
 } from '../config';
 import {
   DEFAULT_ENV_SERVERFULL_TEMPLATE,
@@ -323,7 +322,19 @@ export function handleConfigCommand(subAction: string, targetArg?: string): void
   // Default: 'show'
   loadEnvFiles();
   const loaded = getLoadedEnvFiles();
-  const loadedText = loaded.length > 0 ? loaded[0] : 'None (Using built-in presets & defaults)';
+  const loadedConfigText = loaded.length > 0 ? loaded.join(', ') : 'None (Using built-in presets & defaults)';
+
+  const { config: resolvedConfig } = getServerfullConfig();
+  let loadedDataText: string;
+  if (resolvedConfig.databaseService === 'Turso') {
+    loadedDataText = resolvedConfig.tursoDatabaseUrl
+      ? `Turso (${resolvedConfig.tursoDatabaseUrl})`
+      : 'None (Turso configured without URL)';
+  } else {
+    loadedDataText = fs.existsSync(resolvedConfig.dbPath)
+      ? resolvedConfig.dbPath
+      : `None (Not initialized yet: ${resolvedConfig.dbPath})`;
+  }
 
   const banner = formatBanner({
     title: 'DNS Worker Configuration Summary',
@@ -334,11 +345,10 @@ export function handleConfigCommand(subAction: string, targetArg?: string): void
   const section = formatKeyValueSection({
     title: '\nActive Configuration Paths:',
     items: [
-      { label: 'Persistent Data Dir', value: getDefaultDataDir() },
-      { label: 'Config Directory', value: getDefaultConfigDir() },
+      { label: 'Default Data Path', value: getDefaultDbPath() },
+      { label: 'Loaded Data Files', value: loadedDataText },
       { label: 'Default Config Path', value: getDefaultConfigFilePath() },
-      { label: 'Default SQLite Path', value: getDefaultDbPath() },
-      { label: 'Loaded Config Files', value: loadedText }
+      { label: 'Loaded Config Files', value: loadedConfigText }
     ]
   });
 

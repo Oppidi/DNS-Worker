@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useCallback } from "react";
-import { Intent, Callout, Button, Spinner } from "@blueprintjs/core";
+import { Intent, Callout, Button } from "@blueprintjs/core";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { Settings2 } from "lucide-react";
@@ -14,6 +14,7 @@ import { AccessPointCard } from "./components/AccessPointCard";
 import { DohUrlCard } from "./components/DohUrlCard";
 import { SetupTabs } from "./components/SetupTabs";
 import { PAGE_CONTAINER_STANDARD } from "../../constants/layout";
+import { SetupGuideSkeleton } from "../../components/skeletons";
 import { resolveSetupTabForDeviceType, type SetupTabId } from "../../constants/deviceTypes";
 import type { AccessPoint } from "../../types/auth";
 import {
@@ -23,6 +24,7 @@ import {
   getAccessPoints,
   getDomainGeoLocation,
   resolveDomainDnsIps,
+  resolveDomainWithCloudflareCheck,
   isDummyOrPlaceholderDomain,
 } from "../../services";
 import { subscribeWebMcpDataChanged } from "../../webmcp";
@@ -118,6 +120,7 @@ export const SetupView: React.FC<SetupViewProps> = ({ profiles, toasterRef }) =>
   const [traceInfo, setTraceInfo] = useState<{ colo: string; raw: string } | null>(null);
   const [edgeLocation, setEdgeLocation] = useState<string | null>(null);
   const [siteDomainIps, setSiteDomainIps] = useState<{ ipv4: string[]; ipv6: string[] }>({ ipv4: [], ipv6: [] });
+  const [isSiteCloudflare, setIsSiteCloudflare] = useState<boolean>(false);
   const [substituteDomainIps, setSubstituteDomainIps] = useState<{ ipv4: string[]; ipv6: string[] }>({ ipv4: [], ipv6: [] });
   const [verifyResult, setVerifyResult] = useState<{ success: boolean; profileMatch: boolean } | null>(null);
 
@@ -148,7 +151,9 @@ export const SetupView: React.FC<SetupViewProps> = ({ profiles, toasterRef }) =>
             ipv6: sub.ipv6List && sub.ipv6List.length > 0 ? sub.ipv6List : sub.ipv6 ? [sub.ipv6] : [],
           };
           setSiteDomainIps(demoIps);
-          if (clientData.isCloudflareDomain) {
+          const demoIsCf = Boolean(clientData.isCloudflareDomain);
+          setIsSiteCloudflare(demoIsCf);
+          if (demoIsCf) {
             setSubstituteDomainIps(demoIps);
           } else {
             setSubstituteDomainIps({ ipv4: [], ipv6: [] });
@@ -220,37 +225,50 @@ export const SetupView: React.FC<SetupViewProps> = ({ profiles, toasterRef }) =>
 
       const siteHost = window.location.hostname || "";
       if (siteHost && siteHost !== "localhost") {
-        resolveDomainDnsIps(siteHost)
-          .then((ips) => {
-            setSiteDomainIps(ips);
-          })
-          .catch((e) => console.warn("Failed resolving current site domain DNS IPs:", e));
-      } else {
-        setSiteDomainIps({ ipv4: [], ipv6: [] });
-      }
+        resolveDomainWithCloudflareCheck(siteHost)
+          .then((resolved) => {
+            if (resolved.ipv4.length > 0 || resolved.ipv6.length > 0) {
+              setSiteDomainIps({ ipv4: resolved.ipv4, ipv6: resolved.ipv6 });
+            } else {
+              void resolveDomainDnsIps(siteHost)
+                .then((ips) => setSiteDomainIps(ips))
+                .catch(() => {});
+            }
 
-      if (clientData.isCloudflareDomain) {
-        const targetSubstituteDomain = clientData.substituteDomain || "www.wto.org";
-        getSubstituteInfo()
-          .then((sub) => {
-            setSubstituteDomainIps((prev) => {
-              if (prev.ipv4.length > 0 || prev.ipv6.length > 0) return prev;
-              return {
-                ipv4: sub.ip ? [sub.ip] : [],
-                ipv6: sub.ipv6 ? [sub.ipv6] : [],
-              };
-            });
-          })
-          .catch(() => {});
+            setIsSiteCloudflare(resolved.isCloudflare);
+            if (resolved.isCloudflare) {
+              const targetSubstituteDomain = clientData.substituteDomain || "www.wto.org";
+              getSubstituteInfo()
+                .then((sub) => {
+                  setSubstituteDomainIps((prev) => {
+                    if (prev.ipv4.length > 0 || prev.ipv6.length > 0) return prev;
+                    return {
+                      ipv4: sub.ip ? [sub.ip] : [],
+                      ipv6: sub.ipv6 ? [sub.ipv6] : [],
+                    };
+                  });
+                })
+                .catch(() => {});
 
-        resolveDomainDnsIps(targetSubstituteDomain)
-          .then((ips) => {
-            if (ips.ipv4.length > 0 || ips.ipv6.length > 0) {
-              setSubstituteDomainIps(ips);
+              resolveDomainDnsIps(targetSubstituteDomain)
+                .then((ips) => {
+                  if (ips.ipv4.length > 0 || ips.ipv6.length > 0) {
+                    setSubstituteDomainIps(ips);
+                  }
+                })
+                .catch((e) => console.warn("Failed resolving substitute domain DNS IPs:", e));
+            } else {
+              setSubstituteDomainIps({ ipv4: [], ipv6: [] });
             }
           })
-          .catch((e) => console.warn("Failed resolving substitute domain DNS IPs:", e));
+          .catch((e) => {
+            console.warn("Failed resolving current site domain DNS IPs:", e);
+            setIsSiteCloudflare(false);
+            setSubstituteDomainIps({ ipv4: [], ipv6: [] });
+          });
       } else {
+        setSiteDomainIps({ ipv4: [], ipv6: [] });
+        setIsSiteCloudflare(false);
         setSubstituteDomainIps({ ipv4: [], ipv6: [] });
       }
 
@@ -290,8 +308,8 @@ export const SetupView: React.FC<SetupViewProps> = ({ profiles, toasterRef }) =>
       }
     }
 
-    if (clientInfo?.isCloudflareDomain) {
-      const domainLabel = clientInfo.substituteDomain || "www.wto.org";
+    if (isSiteCloudflare) {
+      const domainLabel = clientInfo?.substituteDomain || "www.wto.org";
       for (const ip of (substituteDomainIps.ipv4 || []).slice(0, 2)) {
         list.push({
           ip,
@@ -307,7 +325,7 @@ export const SetupView: React.FC<SetupViewProps> = ({ profiles, toasterRef }) =>
     }
 
     return list;
-  }, [siteDomainIps, substituteDomainIps, clientInfo?.isCloudflareDomain, clientInfo?.substituteDomain, displayHostname]);
+  }, [siteDomainIps, substituteDomainIps, isSiteCloudflare, clientInfo?.substituteDomain, displayHostname]);
 
   return (
     <div className={`mx-auto space-y-8 pb-24 ${isMobile ? "p-1" : `px-8 ${PAGE_CONTAINER_STANDARD}`}`}>
@@ -331,9 +349,7 @@ export const SetupView: React.FC<SetupViewProps> = ({ profiles, toasterRef }) =>
       />
 
       {loadingAccessPoints ? (
-        <div className="flex justify-center p-8">
-          <Spinner size={28} />
-        </div>
+        <SetupGuideSkeleton />
       ) : accessPoints.length === 0 ? (
         <Callout
           intent={Intent.WARNING}

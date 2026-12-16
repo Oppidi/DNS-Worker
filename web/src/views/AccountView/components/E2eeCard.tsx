@@ -2,9 +2,9 @@ import React, { useRef } from "react";
 import {
   Card,
   Elevation,
-  OverlayToaster,
-  Spinner
+  OverlayToaster
 } from "@blueprintjs/core";
+import { E2eeCardSkeleton } from "../../../components/skeletons";
 import { useTranslation } from "react-i18next";
 import type { UserInfo } from "../types";
 import { useE2eeCardState } from "./e2ee/hooks/useE2eeCardState";
@@ -88,9 +88,7 @@ export const E2eeCard: React.FC<E2eeCardProps> = ({ user, onRefresh }) => {
         </p>
 
         {loading ? (
-          <div className="flex items-center justify-center p-6">
-            <Spinner size={20} />
-          </div>
+          <E2eeCardSkeleton />
         ) : !status?.hasKeys ? (
           /* Prompt for existing users without keypairs */
           <InitKeyCallout

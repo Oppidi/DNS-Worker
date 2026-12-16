@@ -7,13 +7,13 @@ import {
   MenuDivider,
   Intent,
   InputGroup,
-  Spinner,
 } from "@blueprintjs/core";
 import { Network } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { getProfileAnalytics } from "../../../services";
 import { localDb } from "../../../services/localDb";
 import type { TimeRange } from "../types";
+import { SkeletonText } from "../../../components/skeletons";
 
 export interface IspFilterProps {
   profileId: string;
@@ -163,9 +163,8 @@ export const IspFilter: React.FC<IspFilterProps> = ({
       </div>
       <Menu className="max-h-64 overflow-y-auto">
         {loading ? (
-          <div className="flex items-center justify-center p-6 text-gray-500 gap-2">
-            <Spinner size={16} />
-            <span className="text-xs">{t("logs.loadingIsps", "Loading ISPs...")}</span>
+          <div className="p-3">
+            <SkeletonText lines={4} lastLineWidth="w-3/4" lineHeight="h-4" gap="space-y-2.5" />
           </div>
         ) : (
           <>

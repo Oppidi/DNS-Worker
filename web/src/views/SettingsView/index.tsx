@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { Spinner, Intent } from "@blueprintjs/core";
+import { Intent } from "@blueprintjs/core";
 import { useTranslation } from "react-i18next";
 
 import type {  Profile, ProfileSettings, SettingsViewProps, TestResponse  } from "./types";
@@ -15,6 +15,7 @@ import { PauseFilteringCard } from "./components/PauseFilteringCard";
 import { DnsTestCard } from "./components/DnsTestCard";
 import { ProfileDangerZone } from "./components/ProfileDangerZone";
 import { PAGE_CONTAINER_STANDARD } from "../../constants/layout";
+import { SettingsSkeleton } from "../../components/skeletons";
 import {
   getProfileDetails,
   renameProfile,
@@ -296,12 +297,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ profileId, toasterRe
     }
   };
 
-  if (loading || !settings)
-    return (
-      <div className="p-20 flex justify-center">
-        <Spinner />
-      </div>
-    );
+  if (loading || !settings) {
+    return <SettingsSkeleton />;
+  }
 
   return (
     <div className={`p-0 sm:px-4 lg:px-8 ${PAGE_CONTAINER_STANDARD} mx-auto space-y-8 pb-20`}>

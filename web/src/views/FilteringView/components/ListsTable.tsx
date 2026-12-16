@@ -1,7 +1,8 @@
 import React from "react";
-import { HTMLTable, Tag, Intent, Spinner } from "@blueprintjs/core";
+import { HTMLTable, Tag, Intent } from "@blueprintjs/core";
 import { useTranslation } from "react-i18next";
 import { formatDateTime } from "../../../utils/date";
+import { SkeletonTableRows } from "../../../components/skeletons";
 import type { FilterList } from "../types";
 
 export interface ListsTableProps {
@@ -124,14 +125,16 @@ export const ListsTable: React.FC<ListsTableProps> = ({
             </tr>
           ))}
           {lists.length === 0 && (
-            <tr>
-              <td colSpan={columns.length} className="text-center py-10 opacity-60">
-                {loading ? (
-                  <div className="flex items-center justify-center space-x-2 py-4">
-                    <Spinner size={16} />
-                    <span>{t("common.loading", "加载中...")}</span>
-                  </div>
-                ) : (
+            loading ? (
+              <SkeletonTableRows
+                columns={columns.length}
+                rows={5}
+                columnWidths={["w-64", "w-28", "w-16"]}
+                cellClassName="py-3 px-4"
+              />
+            ) : (
+              <tr>
+                <td colSpan={columns.length} className="text-center py-10 opacity-60">
                   <div className="flex flex-col items-center justify-center space-y-1 py-4 select-none">
                     <span className="text-sm font-medium">
                       {emptyTitle || t("filtering.noListsTitle", "尚未添加列表")}
@@ -140,9 +143,9 @@ export const ListsTable: React.FC<ListsTableProps> = ({
                       {emptyDesc || t("filtering.noListsDesc", "您还没有订阅任何外部拦截列表。")}
                     </span>
                   </div>
-                )}
-              </td>
-            </tr>
+                </td>
+              </tr>
+            )
           )}
         </tbody>
       </HTMLTable>

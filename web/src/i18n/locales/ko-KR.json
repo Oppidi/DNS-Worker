@@ -76,7 +76,8 @@
     "groupPreferences": "환경설정",
     "manage": "관리",
     "collections": "컬렉션",
-    "selectProfileFirst": "먼저 프로필을 선택해주세요"
+    "selectProfileFirst": "먼저 프로필을 선택해주세요",
+    "userDocs": "사용자 문서"
   },
   "theme": {
     "light": "라이트 모드",

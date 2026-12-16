@@ -193,6 +193,38 @@ export async function resolveDomainDnsIps(domain: string): Promise<{ ipv4: strin
 }
 
 /**
+ * Resolves a domain's public A/AAAA records via `/api/resolve` and checks whether
+ * any resolved IP belongs to Cloudflare's proxy IP ranges.
+ *
+ * @param domain - Hostname to resolve and inspect.
+ * @returns Resolved IPv4/IPv6 lists and `isCloudflare` flag.
+ */
+export async function resolveDomainWithCloudflareCheck(
+  domain: string
+): Promise<{ ipv4: string[]; ipv6: string[]; isCloudflare: boolean }> {
+  const cleanDomain = domain.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!cleanDomain || cleanDomain === "localhost" || cleanDomain.endsWith(".local")) {
+    return { ipv4: [], ipv6: [], isCloudflare: false };
+  }
+
+  try {
+    const res = await fetch(`/api/resolve?name=${encodeURIComponent(cleanDomain)}`);
+    if (res.ok) {
+      const data = await res.json();
+      return {
+        ipv4: Array.isArray(data.ipv4) ? data.ipv4 : [],
+        ipv6: Array.isArray(data.ipv6) ? data.ipv6 : [],
+        isCloudflare: Boolean(data.isCloudflare),
+      };
+    }
+  } catch {
+    // Ignore resolution errors and treat as non-Cloudflare
+  }
+
+  return { ipv4: [], ipv6: [], isCloudflare: false };
+}
+
+/**
  * Detects RFC 2606 and documentation placeholder domains that cannot be resolved in reality.
  */
 export function isDummyOrPlaceholderDomain(domain?: string | null): boolean {

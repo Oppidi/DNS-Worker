@@ -12,10 +12,10 @@ import {
   Switch,
   PopoverNext,
   HTMLTable,
-  Spinner,
   type OverlayToaster,
 } from "@blueprintjs/core";
 import { ListFilter, Plus, Trash2, Shield, RefreshCw } from "lucide-react";
+import { UserFilterListsSkeleton } from "../../../components/skeletons";
 import { useTranslation } from "react-i18next";
 import {
   getUserLists,
@@ -310,10 +310,7 @@ export const UserFilterListsCard: React.FC<UserFilterListsCardProps> = ({
         </div>
 
         {loading ? (
-          <div className="flex items-center justify-center py-8 text-gray-400 gap-2">
-            <Spinner size={16} />
-            <span className="text-sm">{t("common.loading", "加载中...")}</span>
-          </div>
+          <UserFilterListsSkeleton />
         ) : mergedLists.length === 0 ? (
           <div className="text-center py-8 text-gray-400 text-sm border border-dashed border-gray-200 dark:border-gray-800 rounded-lg">
             {t("account.userFilterLists.empty", "暂无账号级与系统级过滤列表。您可在上方添加自建列表。")}

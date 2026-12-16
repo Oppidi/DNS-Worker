@@ -76,7 +76,8 @@
     "groupPreferences": "Préférences",
     "manage": "Gérer",
     "collections": "Collections",
-    "selectProfileFirst": "Veuillez d'abord sélectionner un profil"
+    "selectProfileFirst": "Veuillez d'abord sélectionner un profil",
+    "userDocs": "Documentation"
   },
   "theme": {
     "light": "Clair",

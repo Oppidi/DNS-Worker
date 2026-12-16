@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, Suspense } from "react";
 import type React from "react";
-import { Spinner, OverlayToaster } from "@blueprintjs/core";
+import { OverlayToaster } from "@blueprintjs/core";
 import { useTranslation } from "react-i18next";
 import { Helmet } from "react-helmet-async";
 import { Routes, Route, useNavigate, useLocation, Navigate } from "react-router-dom";
@@ -18,6 +18,7 @@ import { useProfiles } from "./hooks/useProfiles";
 import { useWebMcpBridge } from "./webmcp";
 import { IdleSessionLock } from "./components/IdleSessionLock";
 import { DeploymentGuideView } from "./views/DeploymentGuideView";
+import { AppBootstrapSkeleton } from "./components/skeletons";
 import { loadLocale } from "./i18n/config";
 
 import { AuthView } from "./components/AuthView";
@@ -92,11 +93,7 @@ function App() {
   }, []);
 
   if (!localeReady) {
-    return (
-      <div className="h-screen flex items-center justify-center">
-        <Spinner size={50} />
-      </div>
-    );
+    return <AppBootstrapSkeleton />;
   }
 
   const isDbMissing = (window as any).DNS_WORKER_CONFIG?.isDbMissing;
@@ -107,22 +104,12 @@ function App() {
   }
 
   if (isLoggedIn === null) {
-    return (
-      <div className="h-screen flex items-center justify-center">
-        <Spinner size={50} />
-      </div>
-    );
+    return <AppBootstrapSkeleton />;
   }
 
   if (!isLoggedIn) {
     return (
-      <Suspense
-        fallback={
-          <div className="h-screen flex items-center justify-center">
-            <Spinner size={50} />
-          </div>
-        }
-      >
+      <Suspense fallback={<AppBootstrapSkeleton />}>
         <Helmet>
           <title>{pageMeta.title}</title>
           <meta name="description" content={pageMeta.description} />
@@ -155,13 +142,7 @@ function App() {
   );
 
   return (
-    <Suspense
-      fallback={
-        <div className="h-screen flex items-center justify-center">
-          <Spinner size={50} />
-        </div>
-      }
-    >
+    <Suspense fallback={<AppBootstrapSkeleton />}>
       <Helmet>
         <title>{pageMeta.title}</title>
         <meta name="description" content={pageMeta.description} />

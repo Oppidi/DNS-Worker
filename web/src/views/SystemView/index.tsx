@@ -25,6 +25,7 @@ import { DeploymentModeBadge } from "../../components/DeploymentMode";
 import { UserRoleBadge } from "../../components/UserRoleBadge";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { PAGE_CONTAINER_STANDARD } from "../../constants/layout";
+import { SystemSkeleton } from "../../components/skeletons";
 import { useStickyHeaderTitle } from "../../layouts/HeaderTitleContext";
 
 export interface SystemViewProps {
@@ -121,7 +122,7 @@ export const SystemView: React.FC<SystemViewProps> = ({ currentUser, onSavingCha
   }, [fetchMe]);
 
   if (loading) {
-    return <div className="p-8 text-center">{t("common.loading", "加载中...")}</div>;
+    return <SystemSkeleton isMobile={isMobile} />;
   }
 
   if (me?.role !== "admin") {
