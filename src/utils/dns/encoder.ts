@@ -1,5 +1,6 @@
 import { DNS_TYPE_TO_CODE } from "./constants";
 import { decodeName } from "./decoder";
+import { DEFAULT_EDNS_UDP_PAYLOAD, DNS_FLAG_CD, buildOptRr, parseEdns0 } from "./edns";
 import { encodeRData } from "./rdata";
 
 /**
@@ -77,6 +78,29 @@ export function buildDNSQuery(name: string, type: string): Uint8Array {
 }
 
 /**
+ * Attaches an RFC 6891 OPT RR echoing the inbound query's EDNS0/DO capability onto a synthesized response.
+ */
+function attachResponseOptIfRequested(queryRaw: Uint8Array | undefined, responseRaw: Uint8Array): Uint8Array {
+  if (!queryRaw || queryRaw.length < 12) return responseRaw;
+  const queryEdns = parseEdns0(queryRaw);
+  if (!queryEdns.hasOpt) return responseRaw;
+
+  const optRr = buildOptRr({
+    udpPayloadSize: DEFAULT_EDNS_UDP_PAYLOAD,
+    dnssecOk: queryEdns.dnssecOk,
+  });
+  if (responseRaw.length + optRr.length > 65535) return responseRaw;
+
+  const out = new Uint8Array(responseRaw.length + optRr.length);
+  out.set(responseRaw, 0);
+  out.set(optRr, responseRaw.length);
+  const arCount = ((out[10] << 8) | out[11]) + 1;
+  out[10] = (arCount >> 8) & 0xff;
+  out[11] = arCount & 0xff;
+  return out;
+}
+
+/**
  * Creates a standard SERVFAIL response packet (RFC 1035).
  *
  * @param queryRaw - Optional raw incoming DNS query to echo ID and flags from.
@@ -88,7 +112,13 @@ export function createServFail(queryRaw?: Uint8Array): Uint8Array {
     res.set(queryRaw.slice(0, 12));
   }
   res[2] = (res[2] & 0x01) | 0x80; // QR=1, inherit RD
-  res[3] = (res[3] & 0xf0) | 0x02; // ServFail (RCODE 2)
+  res[3] = (res[3] & DNS_FLAG_CD) | 0x82; // RA=1, preserve CD, AD=0, ServFail (RCODE 2)
+  res[6] = 0;
+  res[7] = 0;
+  res[8] = 0;
+  res[9] = 0;
+  res[10] = 0;
+  res[11] = 0;
   return res;
 }
 
@@ -113,7 +143,7 @@ export function buildResponseMulti(
     const header = new Uint8Array(12);
     header.set(queryRaw.slice(0, 12));
     header[2] = (header[2] & 0x01) | 0x84; // QR=1, AA=1, inherit RD
-    header[3] = 0x80 | (rcode & 0x0f); // RA=1, RCODE
+    header[3] = 0x80 | (queryRaw[3] & DNS_FLAG_CD) | (rcode & 0x0f); // RA=1, preserve CD, AD=0, RCODE
 
     let qEnd = 12;
     const qCount = (queryRaw[4] << 8) | queryRaw[5];
@@ -142,7 +172,7 @@ export function buildResponseMulti(
       const res = new Uint8Array(12 + questionSection.length);
       res.set(header);
       res.set(questionSection, 12);
-      return res;
+      return attachResponseOptIfRequested(queryRaw, res);
     }
 
     const answerRRs: Uint8Array[] = [];
@@ -196,7 +226,7 @@ export function buildResponseMulti(
       currentOffset += rr.length;
     }
 
-    return res;
+    return attachResponseOptIfRequested(queryRaw, res);
   } catch (e) {
     console.error("Critical error in buildResponseMulti:", e);
     const fallback = new Uint8Array(12);
@@ -232,7 +262,7 @@ export function buildResponse(
     const header = new Uint8Array(12);
     header.set(queryRaw.slice(0, 12));
     header[2] = (header[2] & 0x01) | 0x84; // QR=1, AA=1, inherit RD
-    header[3] = 0x80 | (rcode & 0x0f); // RA=1, RCODE
+    header[3] = 0x80 | (queryRaw[3] & DNS_FLAG_CD) | (rcode & 0x0f); // RA=1, preserve CD, AD=0, RCODE
 
     let qEnd = 12;
     const qCount = (queryRaw[4] << 8) | queryRaw[5];
@@ -261,7 +291,7 @@ export function buildResponse(
       const res = new Uint8Array(12 + questionSection.length);
       res.set(header);
       res.set(questionSection, 12);
-      return res;
+      return attachResponseOptIfRequested(queryRaw, res);
     }
 
     const data = encodeRData(type, value);
@@ -292,7 +322,7 @@ export function buildResponse(
     res.set(header);
     res.set(questionSection, 12);
     res.set(answerRR, 12 + questionSection.length);
-    return res;
+    return attachResponseOptIfRequested(queryRaw, res);
   } catch (e) {
     console.error("Critical error in buildResponse:", e);
     const fallback = new Uint8Array(12);

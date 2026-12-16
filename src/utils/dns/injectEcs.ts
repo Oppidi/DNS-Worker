@@ -22,8 +22,7 @@
  *   ADDRESS       : network address, truncated to ⌈SOURCE_PREFIX/8⌉ bytes
  */
 
-/** EDNS0 OPT 记录类型码 */
-const OPT_TYPE = 41;
+import { upsertEdns0Opt } from "./edns";
 
 /** ECS OPTION-CODE（RFC 7871） */
 const ECS_OPTION_CODE = 8;
@@ -104,63 +103,31 @@ function ipv6ToBytes(addr: string): Uint8Array | null {
 }
 
 /**
- * 构建包含单个 ECS option 的 OPT RR 字节序列。
+ * 构建单个 ECS EDNS0 option 的二进制编码（不含外层 OPT RR 头部）。
  *
  * @param cidr - 要注入的 CIDR 字符串
- * @returns OPT RR 的 Uint8Array，或 null（cidr 非法时）
+ * @returns ECS option data Uint8Array，或 null（cidr 非法时）
  */
-function buildEcsOptRr(cidr: string): Uint8Array | null {
+function buildEcsOptionData(cidr: string): Uint8Array | null {
   const parsed = parseCidr(cidr);
   if (!parsed) return null;
 
   const { family, prefixLen, addrBytes } = parsed;
-
-  // ECS option 内容: OPTION-CODE(2) + OPTION-LEN(2) + FAMILY(2) + SRC-PREFIX(1) + SCOPE-PREFIX(1) + ADDRESS(N)
-  const ecsDataLen = 4 + addrBytes.length;
-  const ecsOption = new Uint8Array(4 + ecsDataLen);
-  let o = 0;
-  // OPTION-CODE = 8
-  ecsOption[o++] = 0x00;
-  ecsOption[o++] = ECS_OPTION_CODE;
-  // OPTION-LENGTH
-  ecsOption[o++] = (ecsDataLen >> 8) & 0xff;
-  ecsOption[o++] = ecsDataLen & 0xff;
-  // ADDRESS FAMILY
-  ecsOption[o++] = (family >> 8) & 0xff;
-  ecsOption[o++] = family & 0xff;
-  // SOURCE PREFIX-LENGTH
-  ecsOption[o++] = prefixLen;
-  // SCOPE PREFIX-LENGTH (always 0 in queries)
-  ecsOption[o++] = 0x00;
-  // ADDRESS (truncated)
-  ecsOption.set(addrBytes, o);
-
-  // OPT RR: NAME(1) + TYPE(2) + CLASS(2) + TTL(4) + RDLENGTH(2) + RDATA(N)
-  const rdLen = ecsOption.length;
-  const optRr = new Uint8Array(11 + rdLen);
-  let p = 0;
-  optRr[p++] = 0x00;              // NAME = root
-  optRr[p++] = 0x00;              // TYPE high
-  optRr[p++] = OPT_TYPE;          // TYPE low = 41
-  optRr[p++] = 0x10;              // CLASS (UDP payload) high = 4096
-  optRr[p++] = 0x00;              // CLASS low
-  optRr[p++] = 0x00;              // TTL (extended RCODE)
-  optRr[p++] = 0x00;
-  optRr[p++] = 0x00;
-  optRr[p++] = 0x00;
-  optRr[p++] = (rdLen >> 8) & 0xff; // RDLENGTH high
-  optRr[p++] = rdLen & 0xff;        // RDLENGTH low
-  optRr.set(ecsOption, p);
-
-  return optRr;
+  const ecsData = new Uint8Array(4 + addrBytes.length);
+  ecsData[0] = (family >> 8) & 0xff;
+  ecsData[1] = family & 0xff;
+  ecsData[2] = prefixLen;
+  ecsData[3] = 0x00; // SCOPE PREFIX-LENGTH (always 0 in queries)
+  ecsData.set(addrBytes, 4);
+  return ecsData;
 }
 
 /**
  * 将 ECS OPT RR 注入到现有的 DNS 查询报文中，返回修改后的新报文。
  *
  * 策略：
- * - 若报文已包含 OPT RR（ARCOUNT > 0 且存在 TYPE=41 记录），用新 ECS 替换其中的
- *   ECS option（其他 EDNS option 保留），以避免重复注入。
+ * - 若报文已包含 OPT RR（ARCOUNT > 0 且存在 TYPE=41 记录），保留其 UDP payload size、
+ *   extended RCODE、DNSSEC-OK (DO) 位以及所有非 ECS 选项，仅替换/追加 ECS option。
  * - 若报文没有 OPT RR，在 Additional 区末尾附加一个新的 OPT RR 并将 ARCOUNT +1。
  *
  * @param raw - 原始 DNS 查询的线格式字节
@@ -168,104 +135,18 @@ function buildEcsOptRr(cidr: string): Uint8Array | null {
  * @returns 注入 ECS 后的新 DNS 查询字节，或原始字节（cidr 非法时回退）
  */
 export function injectEcsIntoQuery(raw: Uint8Array, cidr: string): Uint8Array {
-  const optRr = buildEcsOptRr(cidr);
-  if (!optRr) {
+  const ecsData = buildEcsOptionData(cidr);
+  if (!ecsData) {
     console.warn(`[ECS] Invalid CIDR "${cidr}", skipping injection.`);
     return raw;
   }
 
   if (raw.length < 12) return raw;
 
-  // 读取当前 ARCOUNT
-  const arCount = (raw[10] << 8) | raw[11];
-
-  // 找到 Additional 区的起始偏移（跳过 Header + Question + Answer + Authority）
-  let offset = 12;
-
-  // 跳过 Question 区
-  const qdCount = (raw[4] << 8) | raw[5];
-  for (let i = 0; i < qdCount && offset < raw.length; i++) {
-    // 跳过 QNAME
-    while (offset < raw.length) {
-      const len = raw[offset];
-      if (len === 0) { offset++; break; }
-      if ((len & 0xc0) === 0xc0) { offset += 2; break; } // compression pointer
-      offset += 1 + len;
-    }
-    offset += 4; // QTYPE + QCLASS
-  }
-
-  // 跳过 Answer 和 Authority 区（共 ANCOUNT + NSCOUNT 条 RR）
-  const rrToSkip = ((raw[6] << 8) | raw[7]) + ((raw[8] << 8) | raw[9]);
-  for (let i = 0; i < rrToSkip && offset < raw.length; i++) {
-    offset = skipRR(raw, offset);
-  }
-
-  // Additional 区起始
-  const additionalStart = offset;
-
-  // 在 Additional 区中查找已有的 OPT RR，若找到则剥离它
-  let existingOptStart = -1;
-  let existingOptEnd = -1;
-  let pos = additionalStart;
-  for (let i = 0; i < arCount && pos < raw.length; i++) {
-    const rrStart = pos;
-    // OPT RR 的 NAME 固定为 0x00（单字节），TYPE 紧随其后
-    if (pos < raw.length && raw[pos] === 0x00) {
-      const rrType = pos + 1 < raw.length ? ((raw[pos + 1] << 8) | raw[pos + 2]) : -1;
-      if (rrType === OPT_TYPE) {
-        existingOptStart = rrStart;
-        pos = skipRR(raw, pos);
-        existingOptEnd = pos;
-        break;
-      }
-    }
-    pos = skipRR(raw, pos);
-  }
-
-  // 重新组装报文：原始内容（不含旧 OPT） + 新 OPT RR
-  let newRaw: Uint8Array;
-
-  if (existingOptStart !== -1) {
-    // 替换已有 OPT RR
-    const before = raw.slice(0, existingOptStart);
-    const after  = raw.slice(existingOptEnd);
-    newRaw = new Uint8Array(before.length + optRr.length + after.length);
-    newRaw.set(before, 0);
-    newRaw.set(optRr, before.length);
-    newRaw.set(after, before.length + optRr.length);
-    // ARCOUNT 不变（替换，不增加）
-  } else {
-    // 追加新 OPT RR
-    newRaw = new Uint8Array(raw.length + optRr.length);
-    newRaw.set(raw, 0);
-    newRaw.set(optRr, raw.length);
-    // ARCOUNT + 1
-    const newArCount = arCount + 1;
-    newRaw[10] = (newArCount >> 8) & 0xff;
-    newRaw[11] = newArCount & 0xff;
-  }
-
-  return newRaw;
-}
-
-/** 跳过一条 RR，返回下一条 RR 的偏移量。 */
-function skipRR(raw: Uint8Array, offset: number): number {
-  if (offset >= raw.length) return offset;
-
-  // 跳过 NAME（可能含压缩指针）
-  while (offset < raw.length) {
-    const len = raw[offset];
-    if (len === 0) { offset++; break; }
-    if ((len & 0xc0) === 0xc0) { offset += 2; break; }
-    offset += 1 + len;
-  }
-
-  if (offset + 10 > raw.length) return raw.length;
-
-  // TYPE(2) + CLASS(2) + TTL(4) + RDLENGTH(2)
-  const rdLength = (raw[offset + 8] << 8) | raw[offset + 9];
-  offset += 10 + rdLength;
-
-  return Math.min(offset, raw.length);
+  return upsertEdns0Opt(raw, {
+    replaceOption: {
+      code: ECS_OPTION_CODE,
+      data: ecsData,
+    },
+  });
 }

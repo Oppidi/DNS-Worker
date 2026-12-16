@@ -154,6 +154,8 @@ export interface Env {
   FAIL_OPEN_UPSTREAM?: string;
   MIN_HTTP_VERSION?: string | number;
   FORCE_PQC?: string | boolean;
+  /** Enable cryptographic DNSSEC validation for Classic DNS & DO=1/AD=1 queries (default: true). */
+  DNSSEC_VALIDATION?: string | boolean;
   /** Ephemeral E2EE log DEK rotation window in seconds (default: 14400 = 4 hours). */
   E2EE_DEK_TTL_SEC?: string | number;
   CF_ZONE_ID?: string;

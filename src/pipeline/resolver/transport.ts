@@ -2,11 +2,11 @@ import { connectUniversal } from "../../utils/sockets";
 import { parseDnsStamp } from "../../utils/dnsStamp";
 import { http2SessionPool, isHttp2Supported } from "../../utils/http2Client";
 import { http3SessionPool } from "../../utils/http3Client";
-import { supportsOutboundQuic, supportsOutboundHttp3, isForcePqcEnabled } from "../../utils/tlsConfig";
+import { supportsOutboundQuic, supportsOutboundHttp3, isForcePqcEnabled, isNodeRuntime } from "../../utils/tlsConfig";
 import { getAppUserAgent } from "../../constants/version";
 import { DEFAULT_FAIL_OPEN_UPSTREAM } from "../../constants/presets";
 import { Env, ResolutionResult } from "../../types";
-import { isSafeUrlWithDnsCheck } from "../../utils/validator";
+import { isSafeUrlWithDnsCheck, safeNodeDnsLookup } from "../../utils/validator";
 import { UpstreamHttpError, UpstreamTransportResult } from "./types";
 
 /**
@@ -201,6 +201,105 @@ export async function queryTcp(
 }
 
 /**
+ * Queries an upstream DNS server over Classic UDP (RFC 1035 / RFC 6891),
+ * automatically retrying over Classic TCP (RFC 7766) when the `TC` truncation bit is set
+ * (e.g. for large DNSSEC-signed responses).
+ *
+ * Falls back to TCP directly on edge runtimes where raw UDP sockets are unavailable.
+ */
+export async function queryUdpWithTcpFallback(
+  host: string,
+  port = 53,
+  queryRaw: Uint8Array,
+  timeoutMs = 5000
+): Promise<{ answer: Uint8Array; usedTcpFallback: boolean }> {
+  if (!isNodeRuntime()) {
+    const tcpAnswer = await queryTcp(host, port, queryRaw, timeoutMs);
+    return { answer: tcpAnswer, usedTcpFallback: true };
+  }
+
+  const dgram = await import("node:dgram");
+  const net = await import("node:net");
+
+  let targetIp = host;
+  let family = net.isIP(host);
+  if (!family) {
+    const resolved = await new Promise<{ address: string; family: number }>((resolve, reject) => {
+      safeNodeDnsLookup(host, {}, (err: any, address: any, fam: any) => {
+        if (err || !address) {
+          reject(err || new Error(`DNS lookup failed for UDP upstream ${host}`));
+          return;
+        }
+        resolve({ address: String(address), family: Number(fam) || (net.isIPv6(String(address)) ? 6 : 4) });
+      });
+    });
+    targetIp = resolved.address;
+    family = resolved.family;
+  }
+
+  const udpAnswer = await new Promise<Uint8Array>((resolve, reject) => {
+    const socket = dgram.createSocket(family === 6 ? "udp6" : "udp4");
+    let settled = false;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      try {
+        socket.close();
+      } catch {
+        // ignore close error
+      }
+    };
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error("Upstream UDP Socket Timeout"));
+    }, timeoutMs);
+
+    socket.on("error", (err: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    });
+
+    socket.on("message", (msg: Uint8Array, rinfo: { address: string; port: number }) => {
+      if (settled) return;
+      const cleanRemote = rinfo.address.replace(/^::ffff:/, "");
+      const cleanTarget = targetIp.replace(/^::ffff:/, "");
+      if (cleanRemote !== cleanTarget || rinfo.port !== port) {
+        return; // Ignore spoofed off-path packets from wrong source
+      }
+      if (msg.length < 12 || msg[0] !== queryRaw[0] || msg[1] !== queryRaw[1]) {
+        return; // Ignore mismatched DNS transaction ID
+      }
+      settled = true;
+      const copy = new Uint8Array(msg.length);
+      copy.set(msg);
+      cleanup();
+      resolve(copy);
+    });
+
+    socket.send(queryRaw, port, targetIp, (err: Error | null) => {
+      if (err && !settled) {
+        settled = true;
+        cleanup();
+        reject(err);
+      }
+    });
+  });
+
+  // RFC 1035 / RFC 7766: if TC bit (byte 2 bit 1 = 0x02) is set, retry over TCP
+  if (udpAnswer.length >= 3 && (udpAnswer[2] & 0x02) !== 0) {
+    const tcpAnswer = await queryTcp(host, port, queryRaw, timeoutMs);
+    return { answer: tcpAnswer, usedTcpFallback: true };
+  }
+
+  return { answer: udpAnswer, usedTcpFallback: false };
+}
+
+/**
  * Resolves raw upstream URL or DNS stamp into effective endpoint info and diagnostic targets.
  *
  * @param rawUpstreamUrl - Configured upstream URL or connection string.
@@ -260,8 +359,18 @@ export function resolveUpstreamEndpoint(rawUpstreamUrl: string): UpstreamEndpoin
     };
   }
 
+  if (effectiveUrl.startsWith("udp://")) {
+    const rawHost = effectiveUrl.replace(/^udp:\/\//, "");
+    const { host, port } = parseHostAndPort(rawHost, 53);
+    return {
+      effectiveUrl: `udp://${host}:${port}`,
+      diagMethod: "UDP",
+      diagTarget: `udp://${host}:${port}`
+    };
+  }
+
   if (!effectiveUrl.startsWith("http://") && !effectiveUrl.startsWith("https://")) {
-    const rawHost = effectiveUrl.replace(/^(tcp|udp):\/\//, "");
+    const rawHost = effectiveUrl.replace(/^tcp:\/\//, "");
     const { host, port } = parseHostAndPort(rawHost, 53);
     return {
       effectiveUrl,
@@ -324,12 +433,24 @@ export async function fetchFromUpstream(
     const { host: dotHost, port: dotPort } = parseHostAndPort(rawHost, 853);
     void supportsOutboundQuic();
     answer = await queryDoT(dotHost, dotPort, queryRaw, 5000, strictPqc);
+  } else if (effectiveUrl.startsWith("udp://")) {
+    // ── Classic DNS (UDP Socket with automatic TCP fallback on TC=1) ──────
+    const rawHost = effectiveUrl.replace(/^udp:\/\//, "");
+    const { host: udpHost, port: udpPort } = parseHostAndPort(rawHost, 53);
+    const udpRes = await queryUdpWithTcpFallback(udpHost, udpPort, queryRaw, 5000);
+    const latency = Date.now() - startFetch;
+    return {
+      answer: udpRes.answer,
+      latency,
+      diagMethod: udpRes.usedTcpFallback ? "TCP" : "UDP",
+      diagTarget: udpRes.usedTcpFallback ? `tcp://${udpHost}:${udpPort}` : diagTarget
+    };
   } else if (
     !effectiveUrl.startsWith("http://") &&
     !effectiveUrl.startsWith("https://")
   ) {
     // ── Classic DNS (TCP Socket) ──────────────────────────────────────────
-    const rawHost = effectiveUrl.replace(/^(tcp|udp):\/\//, "");
+    const rawHost = effectiveUrl.replace(/^tcp:\/\//, "");
     const { host: tcpHost, port: tcpPort } = parseHostAndPort(rawHost, 53);
     answer = await queryTcp(tcpHost, tcpPort, queryRaw, 5000);
   } else {

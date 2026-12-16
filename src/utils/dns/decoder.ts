@@ -340,6 +340,39 @@ export function parseDNSAnswer(
       } else {
         data = `[Raw: ${rdLength} bytes]`;
       }
+    } else if ((type === "DS" || type === "CDS") && rdLength >= 4) {
+      const keyTag = (raw[offset] << 8) | raw[offset + 1];
+      const algorithm = raw[offset + 2];
+      const digestType = raw[offset + 3];
+      let hex = "";
+      for (let k = 4; k < rdLength; k++) {
+        hex += raw[offset + k].toString(16).padStart(2, "0").toUpperCase();
+      }
+      data = `${keyTag} ${algorithm} ${digestType} ${hex}`;
+    } else if ((type === "DNSKEY" || type === "CDNSKEY") && rdLength >= 4) {
+      const flags = (raw[offset] << 8) | raw[offset + 1];
+      const protocol = raw[offset + 2];
+      const algorithm = raw[offset + 3];
+      let bin = "";
+      for (let k = 4; k < rdLength; k++) {
+        bin += String.fromCharCode(raw[offset + k]);
+      }
+      data = `${flags} ${protocol} ${algorithm} ${btoa(bin)}`;
+    } else if (type === "RRSIG" && rdLength >= 19) {
+      const typeCovered = getQTypeName((raw[offset] << 8) | raw[offset + 1]);
+      const algorithm = raw[offset + 2];
+      const labels = raw[offset + 3];
+      const keyTag = (raw[offset + 16] << 8) | raw[offset + 17];
+      const signer = decodeName(raw, offset + 18);
+      data = `${typeCovered} ${algorithm} ${labels} ${signer.name || "."} (keyTag=${keyTag})`;
+    } else if (type === "NSEC" && rdLength >= 2) {
+      const nextDomain = decodeName(raw, offset);
+      data = `next=${nextDomain.name || "."}`;
+    } else if (type === "NSEC3" && rdLength >= 5) {
+      const hashAlg = raw[offset];
+      const flags = raw[offset + 1];
+      const iterations = (raw[offset + 2] << 8) | raw[offset + 3];
+      data = `alg=${hashAlg} flags=${flags} iter=${iterations}`;
     } else {
       data = `[Raw: ${rdLength} bytes]`;
     }

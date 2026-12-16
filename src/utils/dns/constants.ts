@@ -33,6 +33,7 @@ export const DNS_TYPES: Record<number, string> = {
   52: "TLSA",
   53: "SMIMEA",
   59: "CDS",
+  60: "CDNSKEY",
   64: "SVCB",
   65: "HTTPS",
   99: "SPF",

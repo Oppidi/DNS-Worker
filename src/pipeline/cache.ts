@@ -4,6 +4,7 @@ import { cacheUtils } from "../utils/cache";
 import { zeroizeBuffer } from "../utils/memory";
 import { AdGuardProfileEngine, AdGuardPayload } from "../lib/adguard";
 import { detectServerfullMode } from "../router/runtimeConfig";
+import { parseEdns0 } from "../utils/dns/edns";
 
 export interface DnsCacheEntry {
   profileId: string;
@@ -159,11 +160,14 @@ function getNodeCryptoSync(): NodeCryptoBuiltin | null {
 
 /**
  * Extracts a cache isolation suffix covering DNS Checking-Disabled (CD),
- * EDNS0 presence / DNSSEC-OK (DO) flag heuristics, and normalized client IP (/24 or /48) ECS bucket.
+ * Authentic-Data (AD), EDNS0 presence, DNSSEC-OK (DO) flag, and normalized client IP (/24 or /48) ECS bucket.
  */
 export function buildDnsQueryVariantKey(request: Request, queryRaw: Uint8Array): string {
-  const cdFlag = queryRaw.length >= 4 && (queryRaw[3] & 0x10) !== 0 ? "cd1" : "cd0";
-  const hasAr = queryRaw.length >= 12 && ((queryRaw[10] << 8) | queryRaw[11]) > 0 ? "ar1" : "ar0";
+  const edns = parseEdns0(queryRaw);
+  const cdFlag = edns.checkingDisabled ? "cd1" : "cd0";
+  const adFlag = edns.authenticData ? "ad1" : "ad0";
+  const doFlag = edns.dnssecOk ? "do1" : "do0";
+  const ednsFlag = edns.hasOpt ? "edns1" : "edns0";
   const clientIp = (request.headers.get("CF-Connecting-IP") || "").trim();
   let ecsBucket = "";
   if (clientIp.includes(".")) {
@@ -173,7 +177,7 @@ export function buildDnsQueryVariantKey(request: Request, queryRaw: Uint8Array):
     const parts = clientIp.split(":").slice(0, 3);
     if (parts.length > 0) ecsBucket = `${parts.join(":")}::/48`;
   }
-  return `${cdFlag}:${hasAr}:${ecsBucket}`;
+  return `${cdFlag}:${adFlag}:${doFlag}:${ednsFlag}:${ecsBucket}`;
 }
 
 /**

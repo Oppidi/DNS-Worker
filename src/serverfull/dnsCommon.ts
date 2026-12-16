@@ -6,10 +6,26 @@
 import net from 'node:net';
 import { Buffer } from 'node:buffer';
 import { Env, Context, ExecutionContext } from '../types';
-import { parseDNSQueryFromRaw } from '../utils/dns';
+import {
+  DEFAULT_EDNS_UDP_PAYLOAD,
+  applyInboundDnssecResponsePolicy,
+  createServFail,
+  parseDNSQueryFromRaw,
+  parseEdns0,
+  upsertEdns0Opt,
+  type DnssecValidationStatus
+} from '../utils/dns';
 import { pipeline } from '../pipeline';
 import { resolveDefaultProfile, resolveProfileByKey } from '../api/doh';
-import { hasAlreadyTriedFailOpen, resolveFailOpenFallback } from '../pipeline/resolver/transport';
+import {
+  fetchFromUpstream,
+  hasAlreadyTriedFailOpen,
+  resolveFailOpenFallback,
+  resolveUpstreamEndpoint,
+  validateDnsResponseDnssec
+} from '../pipeline/resolver';
+import { DEFAULT_FAIL_OPEN_UPSTREAM } from '../constants/presets';
+import { isForcePqcEnabled } from '../utils/tlsConfig';
 import { recordActiveDnsConnection } from '../lib/activeDns';
 import { zeroizeBuffer } from '../utils/memory';
 
@@ -68,6 +84,74 @@ export function createIpRateLimiter(
     bucket.tokens -= 1;
     return true;
   };
+}
+
+/**
+ * Executes fail-open fallback resolution for Classic DNS with EDNS0 DO=1, DNSSEC validation,
+ * and inbound RFC 4035 response policy enforcement.
+ */
+async function resolveClassicFailOpenWithDnssec(
+  env: Env,
+  rawBytes: Uint8Array
+): Promise<Uint8Array | null> {
+  const parsedQuery = parseDNSQueryFromRaw(rawBytes);
+  const queryEdns = parseEdns0(rawBytes);
+  const dnssecSetting = String((env as Record<string, unknown> | undefined)?.DNSSEC_VALIDATION ?? '').toLowerCase();
+  const dnssecEnabled = dnssecSetting !== 'false' && dnssecSetting !== '0';
+
+  const outboundQuery = dnssecEnabled
+    ? upsertEdns0Opt(rawBytes, {
+        dnssecOk: true,
+        udpPayloadSize: DEFAULT_EDNS_UDP_PAYLOAD
+      })
+    : rawBytes;
+
+  try {
+    const fallbackRes = await resolveFailOpenFallback(env, outboundQuery);
+    if (!fallbackRes.answer || fallbackRes.answer.length === 0) {
+      return null;
+    }
+
+    if (!parsedQuery) {
+      return fallbackRes.answer;
+    }
+
+    let status: DnssecValidationStatus = 'INDETERMINATE';
+    if (dnssecEnabled) {
+      const failOpenUrl = env.FAIL_OPEN_UPSTREAM || DEFAULT_FAIL_OPEN_UPSTREAM;
+      const endpoint = resolveUpstreamEndpoint(failOpenUrl);
+      const strictPqc = isForcePqcEnabled(env);
+      const validationRes = await validateDnsResponseDnssec(
+        parsedQuery.name,
+        fallbackRes.answer,
+        async (auxQueryRaw) => {
+          const auxRes = await fetchFromUpstream(endpoint, auxQueryRaw, undefined, strictPqc);
+          return auxRes.answer;
+        }
+      );
+      status = validationRes.status;
+
+      if (status === 'BOGUS' && !queryEdns.checkingDisabled) {
+        return applyInboundDnssecResponsePolicy({
+          queryRaw: rawBytes,
+          queryType: parsedQuery.type,
+          responseRaw: createServFail(rawBytes),
+          status: 'BOGUS'
+        });
+      }
+    }
+
+    return applyInboundDnssecResponsePolicy({
+      queryRaw: rawBytes,
+      queryType: parsedQuery.type,
+      responseRaw: fallbackRes.answer,
+      status
+    });
+  } finally {
+    if (outboundQuery !== rawBytes) {
+      zeroizeBuffer(outboundQuery);
+    }
+  }
 }
 
 /**
@@ -133,9 +217,9 @@ export async function executeClassicDnsQuery(params: ClassicDnsQueryParams): Pro
     }
     if (!result || result.action === 'FAIL' || !result.answer || result.answer.length === 0) {
       if (!hasAlreadyTriedFailOpen(result, env)) {
-        const fallbackRes = await resolveFailOpenFallback(env, rawBytes);
-        if (fallbackRes.answer && fallbackRes.answer.length > 0) {
-          onAnswer(fallbackRes.answer);
+        const fallbackAnswer = await resolveClassicFailOpenWithDnssec(env, rawBytes);
+        if (fallbackAnswer && fallbackAnswer.length > 0) {
+          onAnswer(fallbackAnswer);
         }
       }
       return;
@@ -145,9 +229,9 @@ export async function executeClassicDnsQuery(params: ClassicDnsQueryParams): Pro
   } catch (err) {
     console.error(`${tag} Message handling exception:`, err);
     try {
-      const transportRes = await resolveFailOpenFallback(env, rawBytes);
-      if (transportRes.answer && transportRes.answer.length > 0) {
-        onAnswer(transportRes.answer);
+      const fallbackAnswer = await resolveClassicFailOpenWithDnssec(env, rawBytes);
+      if (fallbackAnswer && fallbackAnswer.length > 0) {
+        onAnswer(fallbackAnswer);
       }
     } catch (fallbackErr) {
       console.error(`${tag} Fail-open upstream fallback failed:`, fallbackErr);

@@ -8,6 +8,7 @@ import { Buffer } from 'node:buffer';
 import { Env } from '../types';
 import { formatPortError } from './format';
 import { zeroizeBuffer } from '../utils/memory';
+import { DEFAULT_EDNS_UDP_PAYLOAD, parseEdns0, truncateUdpResponse } from '../utils/dns';
 import { createIpRateLimiter, executeClassicDnsQuery } from './dnsCommon';
 
 export interface UdpServerOptions {
@@ -94,6 +95,11 @@ export class UdpDnsServer {
       return; // Drop excess UDP packets per source IP to prevent amplification / CPU DoS
     }
     const rawBytes = new Uint8Array(msg.buffer, msg.byteOffset, msg.byteLength);
+    const queryEdns = parseEdns0(rawBytes);
+    const maxUdpPayload = queryEdns.hasOpt
+      ? Math.min(Math.max(512, queryEdns.udpPayloadSize), DEFAULT_EDNS_UDP_PAYLOAD)
+      : 512;
+
     await executeClassicDnsQuery({
       rawBytes,
       remoteIp: rinfo.address,
@@ -101,23 +107,17 @@ export class UdpDnsServer {
       env: this.options.env,
       protocolTag: 'UDP',
       onAnswer: (answer) => {
-        this.sendUdpAnswer(answer, rinfo);
+        this.sendUdpAnswer(answer, rinfo, maxUdpPayload);
       }
     });
   }
 
   /**
-   * Truncates oversized DNS responses to RFC 1035 512-byte UDP limit and transmits to client.
+   * Truncates oversized DNS responses cleanly on RR boundaries per RFC 1035 / RFC 6891
+   * according to the client's advertised EDNS0 UDP payload size (512 bytes if no EDNS0, up to 1232 bytes).
    */
-  private sendUdpAnswer(rawAnswer: Uint8Array, rinfo: dgram.RemoteInfo): void {
-    let answer = rawAnswer;
-    // RFC 1035 UDP 512 bytes limit check (if no EDNS or response > 512, truncate)
-    if (answer.length > 512) {
-      const truncated = new Uint8Array(answer);
-      // Set TC (Truncation) bit: flags byte 1 (offset 2) bit 1 (0x02)
-      truncated[2] |= 0x02;
-      answer = truncated.slice(0, 512);
-    }
+  private sendUdpAnswer(rawAnswer: Uint8Array, rinfo: dgram.RemoteInfo, maxUdpPayload: number = 512): void {
+    const answer = truncateUdpResponse(rawAnswer, maxUdpPayload);
 
     this.socket?.send(answer, rinfo.port, rinfo.address, (err: Error | null) => {
       if (err) {
