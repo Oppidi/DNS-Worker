@@ -19,11 +19,37 @@ import {
   User as UserIcon,
   LogOut,
   Server,
+  BookOpen,
 } from "lucide-react";
 import { clsx } from "clsx";
 import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
 import type { Profile, UserInfo } from "../../types/auth";
 import { createSpaLinkClickHandler } from "../../utils/navigation";
+
+const USER_DOCS_BASE_URL = "https://oppidi.github.io/DNS-Worker/";
+
+/**
+ * Resolves the localized user documentation URL matching the active UI language.
+ *
+ * @param language - Current i18n language code.
+ * @returns Simplified Chinese, Traditional Chinese, or English documentation URL.
+ */
+function getUserDocsUrl(language?: string): string {
+  const normalized = (language || "").toLowerCase();
+  if (normalized === "zh-cn" || normalized === "zh-sg" || normalized.startsWith("zh-hans")) {
+    return `${USER_DOCS_BASE_URL}zh-cn/`;
+  }
+  if (
+    normalized === "zh-tw" ||
+    normalized === "zh-hk" ||
+    normalized === "zh-mo" ||
+    normalized.startsWith("zh-hant")
+  ) {
+    return `${USER_DOCS_BASE_URL}zh-tw/`;
+  }
+  return USER_DOCS_BASE_URL;
+}
 
 export interface SidebarNavMenuProps {
   showText: boolean;
@@ -72,6 +98,8 @@ export const SidebarNavMenu: React.FC<SidebarNavMenuProps> = ({
   gitCommit,
   t,
 }) => {
+  const { i18n } = useTranslation();
+  const userDocsUrl = getUserDocsUrl(i18n.language);
   /**
    * Resolves target href for Profile-scoped sections (`Analytics`..`Settings`).
    * Auto-selects the sole Profile when only 1 exists; otherwise directs to Collections (`/dash?next=section`).
@@ -239,7 +267,7 @@ export const SidebarNavMenu: React.FC<SidebarNavMenuProps> = ({
         </PopoverNext>
       </Menu>
       {showText && (
-        <div className="mt-2.5 px-3 flex items-center justify-center">
+        <div className="mt-2.5 px-3 flex flex-col items-center justify-center gap-1.5">
           <span
             className="text-xs text-gray-500 dark:text-gray-400 font-mono leading-tight truncate inline-flex items-center"
             title={
@@ -264,6 +292,15 @@ export const SidebarNavMenu: React.FC<SidebarNavMenuProps> = ({
             )}
             {gitCommit ? `-${gitCommit}` : ""}
           </span>
+          <a
+            href={userDocsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-xs text-gray-500 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 hover:underline transition-colors inline-flex items-center gap-1"
+          >
+            <BookOpen size={12} />
+            <span>{t("nav.userDocs", "User Docs")}</span>
+          </a>
         </div>
       )}
     </div>

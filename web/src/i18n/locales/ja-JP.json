@@ -76,7 +76,8 @@
     "groupPreferences": "設定",
     "manage": "管理",
     "collections": "コレクション",
-    "selectProfileFirst": "先にプロファイルを選択してください"
+    "selectProfileFirst": "先にプロファイルを選択してください",
+    "userDocs": "ユーザーガイド"
   },
   "theme": {
     "light": "ライト",

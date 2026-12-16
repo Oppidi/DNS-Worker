@@ -76,7 +76,8 @@
     "groupPreferences": "Einstellungen",
     "manage": "Verwalten",
     "collections": "Sammlungen",
-    "selectProfileFirst": "Bitte wählen Sie zuerst ein Profil aus"
+    "selectProfileFirst": "Bitte wählen Sie zuerst ein Profil aus",
+    "userDocs": "Benutzerhandbuch"
   },
   "theme": {
     "light": "Hell",

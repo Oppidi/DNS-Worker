@@ -76,7 +76,8 @@
     "groupPreferences": "偏好设置",
     "manage": "管理",
     "collections": "配置集",
-    "selectProfileFirst": "请先选择配置"
+    "selectProfileFirst": "请先选择配置",
+    "userDocs": "用户文档"
   },
   "theme": {
     "light": "浅色",

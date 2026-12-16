@@ -76,7 +76,8 @@
     "groupPreferences": "Параметры",
     "manage": "Управление",
     "collections": "Коллекции",
-    "selectProfileFirst": "Пожалуйста, сначала выберите профиль"
+    "selectProfileFirst": "Пожалуйста, сначала выберите профиль",
+    "userDocs": "Документация"
   },
   "theme": {
     "light": "Светлая",
