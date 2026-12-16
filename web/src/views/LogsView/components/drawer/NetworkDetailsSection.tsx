@@ -1,10 +1,11 @@
 import React from "react";
-import { Section, SectionCard, Tag, Spinner } from "@blueprintjs/core";
+import { Section, SectionCard, Tag } from "@blueprintjs/core";
 import { User, MapPin } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { LogEntry } from "../../types";
 import { getFlagEmoji } from "../../../../utils/getFlagEmoji";
 import { extractDestGeoDetails, formatCountryTitle } from "../../utils/logDisplay";
+import { Skeleton, SkeletonText } from "../../../../components/skeletons";
 
 export interface NetworkDetailsSectionProps {
   selectedLog: LogEntry;
@@ -46,7 +47,7 @@ export const NetworkDetailsSection: React.FC<NetworkDetailsSectionProps> = ({
             </div>
             <div className="flex justify-between items-center">
               <span className="font-mono">
-                {clientIp || (loading ? <Spinner size={12} /> : "-")}
+                {clientIp || (loading ? <Skeleton className="h-3.5 w-28 inline-block" /> : "-")}
               </span>
               {(clientCountry || loading) && (
                 <Tag minimal title={clientCountryTitle}>
@@ -70,8 +71,8 @@ export const NetworkDetailsSection: React.FC<NetworkDetailsSectionProps> = ({
             </div>
 
             {loading && !geoDetails ? (
-              <div className="flex items-center justify-center py-2">
-                <Spinner size={16} />
+              <div className="bg-gray-50 dark:bg-gray-800 p-3 rounded-lg mt-1">
+                <SkeletonText lines={2} lastLineWidth="w-1/2" />
               </div>
             ) : geoDetails ? (
               <div className="bg-gray-50 dark:bg-gray-800 p-3 rounded-lg mt-1">

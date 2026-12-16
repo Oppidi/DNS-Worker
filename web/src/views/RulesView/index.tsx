@@ -1,5 +1,5 @@
 import React from "react";
-import { Callout, Intent, Button, Spinner } from "@blueprintjs/core";
+import { Callout, Intent, Button } from "@blueprintjs/core";
 import { Download } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { clsx } from "clsx";
@@ -14,6 +14,7 @@ import { useRulesManager } from "./hooks/useRulesManager";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { PAGE_CONTAINER_STANDARD } from "../../constants/layout";
 import { useStickyHeaderTitle } from "../../layouts/HeaderTitleContext";
+import { Skeleton, RulesTableSkeleton } from "../../components/skeletons";
 
 /**
  * Displays and manages custom DNS rules for a specific profile, including creation,
@@ -39,7 +40,7 @@ export const RulesView: React.FC<RulesViewProps> = ({
           <div className="w-full md:w-auto flex-1">
             <div ref={headerTitleRef} className="flex items-center gap-3">
               <h1 className="bp6-heading m-0">{t("rules.title")}</h1>
-              {manager.loading && <Spinner size={20} />}
+              {manager.loading && <Skeleton className="h-5 w-16 rounded-full" />}
             </div>
             <p className="bp6-text-muted mt-2!">{t("rules.subtitle")}</p>
           </div>
@@ -84,12 +85,7 @@ export const RulesView: React.FC<RulesViewProps> = ({
       />
 
       {manager.loading && manager.rules.length === 0 ? (
-        <div className="p-16 flex flex-col justify-center items-center gap-3">
-          <Spinner size={32} />
-          <span className="text-xs text-gray-500 dark:text-gray-400 font-medium">
-            {t("common.loading", "加载中...")}
-          </span>
-        </div>
+        <RulesTableSkeleton />
       ) : manager.rules.length === 0 ? (
         <Callout title={t("rules.noRulesTitle")}>{t("rules.noRulesDesc")}</Callout>
       ) : (

@@ -1,8 +1,8 @@
 import { Suspense } from "react";
 import { Routes, Route, Navigate, useParams } from "react-router-dom";
-import { Spinner } from "@blueprintjs/core";
 import { lazyWithPreload } from "../utils/lazyWithPreload";
 import { NotFoundView } from "../views/NotFoundView";
+import { ProfileRouteSkeleton } from "../components/skeletons";
 
 const FilteringView = lazyWithPreload(() =>
   import("../views/FilteringView").then((m) => ({ default: m.FilteringView })),
@@ -49,13 +49,7 @@ export const ProfileRoutes = ({
   const { profileId } = useParams();
   const id = profileId || selectedProfile?.id || "";
   return (
-    <Suspense
-      fallback={
-        <div className="p-20 flex justify-center">
-          <Spinner size={40} />
-        </div>
-      }
-    >
+    <Suspense fallback={<ProfileRouteSkeleton />}>
       <Routes>
         <Route index element={<Navigate to="stats" replace />} />
         <Route path="setup" element={<Navigate to="/access-points/setup" replace />} />

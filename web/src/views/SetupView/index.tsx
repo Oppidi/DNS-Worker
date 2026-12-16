@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useCallback } from "react";
-import { Intent, Callout, Button, Spinner } from "@blueprintjs/core";
+import { Intent, Callout, Button } from "@blueprintjs/core";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { Settings2 } from "lucide-react";
@@ -14,6 +14,7 @@ import { AccessPointCard } from "./components/AccessPointCard";
 import { DohUrlCard } from "./components/DohUrlCard";
 import { SetupTabs } from "./components/SetupTabs";
 import { PAGE_CONTAINER_STANDARD } from "../../constants/layout";
+import { SetupGuideSkeleton } from "../../components/skeletons";
 import { resolveSetupTabForDeviceType, type SetupTabId } from "../../constants/deviceTypes";
 import type { AccessPoint } from "../../types/auth";
 import {
@@ -331,9 +332,7 @@ export const SetupView: React.FC<SetupViewProps> = ({ profiles, toasterRef }) =>
       />
 
       {loadingAccessPoints ? (
-        <div className="flex justify-center p-8">
-          <Spinner size={28} />
-        </div>
+        <SetupGuideSkeleton />
       ) : accessPoints.length === 0 ? (
         <Callout
           intent={Intent.WARNING}

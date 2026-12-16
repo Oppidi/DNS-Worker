@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { Card, Elevation, H4, Tag, Button, Intent, HTMLTable, Spinner } from "@blueprintjs/core";
+import { Card, Elevation, H4, Tag, Button, Intent, HTMLTable } from "@blueprintjs/core";
 import { Activity, RefreshCw, ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatDateTime } from "../../../utils/date";
@@ -7,6 +7,7 @@ import { ACTION_META } from "../constants";
 import { getActivityLog } from "../../../services";
 import type { ActivityEntry } from "../../../services";
 import { UserAgentDisplay } from "./UserAgentDisplay";
+import { ActivityLogSkeleton } from "../../../components/skeletons";
 
 interface ActivityLogCardProps {
   hoveredSessionId?: string | null;
@@ -97,9 +98,7 @@ export const ActivityLogCard: React.FC<ActivityLogCardProps> = ({
       {expanded && (
         <div className="mt-4">
           {loading && entries.length === 0 ? (
-            <div className="flex justify-center py-8">
-              <Spinner size={24} />
-            </div>
+            <ActivityLogSkeleton />
           ) : entries.length === 0 ? (
             <p className="text-sm text-gray-500 text-center py-6">
               {t("account.activity.empty", "No activity recorded yet.")}

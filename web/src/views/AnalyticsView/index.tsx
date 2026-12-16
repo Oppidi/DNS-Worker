@@ -3,7 +3,6 @@ import {
   Card,
   Elevation,
   H5,
-  Spinner,
   Tag,
   Intent,
   Section,
@@ -23,6 +22,7 @@ import { ClientActivitySection } from "./components/ClientActivitySection";
 import { E2eeUnlockBanner } from "../LogsView/components/E2eeUnlockBanner";
 import { UnlockWithRecoveryDialog } from "../LogsView/components/UnlockWithRecoveryDialog";
 import { RotatedKeyNotificationDialog } from "../LogsView/components/RotatedKeyNotificationDialog";
+import { AnalyticsChartSkeleton, AnalyticsSkeleton } from "../../components/skeletons";
 import { useLogsE2ee } from "../LogsView/hooks/useLogsE2ee";
 import { PAGE_CONTAINER_WIDE } from "../../constants/layout";
 
@@ -35,12 +35,8 @@ const DestinationMap = lazy(() =>
   import("./components/DestinationMap").then((m) => ({ default: m.DestinationMap }))
 );
 
-/** Minimal inline spinner used as fallback while lazy chunks load. */
-const ChartFallback = () => (
-  <div className="h-64 flex items-center justify-center">
-    <Spinner size={30} />
-  </div>
-);
+/** Inline skeleton used as fallback while lazy chart chunks load. */
+const ChartFallback = () => <AnalyticsChartSkeleton />;
 
 export interface AnalyticsViewProps {
   profileId: string;
@@ -99,11 +95,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ profileId, toaster
   );
 
   if (loading && !data) {
-    return (
-      <div className="p-20 flex justify-center">
-        <Spinner size={50} />
-      </div>
-    );
+    return <AnalyticsSkeleton isMobile={isMobile} />;
   }
 
   const chartData = processTrendData(data, range, customRange);

@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { Spinner, Callout, Intent } from "@blueprintjs/core";
+import { Callout, Intent } from "@blueprintjs/core";
 import { ArrowUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { clsx } from "clsx";
 import type { LogEntry } from "../types";
 import { LogsList } from "./LogsList";
 import { LogsTable } from "./LogsTable";
+import { LogsTableSkeleton, LogsLoadMoreSkeleton } from "../../../components/skeletons";
 
 interface LogsContentProps {
   logs: LogEntry[];
@@ -74,9 +75,7 @@ export const LogsContent: React.FC<LogsContentProps> = ({
         className={clsx("flex-1 overflow-y-auto", isMobile ? "px-1" : "px-0")}
       >
         {logs.length === 0 && loading ? (
-          <div className="h-full min-h-60 flex items-center justify-center">
-            <Spinner />
-          </div>
+          <LogsTableSkeleton isMobile={isMobile} />
         ) : logs.length === 0 ? (
           <div className="py-20">
             <Callout
@@ -120,7 +119,7 @@ export const LogsContent: React.FC<LogsContentProps> = ({
         {!(logs.length === 0 && loading) && (
           <div className="p-6 flex flex-col items-center">
             {loadingMore ? (
-              <Spinner size={16} />
+              <LogsLoadMoreSkeleton />
             ) : realtimeRefresh ? (
               logs.length > 0 && <span className="text-[10px] opacity-30 italic">{t("logs.realtimeLoadMoreTip")}</span>
             ) : (

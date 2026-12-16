@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from "react";
-import { Button, Intent, InputGroup, Spinner, NonIdealState, OverlayToaster } from "@blueprintjs/core";
+import { Button, Intent, InputGroup, NonIdealState, OverlayToaster } from "@blueprintjs/core";
 import { Plus, MonitorSmartphone, Filter } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -15,6 +15,7 @@ import { AccessPointSection } from "../SetupView/components/AccessPointSection";
 import { MinimalSelect } from "../../components/MinimalSelect";
 import { PAGE_CONTAINER_WIDE } from "../../constants/layout";
 import { useStickyHeaderTitle } from "../../layouts/HeaderTitleContext";
+import { AccessPointsManageSkeleton } from "../../components/skeletons";
 
 export interface AccessPointsManageViewProps {
   profiles: Profile[];
@@ -168,9 +169,7 @@ export const AccessPointsManageView: React.FC<AccessPointsManageViewProps> = ({
       )}
 
       {loading ? (
-        <div className="flex justify-center p-16">
-          <Spinner size={36} />
-        </div>
+        <AccessPointsManageSkeleton />
       ) : filteredAccessPoints.length === 0 ? (
         <div className="py-16">
           <NonIdealState

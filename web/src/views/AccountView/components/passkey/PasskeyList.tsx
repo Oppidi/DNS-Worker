@@ -1,10 +1,11 @@
 import React from "react";
-import { Button, Intent, Spinner, Tag } from "@blueprintjs/core";
+import { Button, Intent, Tag } from "@blueprintjs/core";
 import { KeyRound, Edit2, Trash2, ShieldCheck, Cloud, Laptop, Usb } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatDateTime } from "../../../../utils/date";
 import { resolveAuthenticatorInfo, type AuthenticatorKind } from "../../../../utils/aaguid";
 import type { Passkey } from "../../../../services";
+import { PasskeyListSkeleton } from "../../../../components/skeletons";
 
 function renderAuthenticatorIcon(kind?: AuthenticatorKind): React.ReactNode {
   switch (kind) {
@@ -58,11 +59,7 @@ export const PasskeyList: React.FC<PasskeyListProps> = ({
   const { t } = useTranslation();
 
   if (loading) {
-    return (
-      <div className="py-6 text-center">
-        <Spinner size={24} />
-      </div>
-    );
+    return <PasskeyListSkeleton />;
   }
 
   if (passkeys.length === 0) {
