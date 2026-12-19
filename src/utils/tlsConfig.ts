@@ -49,14 +49,26 @@ export function isForcePqcEnabled(env?: {
   FORCE_PQC?: string | boolean;
   SERVERFULL_FORCE_PQC?: string | boolean;
 }): boolean {
-  if (env && (env.FORCE_PQC !== undefined || env.SERVERFULL_FORCE_PQC !== undefined)) {
-    return parsePqcBoolFlag(env.FORCE_PQC ?? env.SERVERFULL_FORCE_PQC);
+  if (env) {
+    const rawPrimary = typeof env.FORCE_PQC === 'string' ? env.FORCE_PQC.trim() : env.FORCE_PQC;
+    if (rawPrimary !== undefined && rawPrimary !== '') {
+      return parsePqcBoolFlag(rawPrimary);
+    }
+    const rawFallback =
+      typeof env.SERVERFULL_FORCE_PQC === 'string'
+        ? env.SERVERFULL_FORCE_PQC.trim()
+        : env.SERVERFULL_FORCE_PQC;
+    if (rawFallback !== undefined && rawFallback !== '') {
+      return parsePqcBoolFlag(rawFallback);
+    }
   }
   if (forcePqcMode) {
     return true;
   }
   if (isNodeRuntime() && typeof process !== 'undefined' && process.env) {
-    return parsePqcBoolFlag(process.env.FORCE_PQC ?? process.env.SERVERFULL_FORCE_PQC);
+    const procPrimary = process.env.FORCE_PQC?.trim();
+    const procFallback = process.env.SERVERFULL_FORCE_PQC?.trim();
+    return parsePqcBoolFlag(procPrimary || procFallback);
   }
   return false;
 }

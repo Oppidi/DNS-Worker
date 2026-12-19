@@ -177,14 +177,17 @@ export const PRIVATE_AND_RESERVED_CIDRS: readonly string[] = [
   "240.0.0.0/4",       // Reserved (RFC 1112)
   "255.255.255.255/32",// Limited Broadcast (RFC 919)
 
-  // IPv6 Special/Private Ranges
-  "::/128",            // Unspecified (RFC 4291)
-  "::1/128",           // Loopback (RFC 4291)
+  // IPv6 Special/Private & Transition Ranges
+  "::/96",             // Unspecified (::/128), Loopback (::1/128), and deprecated IPv4-compatible IPv6
   "64:ff9b::/96",      // IPv4-IPv6 Translation (RFC 6052)
+  "64:ff9b:1::/48",    // Local-Use IPv4/IPv6 Translation (RFC 8215)
   "100::/64",          // Discard Prefix (RFC 6666)
+  "2001::/32",         // Teredo tunneling (RFC 4380)
   "2001:db8::/32",     // Documentation (RFC 3849)
+  "2002::/16",         // 6to4 (RFC 3056)
   "fc00::/7",          // Unique Local (RFC 4193)
   "fe80::/10",         // Link-Local (RFC 4291)
+  "fec0::/10",         // Deprecated Site-Local (RFC 3879)
   "ff00::/8"           // Multicast (RFC 4291)
 ];
 

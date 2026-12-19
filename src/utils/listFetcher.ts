@@ -1,9 +1,100 @@
-import { isSafeUrlWithDnsCheck } from "./validator";
+import { isSafeUrlWithDnsCheck, safeNodeDnsLookup } from "./validator";
 import { getListFetcherUserAgent } from "../constants/version";
 import { parseAdGuardLine, AdGuardRuleKind, ParsedAdGuardRule } from "../lib/adguard";
-import { isForcePqcEnabled } from "./tlsConfig";
+import { isForcePqcEnabled, isNodeRuntime, getPqcTlsOptionsSync } from "./tlsConfig";
 
 const DEFAULT_SEGMENT_BYTES = 4 * 1024 * 1024; // 4 MB HTTP Range slice size
+const MAX_SINGLE_LINE_CHARS = 16 * 1024; // 16 KB cap to prevent unbounded single-line buffering
+const ORIGINAL_GLOBAL_FETCH = typeof globalThis.fetch === "function" ? globalThis.fetch : null;
+
+/**
+ * Performs an HTTP(S) GET request on Node.js / Bun Serverfull runtimes with connect-time
+ * `safeNodeDnsLookup` (preventing TOCTOU DNS rebinding SSRF) and explicit PQC TLS options.
+ */
+async function performPinnedNodeFetch(
+  targetUrl: string,
+  headers: Record<string, string>,
+  timeoutMs: number,
+  forcePqc: boolean
+): Promise<Response> {
+  const parsed = new URL(targetUrl);
+  const isHttps = parsed.protocol === "https:";
+  if (forcePqc && !isHttps) {
+    throw new Error("FORCE_PQC=true forbids plaintext http:// list sync");
+  }
+
+  const mod = isHttps ? await import("node:https") : await import("node:http");
+  const tlsMod = isHttps ? await import("node:tls") : null;
+  const zlibMod = await import("node:zlib");
+  const streamMod = await import("node:stream");
+  const netMod = await import("node:net");
+
+  const pqcOpts = tlsMod ? getPqcTlsOptionsSync(tlsMod, forcePqc) : {};
+
+  return new Promise<Response>((resolve, reject) => {
+    const reqOpts: Record<string, unknown> = {
+      protocol: parsed.protocol,
+      hostname: parsed.hostname.replace(/^\[|\]$/g, ""),
+      port: parsed.port ? parseInt(parsed.port, 10) : isHttps ? 443 : 80,
+      path: `${parsed.pathname}${parsed.search}`,
+      method: "GET",
+      headers,
+      timeout: Math.max(1000, timeoutMs),
+      lookup: safeNodeDnsLookup,
+      ...(isHttps
+        ? {
+            servername: netMod.isIP(parsed.hostname.replace(/^\[|\]$/g, ""))
+              ? undefined
+              : parsed.hostname,
+            ...pqcOpts,
+          }
+        : {}),
+    };
+
+    const req = mod.request(reqOpts, (res) => {
+      const respHeaders = new Headers();
+      for (const [k, v] of Object.entries(res.headers)) {
+        if (v === undefined) continue;
+        if (Array.isArray(v)) {
+          for (const item of v) respHeaders.append(k, item);
+        } else {
+          respHeaders.set(k, v);
+        }
+      }
+
+      const status = res.statusCode ?? 200;
+      const statusText = res.statusMessage ?? "";
+
+      // Skip body decoding for 204/304/3xx redirect responses
+      if (status === 204 || status === 304 || (status >= 300 && status < 400)) {
+        res.resume();
+        resolve(new Response(null, { status, statusText, headers: respHeaders }));
+        return;
+      }
+
+      const encoding = (res.headers["content-encoding"] || "").toLowerCase().trim();
+      let bodyStream: NodeJS.ReadableStream = res;
+      if (encoding === "gzip") {
+        bodyStream = res.pipe(zlibMod.createGunzip());
+      } else if (encoding === "deflate") {
+        bodyStream = res.pipe(zlibMod.createInflate());
+      } else if (encoding === "br" && typeof zlibMod.createBrotliDecompress === "function") {
+        bodyStream = res.pipe(zlibMod.createBrotliDecompress());
+      }
+
+      const webStream = streamMod.Readable.toWeb(bodyStream as any) as unknown as ReadableStream<Uint8Array>;
+      resolve(new Response(webStream, { status, statusText, headers: respHeaders }));
+    });
+
+    req.on("timeout", () => {
+      req.destroy(new Error("Request timed out"));
+    });
+    req.on("error", (err) => {
+      reject(err);
+    });
+    req.end();
+  });
+}
 
 /** 单个列表的拉取结果 */
 export interface FetchListResult {
@@ -193,11 +284,18 @@ async function performSafeFetch(
           ...extraHeaders,
         };
 
-        response = await fetch(currentUrl, {
-          redirect: "manual",
-          signal: AbortSignal.timeout(remainingTimeout),
-          headers: requestHeaders,
-        });
+        const usePinnedNode =
+          isNodeRuntime() &&
+          ORIGINAL_GLOBAL_FETCH !== null &&
+          globalThis.fetch === ORIGINAL_GLOBAL_FETCH;
+
+        response = usePinnedNode
+          ? await performPinnedNodeFetch(currentUrl, requestHeaders, remainingTimeout, forcePqc)
+          : await fetch(currentUrl, {
+              redirect: "manual",
+              signal: AbortSignal.timeout(remainingTimeout),
+              headers: requestHeaders,
+            });
 
         if (response.status === 304) {
           return {
@@ -219,6 +317,7 @@ async function performSafeFetch(
 
         if (response.status >= 300 && response.status < 400) {
           const location = response.headers.get("location");
+          await response.body?.cancel().catch(() => {});
           if (!location) {
             return {
               finalUrl: currentUrl,
@@ -411,6 +510,10 @@ async function consumeFullStreamResponse(
     }
 
     buffer = lineStart > 0 ? buffer.slice(lineStart) : buffer;
+    // Cap buffered partial line length to prevent unbounded memory growth from hostile newline-free streams
+    if (buffer.length > MAX_SINGLE_LINE_CHARS) {
+      buffer = "";
+    }
 
     if (paused || truncated) {
       break;

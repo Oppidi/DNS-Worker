@@ -98,6 +98,11 @@ export function createHttpRequestHandler(
           : undefined;
       headers.set('X-Http-Version', trustedHttpVersion || req.httpVersion);
 
+      // Strip untrusted proxy-forwarded host header from direct/untrusted sockets
+      if (!fromTrustedProxy) {
+        headers.delete('X-Forwarded-Host');
+      }
+
       // Populate remote client IP (supports direct connections, Cloudflare, Caddy, Nginx)
       const incomingCfIp = sanitizeClientIp(headers.get('CF-Connecting-IP'));
       const clientIp = extractClientIp(headers, req.socket.remoteAddress, env.TRUSTED_PROXIES);

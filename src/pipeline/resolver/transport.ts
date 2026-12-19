@@ -527,8 +527,47 @@ export async function fetchFromUpstream(
       throw new UpstreamHttpError(response.status, response.statusText, "", cfRay);
     }
 
-    const answerBuffer = await response.arrayBuffer();
-    answer = new Uint8Array(answerBuffer);
+    const contentLengthHeader = response.headers.get("content-length");
+    if (contentLengthHeader) {
+      const declaredLen = parseInt(contentLengthHeader, 10);
+      if (Number.isFinite(declaredLen) && declaredLen > 65535) {
+        await response.body?.cancel().catch(() => {});
+        throw new Error(`DNS upstream HTTP response exceeded maximum RFC length (${declaredLen} bytes)`);
+      }
+    }
+
+    if (response.body) {
+      const reader = response.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let totalBytes = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value || value.length === 0) continue;
+          totalBytes += value.length;
+          if (totalBytes > 65535) {
+            await reader.cancel().catch(() => {});
+            throw new Error("DNS upstream HTTP response exceeded maximum RFC length (65535 bytes)");
+          }
+          chunks.push(value);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      answer = new Uint8Array(totalBytes);
+      let offset = 0;
+      for (const chunk of chunks) {
+        answer.set(chunk, offset);
+        offset += chunk.length;
+      }
+    } else {
+      const answerBuffer = await response.arrayBuffer();
+      if (answerBuffer.byteLength > 65535) {
+        throw new Error(`DNS upstream HTTP response exceeded maximum RFC length (${answerBuffer.byteLength} bytes)`);
+      }
+      answer = new Uint8Array(answerBuffer);
+    }
   }
 
   const latency = Date.now() - startFetch;

@@ -3,6 +3,7 @@ import { ensureCloudflareIpRangesLoaded, isCloudflareIp } from '../utils/ech';
 import { getPresetEchFrontingDomains } from '../utils/ech/constants';
 import { fetchGeoIP } from '../utils/geoip';
 import { isPublicInternetIP } from '../utils/validator';
+import { cacheUtils } from '../utils/cache';
 import {
   DEFAULT_SUBSTITUTE_DOMAIN,
   getPresetUpstreams,
@@ -215,9 +216,7 @@ export async function handleSystemRequest(request: Request, env: Env): Promise<R
       }
     }
 
-    const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim().replace(/:\d+$/, '');
-    const effectiveHost = forwardedHost && !isIpOrLocalHostname(forwardedHost) ? forwardedHost : url.hostname;
-    const isCloudflareDomain = await isCloudflareProxiedHost(effectiveHost, env);
+    const isCloudflareDomain = await isCloudflareProxiedHost(url.hostname, env);
 
     return new Response(JSON.stringify({
       ip: clientIp,
@@ -287,7 +286,14 @@ export async function handleSystemRequest(request: Request, env: Env): Promise<R
         headers: { 'Content-Type': 'application/json' }
       });
     }
-    const connectingIp = request.headers.get("CF-Connecting-IP");
+    const connectingIp = (request.headers.get("CF-Connecting-IP") || "").trim();
+    const clientRateKey = `geoip:${connectingIp || 'unknown'}`;
+    if (cache && (await cacheUtils.isRateLimited(cache, clientRateKey, 30, 60))) {
+      return new Response(JSON.stringify({ success: false, error: 'Rate limit exceeded' }), {
+        status: 429,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
     const targetIp = (rawIp || connectingIp || "").trim();
 
     // Reject non-public / private / malformed IP targets before calling external GeoIP API
@@ -299,6 +305,13 @@ export async function handleSystemRequest(request: Request, env: Env): Promise<R
         country: 'Private Network',
         flag: { emoji: '🛜' }
       }), { headers: { 'Content-Type': 'application/json' } });
+    }
+
+    // Do not call bare ipwho.is/ in Serverfull mode without a validated public target IP (avoids leaking server egress IP)
+    if (!targetIp && detectServerfullMode(env)) {
+      return new Response(JSON.stringify({ success: false, ip: 'unknown' }), {
+        headers: { 'Content-Type': 'application/json' }
+      });
     }
 
     try {
@@ -318,7 +331,6 @@ export async function handleSystemRequest(request: Request, env: Env): Promise<R
         }
       }
 
-      // If no target IP was determined, query without IP parameter so ipwho.is resolves the caller's / server's public egress IP.
       const geoUrl = targetIp ? `https://ipwho.is/${encodeURIComponent(targetIp)}` : 'https://ipwho.is/';
       const geoRes = await fetch(geoUrl, {
         signal: AbortSignal.timeout(3500)
@@ -344,9 +356,32 @@ export async function handleSystemRequest(request: Request, env: Env): Promise<R
       });
     }
 
-    const domain = url.searchParams.get('name') || url.searchParams.get('domain');
-    if (!domain) {
+    const rawDomain = (url.searchParams.get('name') || url.searchParams.get('domain') || '').trim().toLowerCase();
+    if (!rawDomain) {
       return new Response(JSON.stringify({ error: "Missing domain parameter" }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+
+    const connectingIp = (request.headers.get("CF-Connecting-IP") || "").trim();
+    if (cache && (await cacheUtils.isRateLimited(cache, `resolve:${connectingIp || 'unknown'}`, 30, 60))) {
+      return new Response(JSON.stringify({ error: "Rate limit exceeded" }), {
+        status: 429,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+
+    const domain = rawDomain.replace(/\.+$/, '');
+    const isIpv4 = /^(\d{1,3}\.){3}\d{1,3}$/.test(domain);
+    const isIpv6 = /^([0-9a-fA-F]{0,4}:){1,7}[0-9a-fA-F]{0,4}$/.test(domain);
+    const isValidHostname =
+      domain.length > 0 &&
+      domain.length <= 253 &&
+      /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(domain);
+
+    if (!isIpv4 && !isIpv6 && !isValidHostname) {
+      return new Response(JSON.stringify({ error: "Invalid domain parameter" }), {
         status: 400,
         headers: { 'Content-Type': 'application/json' }
       });
@@ -355,15 +390,17 @@ export async function handleSystemRequest(request: Request, env: Env): Promise<R
     await ensureCloudflareIpRangesLoaded(env.DB);
 
     // Direct IPv4 check
-    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(domain)) {
-      return new Response(JSON.stringify({ ipv4: [domain], ipv6: [], isCloudflare: isCloudflareIp(domain) }), {
+    if (isIpv4) {
+      const publicIp = isPublicInternetIP(domain);
+      return new Response(JSON.stringify({ ipv4: publicIp ? [domain] : [], ipv6: [], isCloudflare: publicIp && isCloudflareIp(domain) }), {
         headers: { 'Content-Type': 'application/json' }
       });
     }
 
     // Direct IPv6 check
-    if (/^([0-9a-fA-F]{0,4}:){1,7}[0-9a-fA-F]{0,4}$/.test(domain)) {
-      return new Response(JSON.stringify({ ipv4: [], ipv6: [domain], isCloudflare: isCloudflareIp(domain) }), {
+    if (isIpv6) {
+      const publicIp = isPublicInternetIP(domain);
+      return new Response(JSON.stringify({ ipv4: [], ipv6: publicIp ? [domain] : [], isCloudflare: publicIp && isCloudflareIp(domain) }), {
         headers: { 'Content-Type': 'application/json' }
       });
     }

@@ -7,6 +7,7 @@ import { ActivityLogModel } from "../../models/activityLog";
 import { SessionModel } from "../../models/session";
 import { cacheUtils } from "../../utils/cache";
 import { invalidateAuthUserCache } from "../../lib/middleware";
+import { getAbsoluteSessionExpiry } from "../../lib/session";
 import { withTokenLock } from "../../lib/preauth";
 
 /**
@@ -133,6 +134,14 @@ export async function handleSessionLockRequest(request: Request, env: Env): Prom
       const sessionModel = new SessionModel(env.DB);
       const session = await sessionModel.getSession(payload.sessionId);
       if (!session) return new Response("Session not found", { status: 401 });
+      const nowSec = Math.floor(Date.now() / 1000);
+      const absoluteExpiresAt = getAbsoluteSessionExpiry(
+        { id: session.id, created_at: session.created_at },
+        env
+      );
+      if (nowSec >= session.expires_at || nowSec >= absoluteExpiresAt) {
+        return new Response("Session expired", { status: 401 });
+      }
 
       // 验证用户的 PIN
       const dbUser = await userModel.getById(payload.userId);
@@ -249,6 +258,14 @@ export async function handleSessionLockRequest(request: Request, env: Env): Prom
       const sessionModel = new SessionModel(env.DB);
       const session = await sessionModel.getSession(payload.sessionId);
       if (!session) return new Response("Session not found", { status: 401 });
+      const nowSec = Math.floor(Date.now() / 1000);
+      const absoluteExpiresAt = getAbsoluteSessionExpiry(
+        { id: session.id, created_at: session.created_at },
+        env
+      );
+      if (nowSec >= session.expires_at || nowSec >= absoluteExpiresAt) {
+        return new Response("Session expired", { status: 401 });
+      }
 
       await sessionModel.pauseSession(session.id);
       invalidateAuthUserCache(session.id);

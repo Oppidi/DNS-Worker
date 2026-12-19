@@ -99,6 +99,10 @@ interface ZoneTrustCacheEntry {
 const zoneTrustCache = new Map<string, ZoneTrustCacheEntry>();
 const inFlightZoneLookups = new Map<string, Promise<ZoneTrustCacheEntry>>();
 
+function zoneCacheKey(cacheScope: string, zone: string): string {
+  return `${cacheScope}\0${zone}`;
+}
+
 /** Clears cached DNSSEC zone trust chains (primarily for testing). */
 export function clearDnssecZoneCache(): void {
   zoneTrustCache.clear();
@@ -110,6 +114,91 @@ export function clearDnssecZoneCache(): void {
  */
 function normalizeZoneName(name: string): string {
   return name.trim().toLowerCase().replace(/\.+$/, "");
+}
+
+/**
+ * Returns true if `owner` is equal to `zone` or a subdomain beneath `zone`.
+ */
+function isDomainWithinZone(owner: string, zone: string): boolean {
+  const cleanOwner = normalizeZoneName(owner);
+  const cleanZone = normalizeZoneName(zone);
+  if (cleanZone === "") return true;
+  return cleanOwner === cleanZone || cleanOwner.endsWith(`.${cleanZone}`);
+}
+
+/**
+ * Compares two normalized DNS names using RFC 4034 §6.1 canonical ordering (right-to-left labels).
+ */
+function compareCanonicalDnsName(a: string, b: string): number {
+  const labelsA = a ? a.split(".").reverse() : [];
+  const labelsB = b ? b.split(".").reverse() : [];
+  const minLen = Math.min(labelsA.length, labelsB.length);
+  for (let i = 0; i < minLen; i++) {
+    const la = labelsA[i];
+    const lb = labelsB[i];
+    const byteMin = Math.min(la.length, lb.length);
+    for (let j = 0; j < byteMin; j++) {
+      const ca = la.charCodeAt(j);
+      const cb = lb.charCodeAt(j);
+      if (ca !== cb) return ca - cb;
+    }
+    if (la.length !== lb.length) return la.length - lb.length;
+  }
+  return labelsA.length - labelsB.length;
+}
+
+/** Returns true if an NSEC range `[owner, nextDomain)` strictly covers `target`. */
+function nsecCoversName(owner: string, nextDomain: string, target: string): boolean {
+  const cmpOwnerNext = compareCanonicalDnsName(owner, nextDomain);
+  const cmpOwnerTarget = compareCanonicalDnsName(owner, target);
+  const cmpTargetNext = compareCanonicalDnsName(target, nextDomain);
+  if (cmpOwnerNext < 0) {
+    return cmpOwnerTarget < 0 && cmpTargetNext < 0;
+  }
+  // Last NSEC in zone wrapping around to zone apex
+  return cmpOwnerTarget < 0 || cmpTargetNext < 0;
+}
+
+/** Computes RFC 5155 NSEC3 SHA-1 hash for `name` (caps iterations to avoid CPU DoS). */
+async function computeNsec3Hash(
+  name: string,
+  hashAlg: number,
+  salt: Uint8Array,
+  iterations: number
+): Promise<Uint8Array | null> {
+  if (hashAlg !== 1 || iterations > 150) return null;
+  const wireName = encodeWireDomainName(name, true);
+  let input = new Uint8Array(wireName.length + salt.length);
+  input.set(wireName, 0);
+  input.set(salt, wireName.length);
+  let digest = new Uint8Array(await crypto.subtle.digest("SHA-1", input));
+  for (let i = 0; i < iterations; i++) {
+    const nextInput = new Uint8Array(digest.length + salt.length);
+    nextInput.set(digest, 0);
+    nextInput.set(salt, digest.length);
+    digest = new Uint8Array(await crypto.subtle.digest("SHA-1", nextInput));
+  }
+  return digest;
+}
+
+/** Decodes RFC 4648 base32hex (used for NSEC3 owner labels) into raw bytes. */
+function decodeBase32Hex(input: string): Uint8Array | null {
+  const alphabet = "0123456789abcdefghijklmnopqrstuv";
+  const clean = input.toLowerCase().replace(/=+$/g, "");
+  let bits = 0;
+  let value = 0;
+  const bytes: number[] = [];
+  for (let i = 0; i < clean.length; i++) {
+    const idx = alphabet.indexOf(clean[i]);
+    if (idx === -1) return null;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return new Uint8Array(bytes);
 }
 
 /**
@@ -574,6 +663,12 @@ async function verifyRrsetWithDnskeys(
   dnskeys: DnskeyRecord[],
   nowSec: number
 ): Promise<"VALID" | "INVALID" | "UNSUPPORTED"> {
+  const zoneHasSupportedAlg = dnskeys.some(
+    (k) =>
+      (k.flags & DNSKEY_FLAG_ZONE_KEY) !== 0 &&
+      (k.flags & DNSKEY_FLAG_REVOKE) === 0 &&
+      isSupportedDnssecAlgorithm(k.algorithm)
+  );
   let sawUnsupported = false;
   let matchedCandidate = false;
 
@@ -595,7 +690,8 @@ async function verifyRrsetWithDnskeys(
     }
   }
 
-  if (sawUnsupported && !matchedCandidate) {
+  // RFC 6840 §5.2: only treat as UNSUPPORTED when the validated zone DNSKEY set has no supported algorithm.
+  if (sawUnsupported && !matchedCandidate && !zoneHasSupportedAlg) {
     return "UNSUPPORTED";
   }
   return "INVALID";
@@ -659,12 +755,13 @@ function buildDnssecLookupQuery(name: string, type: string): Uint8Array {
   });
 }
 
-function setZoneCache(zone: string, entry: ZoneTrustCacheEntry): void {
+function setZoneCache(cacheScope: string, zone: string, entry: ZoneTrustCacheEntry): void {
+  const key = zoneCacheKey(cacheScope, zone);
   if (zoneTrustCache.size >= MAX_ZONE_CACHE_ENTRIES) {
     const oldest = zoneTrustCache.keys().next().value;
     if (oldest !== undefined) zoneTrustCache.delete(oldest);
   }
-  zoneTrustCache.set(zone, entry);
+  zoneTrustCache.set(key, entry);
 }
 
 function computeZoneTtlMs(ttls: number[]): number {
@@ -678,9 +775,10 @@ function computeZoneTtlMs(ttls: number[]): number {
  */
 async function resolveRootDnskeys(
   queryFn: DnsWireQueryFn,
-  nowSec: number
+  nowSec: number,
+  cacheScope: string = "default"
 ): Promise<ZoneTrustCacheEntry> {
-  const cached = zoneTrustCache.get("");
+  const cached = zoneTrustCache.get(zoneCacheKey(cacheScope, ""));
   if (cached && cached.expiresAtMs > Date.now()) {
     return cached;
   }
@@ -738,7 +836,7 @@ async function resolveRootDnskeys(
       reason: "Root DNSKEY does not match IANA trust anchor",
       expiresAtMs: Date.now() + MIN_ZONE_CACHE_TTL_SEC * 1000,
     };
-    setZoneCache("", bogus);
+    setZoneCache(cacheScope, "", bogus);
     return bogus;
   }
 
@@ -757,7 +855,7 @@ async function resolveRootDnskeys(
       reason: "Root DNSKEY RRSIG verification failed",
       expiresAtMs: Date.now() + MIN_ZONE_CACHE_TTL_SEC * 1000,
     };
-    setZoneCache("", bogus);
+    setZoneCache(cacheScope, "", bogus);
     return bogus;
   }
 
@@ -766,7 +864,7 @@ async function resolveRootDnskeys(
     dnskeys,
     expiresAtMs: Date.now() + computeZoneTtlMs(dnskeys.map((k) => k.ttl)),
   };
-  setZoneCache("", entry);
+  setZoneCache(cacheScope, "", entry);
   return entry;
 }
 
@@ -794,65 +892,99 @@ function typeBitmapHas(bitmapSlice: Uint8Array, typeCode: number): boolean {
 }
 
 /**
- * Inspects verified NSEC / NSEC3 records in Authority to distinguish an unsigned delegation
- * (NSEC/NSEC3 with NS & without DS, or NSEC3 Opt-Out) from an internal non-cut subdomain.
+ * Inspects verified NSEC / NSEC3 records in Authority to prove an unsigned delegation
+ * (exact NSEC/NSEC3 with NS & without DS, covering NSEC, or covering NSEC3 Opt-Out)
+ * vs an internal non-cut subdomain vs unverified/bogus denial.
+ * Standalone SOA records are never accepted as proof of DS non-existence.
  */
-function classifyDenialRecords(
+async function classifyDenialRecords(
   raw: Uint8Array,
   authorities: ParsedWireRR[],
+  parentZone: string,
   childZone: string
-): "NO_DS_DELEGATION" | "NOT_A_ZONE_CUT" {
-  let hasNsec3OptOut = false;
+): Promise<"NO_DS_DELEGATION" | "NOT_A_ZONE_CUT" | "BOGUS"> {
   let sawChildNsec = false;
 
   for (const rr of authorities) {
     if (rr.typeCode === RR_TYPE_NSEC && rr.rdata.length >= 3) {
+      const rrOwner = normalizeZoneName(rr.name);
+      if (!isDomainWithinZone(rrOwner, parentZone)) continue;
       const nextDom = decodeName(raw, rr.rdataOffset);
       if (nextDom.read > 0 && nextDom.read < rr.rdata.length) {
+        const nextName = normalizeZoneName(nextDom.name);
         const bitmap = rr.rdata.slice(nextDom.read);
-        if (normalizeZoneName(rr.name) === childZone) {
+        if (rrOwner === childZone) {
           sawChildNsec = true;
           const hasNs = typeBitmapHas(bitmap, 2);
           const hasDs = typeBitmapHas(bitmap, RR_TYPE_DS);
           if (hasNs && !hasDs) return "NO_DS_DELEGATION";
           if (!hasNs) return "NOT_A_ZONE_CUT";
+          return "BOGUS";
+        }
+        if (nsecCoversName(rrOwner, nextName, childZone)) {
+          return "NO_DS_DELEGATION";
         }
       }
     } else if (rr.typeCode === RR_TYPE_NSEC3 && rr.rdata.length >= 6) {
+      const rrOwner = normalizeZoneName(rr.name);
+      if (!isDomainWithinZone(rrOwner, parentZone)) continue;
+      const ownerLabels = rrOwner.split(".");
+      const ownerHash = decodeBase32Hex(ownerLabels[0]);
+      if (!ownerHash) continue;
+
+      const hashAlg = rr.rdata[0];
       const flags = rr.rdata[1];
-      if ((flags & 0x01) !== 0) {
-        hasNsec3OptOut = true;
-      }
+      const iterations = (rr.rdata[2] << 8) | rr.rdata[3];
       const saltLen = rr.rdata[4];
-      const hashLenOffset = 5 + saltLen;
-      if (hashLenOffset < rr.rdata.length) {
-        const hashLen = rr.rdata[hashLenOffset];
-        const bitmapOffset = hashLenOffset + 1 + hashLen;
-        if (bitmapOffset < rr.rdata.length) {
-          const bitmap = rr.rdata.slice(bitmapOffset);
-          const hasNs = typeBitmapHas(bitmap, 2);
-          const hasDs = typeBitmapHas(bitmap, RR_TYPE_DS);
-          const hasSoa = typeBitmapHas(bitmap, RR_TYPE_SOA);
-          if (hasNs && !hasDs && !hasSoa) {
-            return "NO_DS_DELEGATION";
-          }
+      const saltStart = 5;
+      const hashLenOffset = saltStart + saltLen;
+      if (hashLenOffset >= rr.rdata.length) continue;
+      const salt = rr.rdata.slice(saltStart, hashLenOffset);
+      const nextHashLen = rr.rdata[hashLenOffset];
+      const nextHashStart = hashLenOffset + 1;
+      const bitmapOffset = nextHashStart + nextHashLen;
+      if (bitmapOffset > rr.rdata.length || nextHashLen !== ownerHash.length) continue;
+      const nextHash = rr.rdata.slice(nextHashStart, bitmapOffset);
+      const bitmap = rr.rdata.slice(bitmapOffset);
+
+      const childHash = await computeNsec3Hash(childZone, hashAlg, salt, iterations);
+      if (!childHash || childHash.length !== ownerHash.length) continue;
+
+      if (compareCanonicalRdata(ownerHash, childHash) === 0) {
+        const hasNs = typeBitmapHas(bitmap, 2);
+        const hasDs = typeBitmapHas(bitmap, RR_TYPE_DS);
+        const hasSoa = typeBitmapHas(bitmap, RR_TYPE_SOA);
+        if (hasNs && !hasDs && !hasSoa) {
+          return "NO_DS_DELEGATION";
+        }
+        if (!hasNs) {
+          return "NOT_A_ZONE_CUT";
+        }
+        return "BOGUS";
+      }
+
+      // RFC 5155 §8.6: covering NSEC3 with Opt-Out flag (0x01) proves insecure delegation
+      if ((flags & 0x01) !== 0) {
+        const cmpOwnerNext = compareCanonicalRdata(ownerHash, nextHash);
+        const cmpOwnerChild = compareCanonicalRdata(ownerHash, childHash);
+        const cmpChildNext = compareCanonicalRdata(childHash, nextHash);
+        const covers =
+          cmpOwnerNext < 0
+            ? cmpOwnerChild < 0 && cmpChildNext < 0
+            : cmpOwnerChild < 0 || cmpChildNext < 0;
+        if (covers) {
+          return "NO_DS_DELEGATION";
         }
       }
     }
   }
 
-  if (hasNsec3OptOut) {
-    return "NO_DS_DELEGATION";
-  }
-  return sawChildNsec ? "NOT_A_ZONE_CUT" : "NO_DS_DELEGATION";
+  return sawChildNsec ? "NOT_A_ZONE_CUT" : "BOGUS";
 }
 
 /**
  * Checks whether an NSEC/NSEC3 authority proof shows a delegation cut without a DS record
  * vs a non-delegation inside the parent zone.
- *
- * When a parent zone returns `RRSIG`s over `SOA`/`NSEC`/`NSEC3` for a `DS` query, verifying the parent's `RRSIG`s
- * proves that no `DS` exists for `childZone`.
  */
 async function verifyParentDenialOfDs(
   dsRaw: Uint8Array,
@@ -867,12 +999,11 @@ async function verifyParentDenialOfDs(
     return "BOGUS";
   }
 
-  let verifiedAny = false;
   let sawUnsupported = false;
   const verifiedDenialRrs: ParsedWireRR[] = [];
 
   for (const grp of authGroups) {
-    if (grp.typeCode !== RR_TYPE_SOA && grp.typeCode !== RR_TYPE_NSEC && grp.typeCode !== RR_TYPE_NSEC3) {
+    if (grp.typeCode !== RR_TYPE_NSEC && grp.typeCode !== RR_TYPE_NSEC3) {
       continue;
     }
     if (grp.rrsigs.length === 0) {
@@ -895,14 +1026,14 @@ async function verifyParentDenialOfDs(
     if (verdict === "UNSUPPORTED") {
       sawUnsupported = true;
     } else {
-      verifiedAny = true;
       verifiedDenialRrs.push(...grp.rrs);
     }
   }
 
-  if (sawUnsupported && !verifiedAny) return "UNSUPPORTED";
-  if (!verifiedAny) return "BOGUS";
-  return classifyDenialRecords(dsRaw, verifiedDenialRrs, childZone);
+  if (verifiedDenialRrs.length === 0) {
+    return sawUnsupported ? "UNSUPPORTED" : "BOGUS";
+  }
+  return classifyDenialRecords(dsRaw, verifiedDenialRrs, parentZone, childZone);
 }
 
 /**
@@ -911,21 +1042,23 @@ async function verifyParentDenialOfDs(
 export async function resolveValidatedZoneTrust(
   targetZoneRaw: string,
   queryFn: DnsWireQueryFn,
-  nowSec: number = Math.floor(Date.now() / 1000)
+  nowSec: number = Math.floor(Date.now() / 1000),
+  cacheScope: string = "default"
 ): Promise<ZoneTrustCacheEntry> {
   const targetZone = normalizeZoneName(targetZoneRaw);
-  const cachedTarget = zoneTrustCache.get(targetZone);
+  const targetKey = zoneCacheKey(cacheScope, targetZone);
+  const cachedTarget = zoneTrustCache.get(targetKey);
   if (cachedTarget && cachedTarget.expiresAtMs > Date.now()) {
     return cachedTarget;
   }
 
-  const pending = inFlightZoneLookups.get(targetZone);
+  const pending = inFlightZoneLookups.get(targetKey);
   if (pending) {
     return pending;
   }
 
   const task = (async (): Promise<ZoneTrustCacheEntry> => {
-    const rootEntry = await resolveRootDnskeys(queryFn, nowSec);
+    const rootEntry = await resolveRootDnskeys(queryFn, nowSec, cacheScope);
     if (targetZone === "" || rootEntry.status !== "SECURE") {
       return rootEntry;
     }
@@ -933,7 +1066,7 @@ export async function resolveValidatedZoneTrust(
     const labels = targetZone.split(".");
     if (labels.length > MAX_CHAIN_LABELS) {
       return {
-        status: "INSECURE",
+        status: "BOGUS",
         dnskeys: [],
         reason: "Domain depth exceeds DNSSEC chain limit",
         expiresAtMs: Date.now() + MIN_ZONE_CACHE_TTL_SEC * 1000,
@@ -946,7 +1079,7 @@ export async function resolveValidatedZoneTrust(
     // Walk top-down: e.g. "com" -> "example.com" -> "sub.example.com"
     for (let i = labels.length - 1; i >= 0; i--) {
       const childZone = labels.slice(i).join(".");
-      const cachedChild = zoneTrustCache.get(childZone);
+      const cachedChild = zoneTrustCache.get(zoneCacheKey(cacheScope, childZone));
       if (cachedChild && cachedChild.expiresAtMs > Date.now()) {
         if (cachedChild.status === "INSECURE") {
           return cachedChild;
@@ -987,7 +1120,7 @@ export async function resolveValidatedZoneTrust(
             reason: `Unauthenticated missing DS for ${childZone}`,
             expiresAtMs: Date.now() + MIN_ZONE_CACHE_TTL_SEC * 1000,
           };
-          setZoneCache(childZone, bogus);
+          setZoneCache(cacheScope, childZone, bogus);
           return bogus;
         }
         if (denial === "UNSUPPORTED" || denial === "NO_DS_DELEGATION") {
@@ -997,7 +1130,7 @@ export async function resolveValidatedZoneTrust(
             reason: `No DS record for ${childZone}`,
             expiresAtMs: Date.now() + MIN_ZONE_CACHE_TTL_SEC * 1000,
           };
-          setZoneCache(childZone, insecure);
+          setZoneCache(cacheScope, childZone, insecure);
           return insecure;
         }
         continue;
@@ -1013,7 +1146,7 @@ export async function resolveValidatedZoneTrust(
           reason: `Missing RRSIG for ${childZone} DS`,
           expiresAtMs: Date.now() + MIN_ZONE_CACHE_TTL_SEC * 1000,
         };
-        setZoneCache(childZone, bogus);
+        setZoneCache(cacheScope, childZone, bogus);
         return bogus;
       }
 
@@ -1031,7 +1164,7 @@ export async function resolveValidatedZoneTrust(
           reason: `Unsupported DS signature algorithm at ${currentZone}`,
           expiresAtMs: Date.now() + MIN_ZONE_CACHE_TTL_SEC * 1000,
         };
-        setZoneCache(childZone, insecure);
+        setZoneCache(cacheScope, childZone, insecure);
         return insecure;
       }
       if (dsSigVerdict !== "VALID") {
@@ -1041,7 +1174,7 @@ export async function resolveValidatedZoneTrust(
           reason: `Invalid RRSIG for ${childZone} DS`,
           expiresAtMs: Date.now() + MIN_ZONE_CACHE_TTL_SEC * 1000,
         };
-        setZoneCache(childZone, bogus);
+        setZoneCache(cacheScope, childZone, bogus);
         return bogus;
       }
 
@@ -1062,7 +1195,7 @@ export async function resolveValidatedZoneTrust(
           reason: `Unsupported DS algorithm/digest for ${childZone}`,
           expiresAtMs: Date.now() + MIN_ZONE_CACHE_TTL_SEC * 1000,
         };
-        setZoneCache(childZone, insecure);
+        setZoneCache(cacheScope, childZone, insecure);
         return insecure;
       }
 
@@ -1076,7 +1209,7 @@ export async function resolveValidatedZoneTrust(
           reason: `Missing DNSKEY for DS-signed zone ${childZone}`,
           expiresAtMs: Date.now() + MIN_ZONE_CACHE_TTL_SEC * 1000,
         };
-        setZoneCache(childZone, bogus);
+        setZoneCache(cacheScope, childZone, bogus);
         return bogus;
       }
 
@@ -1105,7 +1238,7 @@ export async function resolveValidatedZoneTrust(
           reason: `DNSKEY or RRSIG(DNSKEY) missing for ${childZone}`,
           expiresAtMs: Date.now() + MIN_ZONE_CACHE_TTL_SEC * 1000,
         };
-        setZoneCache(childZone, bogus);
+        setZoneCache(cacheScope, childZone, bogus);
         return bogus;
       }
 
@@ -1126,7 +1259,7 @@ export async function resolveValidatedZoneTrust(
           reason: `No DNSKEY matches DS for ${childZone}`,
           expiresAtMs: Date.now() + MIN_ZONE_CACHE_TTL_SEC * 1000,
         };
-        setZoneCache(childZone, bogus);
+        setZoneCache(cacheScope, childZone, bogus);
         return bogus;
       }
 
@@ -1144,7 +1277,7 @@ export async function resolveValidatedZoneTrust(
           reason: `Invalid RRSIG(DNSKEY) for ${childZone}`,
           expiresAtMs: Date.now() + MIN_ZONE_CACHE_TTL_SEC * 1000,
         };
-        setZoneCache(childZone, bogus);
+        setZoneCache(cacheScope, childZone, bogus);
         return bogus;
       }
 
@@ -1153,7 +1286,7 @@ export async function resolveValidatedZoneTrust(
         dnskeys: childDnskeys,
         expiresAtMs: Date.now() + computeZoneTtlMs(childDnskeys.map((k) => k.ttl)),
       };
-      setZoneCache(childZone, validEntry);
+      setZoneCache(cacheScope, childZone, validEntry);
       currentZone = childZone;
       currentKeys = childDnskeys;
     }
@@ -1165,11 +1298,11 @@ export async function resolveValidatedZoneTrust(
     };
   })();
 
-  inFlightZoneLookups.set(targetZone, task);
+  inFlightZoneLookups.set(targetKey, task);
   try {
     return await task;
   } finally {
-    inFlightZoneLookups.delete(targetZone);
+    inFlightZoneLookups.delete(targetKey);
   }
 }
 
@@ -1180,7 +1313,8 @@ export async function resolveValidatedZoneTrust(
 async function detectUnsignedZoneStatus(
   qname: string,
   queryFn: DnsWireQueryFn,
-  nowSec: number
+  nowSec: number,
+  cacheScope: string = "default"
 ): Promise<DnssecValidationResult> {
   const clean = normalizeZoneName(qname);
   if (!clean) {
@@ -1190,7 +1324,7 @@ async function detectUnsignedZoneStatus(
 
   const labels = clean.split(".");
   // Walk from TLD down toward qname; if a parent is SECURE and child has DS -> zone IS signed!
-  const rootEntry = await resolveRootDnskeys(queryFn, nowSec);
+  const rootEntry = await resolveRootDnskeys(queryFn, nowSec, cacheScope);
   if (rootEntry.status !== "SECURE") {
     return { status: rootEntry.status, reason: rootEntry.reason };
   }
@@ -1200,7 +1334,7 @@ async function detectUnsignedZoneStatus(
 
   for (let i = labels.length - 1; i >= 0; i--) {
     const childZone = labels.slice(i).join(".");
-    const cachedChild = zoneTrustCache.get(childZone);
+    const cachedChild = zoneTrustCache.get(zoneCacheKey(cacheScope, childZone));
     if (cachedChild && cachedChild.expiresAtMs > Date.now()) {
       if (cachedChild.status === "INSECURE") {
         return { status: "INSECURE", reason: cachedChild.reason };
@@ -1233,7 +1367,7 @@ async function detectUnsignedZoneStatus(
         nowSec
       );
       if (denial === "NO_DS_DELEGATION" || denial === "UNSUPPORTED") {
-        setZoneCache(childZone, {
+        setZoneCache(cacheScope, childZone, {
           status: "INSECURE",
           dnskeys: [],
           reason: `Unsigned delegation at ${childZone}`,
@@ -1252,7 +1386,7 @@ async function detectUnsignedZoneStatus(
     }
 
     // childZone HAS a DS record! If this is the deepest cut or target zone, missing RRSIG is a strip attack!
-    const trust = await resolveValidatedZoneTrust(childZone, queryFn, nowSec);
+    const trust = await resolveValidatedZoneTrust(childZone, queryFn, nowSec, cacheScope);
     if (trust.status === "INSECURE") {
       return { status: "INSECURE", reason: trust.reason };
     }
@@ -1270,6 +1404,51 @@ async function detectUnsignedZoneStatus(
 }
 
 /**
+ * Computes the set of answer owners legitimately reachable from `qname` via CNAME/DNAME records.
+ */
+function buildAllowedAnswerOwners(
+  raw: Uint8Array,
+  qname: string,
+  answers: ParsedWireRR[]
+): Set<string> {
+  const allowed = new Set<string>([qname]);
+  let changed = true;
+  let iterations = 0;
+  while (changed && iterations < 16) {
+    changed = false;
+    iterations++;
+    for (const rr of answers) {
+      const owner = normalizeZoneName(rr.name);
+      if (rr.typeCode === 5 /* CNAME */ && allowed.has(owner)) {
+        const target = decodeName(raw, rr.rdataOffset);
+        if (target.read > 0) {
+          const cleanTarget = normalizeZoneName(target.name);
+          if (cleanTarget && !allowed.has(cleanTarget)) {
+            allowed.add(cleanTarget);
+            changed = true;
+          }
+        }
+      } else if (rr.typeCode === 39 /* DNAME */) {
+        for (const a of Array.from(allowed)) {
+          if (a.endsWith(`.${owner}`) && a !== owner) {
+            const target = decodeName(raw, rr.rdataOffset);
+            if (target.read > 0) {
+              const prefix = a.slice(0, -(owner.length + 1));
+              const mapped = `${prefix}.${normalizeZoneName(target.name)}`;
+              if (!allowed.has(mapped)) {
+                allowed.add(mapped);
+                changed = true;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return allowed;
+}
+
+/**
  * Cryptographically validates a DNS wire response packet against the DNSSEC chain of trust
  * anchored at IANA Root Trust Anchors (RFC 4033 / 4034 / 4035 / 6840).
  *
@@ -1277,13 +1456,15 @@ async function detectUnsignedZoneStatus(
  * @param responseRaw - Wire-format DNS response (fetched with `DO=1`).
  * @param queryFn - Upstream wire query callback used for cached `DS` / `DNSKEY` lookups.
  * @param nowSec - Current Unix timestamp in seconds (overridable for deterministic tests).
+ * @param cacheScope - Cache isolation key (typically upstream origin/target) to prevent cross-tenant poisoning.
  * @returns Validation status (`SECURE`, `INSECURE`, `BOGUS`, or `INDETERMINATE`).
  */
 export async function validateDnsResponseDnssec(
   qname: string,
   responseRaw: Uint8Array,
   queryFn: DnsWireQueryFn,
-  nowSec: number = Math.floor(Date.now() / 1000)
+  nowSec: number = Math.floor(Date.now() / 1000),
+  cacheScope: string = "default"
 ): Promise<DnssecValidationResult> {
   const parsed = parseWirePacket(responseRaw);
   if (!parsed) {
@@ -1307,9 +1488,31 @@ export async function validateDnsResponseDnssec(
     return { status: "INSECURE", reason: "Local or private namespace" };
   }
 
+  // Bind response Question section to queried name
+  if (
+    parsed.questions.length === 0 ||
+    normalizeZoneName(parsed.questions[0].name) !== cleanName
+  ) {
+    return { status: "BOGUS", reason: "Response question name does not match query" };
+  }
+
+  let sawRrsig = false;
   try {
     const answerGroups = groupSectionRrsets(responseRaw, parsed.answers);
     const authGroups = groupSectionRrsets(responseRaw, parsed.authorities);
+
+    // Ensure every Answer RRset owner belongs to qname or a validated CNAME/DNAME chain
+    if (answerGroups.length > 0) {
+      const allowedOwners = buildAllowedAnswerOwners(responseRaw, cleanName, parsed.answers);
+      for (const grp of answerGroups) {
+        if (!allowedOwners.has(grp.owner)) {
+          return {
+            status: "BOGUS",
+            reason: `Answer owner ${grp.owner} does not match queried domain ${cleanName}`,
+          };
+        }
+      }
+    }
 
     const groupsToVerify =
       answerGroups.length > 0
@@ -1322,13 +1525,13 @@ export async function validateDnsResponseDnssec(
           );
 
     if (groupsToVerify.length === 0) {
-      return await detectUnsignedZoneStatus(cleanName, queryFn, nowSec);
+      return await detectUnsignedZoneStatus(cleanName, queryFn, nowSec, cacheScope);
     }
 
     // Check if any RRset has RRSIGs
-    const hasAnyRrsig = groupsToVerify.some((g) => g.rrsigs.length > 0);
-    if (!hasAnyRrsig) {
-      return await detectUnsignedZoneStatus(cleanName, queryFn, nowSec);
+    sawRrsig = groupsToVerify.some((g) => g.rrsigs.length > 0);
+    if (!sawRrsig) {
+      return await detectUnsignedZoneStatus(cleanName, queryFn, nowSec, cacheScope);
     }
 
     let sawUnsupported = false;
@@ -1341,19 +1544,37 @@ export async function validateDnsResponseDnssec(
         };
       }
 
-      // Every RRSIG in the group claims a signerName; pick first verifiable signer zone
+      // Bind candidate signerName strictly to equal or ancestor of grp.owner
+      const ownerLabels = grp.owner ? grp.owner.split(".") : [];
+      const candidateSigners = Array.from(new Set(grp.rrsigs.map((s) => s.signerName))).filter(
+        (signerZone) => isDomainWithinZone(grp.owner, signerZone)
+      );
+      if (candidateSigners.length === 0) {
+        return {
+          status: "BOGUS",
+          reason: `RRSIG signerName is not an ancestor of ${grp.owner}`,
+        };
+      }
+
       let groupStatus: "VALID" | "INVALID" | "UNSUPPORTED" = "INVALID";
       let lastReason = "RRSIG verification failed";
+      let sawInsecureSigner = false;
 
-      const uniqueSigners = Array.from(new Set(grp.rrsigs.map((s) => s.signerName)));
-      for (const signerZone of uniqueSigners) {
-        const zoneTrust = await resolveValidatedZoneTrust(signerZone, queryFn, nowSec);
+      for (const signerZone of candidateSigners) {
+        const zoneTrust = await resolveValidatedZoneTrust(
+          signerZone,
+          queryFn,
+          nowSec,
+          cacheScope
+        );
         if (zoneTrust.status === "BOGUS") {
           lastReason = zoneTrust.reason || `Untrusted zone ${signerZone}`;
           continue;
         }
         if (zoneTrust.status === "INSECURE") {
-          return { status: "INSECURE", reason: zoneTrust.reason };
+          sawInsecureSigner = true;
+          lastReason = zoneTrust.reason || `Insecure zone ${signerZone}`;
+          continue;
         }
 
         const sigsForSigner = grp.rrsigs.filter((s) => s.signerName === signerZone);
@@ -1365,6 +1586,19 @@ export async function validateDnsResponseDnssec(
           nowSec
         );
         if (verdict === "VALID") {
+          // RFC 4035 §5.3.4: wildcard expansion requires verified NSEC/NSEC3 proof in Authority
+          const usedWildcard = sigsForSigner.some((s) => s.labels < ownerLabels.length);
+          if (usedWildcard) {
+            const hasDenialProof = authGroups.some(
+              (a) =>
+                (a.typeCode === RR_TYPE_NSEC || a.typeCode === RR_TYPE_NSEC3) &&
+                a.rrsigs.some((s) => s.signerName === signerZone)
+            );
+            if (!hasDenialProof) {
+              lastReason = `Missing NSEC/NSEC3 non-existence proof for wildcard RRSIG on ${grp.owner}`;
+              continue;
+            }
+          }
           groupStatus = "VALID";
           break;
         }
@@ -1374,6 +1608,13 @@ export async function validateDnsResponseDnssec(
       }
 
       if (groupStatus === "INVALID") {
+        // Only treat as INSECURE if the owner's own delegation chain is actually proven unsigned
+        if (sawInsecureSigner) {
+          const ownerStatus = await detectUnsignedZoneStatus(grp.owner, queryFn, nowSec, cacheScope);
+          if (ownerStatus.status === "INSECURE") {
+            return ownerStatus;
+          }
+        }
         return { status: "BOGUS", reason: lastReason };
       }
       if (groupStatus === "UNSUPPORTED") {
@@ -1388,6 +1629,9 @@ export async function validateDnsResponseDnssec(
     return { status: "SECURE" };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    if (sawRrsig) {
+      return { status: "BOGUS", reason: `Malformed signed DNSSEC response: ${msg}` };
+    }
     return { status: "INDETERMINATE", reason: `DNSSEC validation error: ${msg}` };
   }
 }
