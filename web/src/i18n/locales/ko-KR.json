@@ -621,6 +621,8 @@
     "noListsDesc": "구독 중인 외부 차단 목록이 없습니다.",
     "tableUrl": "목록 URL",
     "tableLastSync": "최근 동기화",
+    "tableNextSync": "다음 동기화 예정",
+    "nextSyncPending": "대기 중",
     "tableStatus": "상태",
     "tableOps": "작업",
     "neverSynced": "동기화된 적 없음",

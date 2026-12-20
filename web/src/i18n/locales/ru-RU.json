@@ -621,6 +621,8 @@
     "noListsDesc": "Вы еще не подписались ни на один список.",
     "tableUrl": "URL списка",
     "tableLastSync": "Последняя синхронизация",
+    "tableNextSync": "Следующая синхронизация",
+    "nextSyncPending": "Ожидание",
     "tableStatus": "Статус",
     "tableOps": "Опции",
     "neverSynced": "Никогда",

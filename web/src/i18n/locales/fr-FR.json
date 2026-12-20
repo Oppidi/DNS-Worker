@@ -621,6 +621,8 @@
     "noListsDesc": "Vous n'êtes pas encore abonné à une liste de blocage externe.",
     "tableUrl": "URL de la liste",
     "tableLastSync": "Dernière synchro",
+    "tableNextSync": "Prochaine synchro",
+    "nextSyncPending": "En attente",
     "tableStatus": "État",
     "tableOps": "Opérations",
     "neverSynced": "Jamais",

@@ -315,6 +315,8 @@ export async function handleProfilesCoreRequest(
     // 仅在显式缩短日志留存期时触发主动清理，避免每次保存设置无谓执行 DELETE
     const newDays = newSettings.log_retention_days;
     if (newDays != null && Number(newDays) < oldDays) {
+      const dbWithVacuum = env.DB as { vacuum?: () => void; vacuumIfNeeded?: (minFreeBytes?: number, minFreeRatio?: number) => boolean };
+      const isLocalSqlite = typeof dbWithVacuum.vacuum === 'function';
       if (Number(newDays) === 0) {
         // 关闭日志时彻底清空当前配置的历史日志
         ctx.waitUntil((async () => {
@@ -324,13 +326,35 @@ export async function handleProfilesCoreRequest(
               env.DB.prepare("DELETE FROM hourly_rollups WHERE profile_id = ?").bind(profileId)
             ]);
             await logModel.kemKeys.cleanupProfileOrphans(profileId);
+            if (typeof dbWithVacuum.vacuumIfNeeded === 'function') {
+              dbWithVacuum.vacuumIfNeeded();
+            } else if (isLocalSqlite) {
+              dbWithVacuum.vacuum?.();
+            }
           } catch (e: any) {
             console.error("[Profile] Failed to purge logs on retention disable:", e?.message || e);
           }
         })());
       } else {
         const threshold = Math.floor(Date.now() / 1000 - (Number(newDays) * 24 * 3600));
-        ctx.waitUntil(logModel.cleanup(profileId, threshold));
+        // On local SQLite (Serverfull), allow a higher immediate purge cap so shortening
+        // retention (e.g. 30d -> 7d) deletes backlogged logs and reclaims space right away.
+        const maxImmediateDeleteRows = isLocalSqlite ? 500000 : 1000;
+        ctx.waitUntil((async () => {
+          try {
+            const deleted = await logModel.cleanup(profileId, threshold, maxImmediateDeleteRows);
+            if (deleted > 0) {
+              await logModel.kemKeys.cleanupProfileOrphans(profileId);
+              if (typeof dbWithVacuum.vacuumIfNeeded === 'function') {
+                dbWithVacuum.vacuumIfNeeded();
+              } else if (isLocalSqlite) {
+                dbWithVacuum.vacuum?.();
+              }
+            }
+          } catch (e: any) {
+            console.error("[Profile] Failed to purge logs on retention reduction:", e?.message || e);
+          }
+        })());
       }
     }
 

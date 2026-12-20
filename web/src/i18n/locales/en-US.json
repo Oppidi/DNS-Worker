@@ -621,6 +621,8 @@
     "noListsDesc": "You haven't subscribed to any external blocklists yet.",
     "tableUrl": "List URL",
     "tableLastSync": "Last Sync",
+    "tableNextSync": "Next Sync",
+    "nextSyncPending": "Pending",
     "tableStatus": "Status",
     "tableOps": "Ops",
     "neverSynced": "Never",

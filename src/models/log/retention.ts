@@ -38,14 +38,14 @@ export class LogRetentionModel {
     maxRetentionDays = 30,
     batchLimit = 1000,
     dailyBudget = 20000
-  ): Promise<void> {
+  ): Promise<number> {
     try {
       const { results: profiles } = await this.db.prepare(
         "SELECT id, settings FROM profiles"
       ).all<{ id: string; settings: string }>();
 
       if (!profiles || profiles.length === 0) {
-        return;
+        return 0;
       }
 
       // ── Daily Cleanup Budget Check ──────────────────────────────────────────
@@ -230,10 +230,12 @@ export class LogRetentionModel {
       }
 
       console.log(
-        `[LogRetentionModel] cleanupGlobal: processed ${profiles.length} profile(s), maxRetentionDays=${maxRetentionDays}d, batchLimit=${batchLimit} (effective=${effectiveBatchLimit}, perProfile=${perProfileLimit}), dailyBudget=${dailyBudget} (today: ${deletedToday + newlyDeletedLogs}/${dailyBudget})`
+        `[LogRetentionModel] cleanupGlobal: processed ${profiles.length} profile(s), deleted=${newlyDeletedLogs}, maxRetentionDays=${maxRetentionDays}d, batchLimit=${batchLimit} (effective=${effectiveBatchLimit}, perProfile=${perProfileLimit}), dailyBudget=${dailyBudget} (today: ${deletedToday + newlyDeletedLogs}/${dailyBudget})`
       );
+      return newlyDeletedLogs;
     } catch (e: any) {
       console.error("[LogRetentionModel] cleanupGlobal failed:", e.message || e);
+      return 0;
     }
   }
 }

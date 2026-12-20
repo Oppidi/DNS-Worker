@@ -29,6 +29,7 @@ export interface FilterList {
   id: number;
   url: string;
   last_synced_at?: number;
+  next_sync_at?: number | null;
   last_modified?: number | null;
   etag?: string | null;
   enabled: boolean;

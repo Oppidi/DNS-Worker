@@ -150,7 +150,16 @@ export async function handleProfileListsRequest(
     }
 
     const results = await listModel.getLists(profileId);
-    return new Response(JSON.stringify(results), { headers: { 'Content-Type': 'application/json' } });
+    const syncIntervalSec = Number(env.SYNC_PROFILE_INTERVAL_SEC) || 86400;
+    const enrichedResults = results.map((item) => ({
+      ...item,
+      next_sync_at: !item.enabled
+        ? null
+        : item.last_synced_at
+          ? item.last_synced_at + syncIntervalSec
+          : null,
+    }));
+    return new Response(JSON.stringify(enrichedResults), { headers: { 'Content-Type': 'application/json' } });
   }
 
   if (request.method === 'PATCH') {

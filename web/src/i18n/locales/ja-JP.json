@@ -621,6 +621,8 @@
     "noListsDesc": "購読している外部ブロックリストはありません。",
     "tableUrl": "リスト URL",
     "tableLastSync": "最終同期",
+    "tableNextSync": "次回同期予定",
+    "nextSyncPending": "同期待ち",
     "tableStatus": "ステータス",
     "tableOps": "操作",
     "neverSynced": "未同期",

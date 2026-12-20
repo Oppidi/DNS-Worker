@@ -10,6 +10,7 @@ export interface SqliteMaintenanceHandle {
   rawDb: { close(): void };
   checkpoint?(mode?: 'PASSIVE' | 'FULL' | 'RESTART' | 'TRUNCATE'): void;
   optimize?(): void;
+  vacuumIfNeeded?(minFreeBytes?: number, minFreeRatio?: number): boolean;
 }
 
 /**
@@ -55,6 +56,11 @@ export function startServerfullCronLoop(
       } as unknown as ExecutionContext;
 
       await worker.scheduled(scheduledEvent as any, env, ctx);
+
+      // After hourly scheduled log cleanup, reclaim disk space on local SQLite when freelist is significant
+      if (localSqliteDb?.vacuumIfNeeded && cronCounter % 60 === 0) {
+        localSqliteDb.vacuumIfNeeded();
+      }
     } catch (err) {
       console.error('[Cron Scheduler Error]:', err);
     } finally {

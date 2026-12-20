@@ -621,6 +621,8 @@
     "noListsDesc": "您还没有订阅任何外部拦截列表。",
     "tableUrl": "列表 URL",
     "tableLastSync": "上次同步",
+    "tableNextSync": "预计同步时间",
+    "nextSyncPending": "等待同步",
     "tableStatus": "状态",
     "tableOps": "操作",
     "neverSynced": "从未",

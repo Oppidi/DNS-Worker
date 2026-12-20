@@ -209,6 +209,45 @@ export class NodeD1Database implements D1Database {
   }
 
   /**
+   * Reclaims unused SQLite pages via VACUUM only when the freelist exceeds
+   * either the absolute byte threshold or the fraction of total database pages.
+   *
+   * @param minFreeBytes - Minimum reclaimable freelist size in bytes (default 64 MiB).
+   * @param minFreeRatio - Minimum freelist_count / page_count ratio (default 0.1).
+   * @returns True when VACUUM was executed, false otherwise.
+   */
+  vacuumIfNeeded(minFreeBytes = 64 * 1024 * 1024, minFreeRatio = 0.1): boolean {
+    try {
+      const pageCountRow = this.rawDb.prepare('PRAGMA page_count;').get() as { page_count?: number } | undefined;
+      const freelistRow = this.rawDb.prepare('PRAGMA freelist_count;').get() as { freelist_count?: number } | undefined;
+      const pageSizeRow = this.rawDb.prepare('PRAGMA page_size;').get() as { page_size?: number } | undefined;
+
+      const pageCount = Number(pageCountRow?.page_count || 0);
+      const freelistCount = Number(freelistRow?.freelist_count || 0);
+      const pageSize = Number(pageSizeRow?.page_size || 4096);
+
+      if (pageCount <= 0 || freelistCount <= 0) {
+        return false;
+      }
+
+      const freeBytes = freelistCount * pageSize;
+      const freeRatio = freelistCount / pageCount;
+
+      if (freeBytes >= minFreeBytes || freeRatio >= minFreeRatio) {
+        console.log(
+          `[SQLite D1] Reclaiming ${(freeBytes / (1024 * 1024)).toFixed(1)} MiB (${(freeRatio * 100).toFixed(1)}% free pages) via VACUUM.`
+        );
+        this.vacuum();
+        return true;
+      }
+      return false;
+    } catch (err: unknown) {
+      console.warn('[SQLite D1] vacuumIfNeeded check warning:', err);
+      return false;
+    }
+  }
+
+  /**
    * Flushes committed WAL write-ahead log pages back into the main database file.
    * - PASSIVE (default): checkpoints as many frames as possible without blocking concurrent readers or writers.
    * - TRUNCATE: blocks until all transactions finish and truncates the WAL file to zero bytes.

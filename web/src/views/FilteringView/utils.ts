@@ -31,6 +31,7 @@ export function mergeUserAndSystemLists(rawLists: FilterList[]): FilterList[] {
         ...existing,
         enabled: existing.enabled || item.enabled,
         last_synced_at: existing.last_synced_at ?? item.last_synced_at,
+        next_sync_at: existing.next_sync_at ?? item.next_sync_at,
         sync_error: existing.sync_error ?? item.sync_error,
         metadata: existing.metadata ?? item.metadata,
         scopes: orderedScopes,

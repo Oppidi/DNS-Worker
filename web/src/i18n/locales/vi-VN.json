@@ -621,6 +621,8 @@
     "noListsDesc": "Bạn chưa đăng ký bất kỳ danh sách chặn bên ngoài nào.",
     "tableUrl": "URL danh sách",
     "tableLastSync": "Lần đồng bộ cuối",
+    "tableNextSync": "Lần đồng bộ tiếp theo",
+    "nextSyncPending": "Đang chờ",
     "tableStatus": "Trạng thái",
     "tableOps": "Thao tác",
     "neverSynced": "Chưa bao giờ",
