@@ -41,6 +41,7 @@ async function main(): Promise<void> {
           timestamp: oldTs - i,
           id: oldTs * 1000 + i,
           client_ip: '1.2.3.4',
+          geo_country: 'US',
           domain: `expired-${i}.example.com`,
           record_type: 'A',
           action: 'PASS',
@@ -55,6 +56,7 @@ async function main(): Promise<void> {
           timestamp: recentTs - i,
           id: recentTs * 1000 + i,
           client_ip: '1.2.3.4',
+          geo_country: 'US',
           domain: `recent-${i}.example.com`,
           record_type: 'A',
           action: 'PASS',
@@ -85,6 +87,38 @@ async function main(): Promise<void> {
     // 3. Verify vacuumIfNeeded skips VACUUM when there are no free pages
     const secondVacuum = d1.vacuumIfNeeded(64 * 1024 * 1024, 0.1);
     assert.equal(secondVacuum, false, 'Expected vacuumIfNeeded to skip when freelist is empty');
+
+    // 4. Verify deleteByProfile removes logs in chunks and leaves WAL empty/truncated
+    const moreStmts = [];
+    for (let i = 0; i < 6000; i++) {
+      moreStmts.push(
+        logModel.createInsertStatement({
+          profile_id: profileId,
+          timestamp: recentTs - i,
+          id: (recentTs + 100) * 1000 + i,
+          client_ip: '1.2.3.4',
+          geo_country: 'US',
+          domain: `chunk-${i}.example.com`,
+          record_type: 'A',
+          action: 'PASS',
+          answer: padding,
+        })
+      );
+    }
+    for (let i = 0; i < moreStmts.length; i += 200) {
+      await d1.batch(moreStmts.slice(i, i + 200));
+    }
+    const deletedOk = await logModel.deleteByProfile(profileId);
+    assert.equal(deletedOk, true, 'Expected deleteByProfile to succeed');
+    const afterDeleteRow = await d1.prepare('SELECT COUNT(*) AS cnt FROM logs WHERE profile_id = ?')
+      .bind(profileId)
+      .first<{ cnt: number }>();
+    assert.equal(Number(afterDeleteRow?.cnt), 0, 'Expected all profile logs to be deleted');
+    d1.vacuum();
+    const walPath = `${dbPath}-wal`;
+    if (fs.existsSync(walPath)) {
+      assert.equal(fs.statSync(walPath).size, 0, 'Expected WAL file to be truncated to 0 bytes after vacuum');
+    }
 
     console.log('[PASS] test_log_retention_and_vacuum.ts');
   } finally {

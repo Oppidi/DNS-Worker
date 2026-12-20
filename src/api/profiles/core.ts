@@ -318,13 +318,10 @@ export async function handleProfilesCoreRequest(
       const dbWithVacuum = env.DB as { vacuum?: () => void; vacuumIfNeeded?: (minFreeBytes?: number, minFreeRatio?: number) => boolean };
       const isLocalSqlite = typeof dbWithVacuum.vacuum === 'function';
       if (Number(newDays) === 0) {
-        // 关闭日志时彻底清空当前配置的历史日志
+        // 关闭日志时彻底清空当前配置的历史日志（本地 SQLite 自动分块并截断 WAL）
         ctx.waitUntil((async () => {
           try {
-            await env.DB.batch([
-              env.DB.prepare("DELETE FROM logs WHERE profile_id = ?").bind(profileId),
-              env.DB.prepare("DELETE FROM hourly_rollups WHERE profile_id = ?").bind(profileId)
-            ]);
+            await logModel.deleteByProfile(profileId);
             await logModel.kemKeys.cleanupProfileOrphans(profileId);
             if (typeof dbWithVacuum.vacuumIfNeeded === 'function') {
               dbWithVacuum.vacuumIfNeeded();
