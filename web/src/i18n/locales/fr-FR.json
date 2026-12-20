@@ -1180,6 +1180,8 @@
     "migrationCompletedDesc": "Toutes les {{total}} migrations sont appliquées. La structure de la base de données est à jour.",
     "migrationPendingDesc": "{{applied}} sur {{total}} migrations appliquées. {{pending}} migration(s) en attente.",
     "lastAppliedMigration": "Dernière migration appliquée",
+    "nextCleanupTime": "Prochain nettoyage prévu",
+    "nextCleanupPending": "En attente",
     "runMigration": "Exécuter les migrations",
     "runningMigration": "Migration en cours...",
     "migrationSuccess": "Migration de base de données réussie. {{count}} mise(s) à jour appliquée(s).",

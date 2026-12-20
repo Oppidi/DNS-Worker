@@ -1180,6 +1180,8 @@
     "migrationCompletedDesc": "全部 {{total}} 项架构迁移均已应用，数据库结构已是最新版本。",
     "migrationPendingDesc": "已应用 {{applied}} / {{total}} 项架构迁移，当前有 {{pending}} 项迁移待执行。",
     "lastAppliedMigration": "最近应用版本",
+    "nextCleanupTime": "预计下次清理时间",
+    "nextCleanupPending": "待执行",
     "runMigration": "执行迁移",
     "runningMigration": "正在迁移...",
     "migrationSuccess": "数据库迁移成功，已应用 {{count}} 项变更",

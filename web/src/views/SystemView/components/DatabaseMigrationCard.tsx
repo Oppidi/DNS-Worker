@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 
 import type { DatabaseSnapshotOverview, DatabaseStatusResponse } from "../../../services";
 import { runDatabaseMigrations } from "../../../services";
+import { formatDateTime } from "../../../utils/date";
 import { DatabaseStorageAndSnapshots } from "./DatabaseStorageAndSnapshots";
 
 export interface DatabaseMigrationCardProps {
@@ -105,7 +106,7 @@ export const DatabaseMigrationCard: React.FC<DatabaseMigrationCardProps> = ({
             </Tag>
           )}
         </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <span className="text-xs uppercase font-semibold text-gray-500 tracking-wider">
                 {t("account.databaseEngine", "数据库服务")}
@@ -121,6 +122,17 @@ export const DatabaseMigrationCard: React.FC<DatabaseMigrationCardProps> = ({
               </span>
               <div className="text-sm font-medium font-mono text-gray-700 dark:text-gray-300 mt-1 truncate">
                 {migrations?.lastApplied || t("account.noMigrationsApplied", "无")}
+              </div>
+            </div>
+
+            <div>
+              <span className="text-xs uppercase font-semibold text-gray-500 tracking-wider">
+                {t("account.nextCleanupTime", "预计下次清理时间")}
+              </span>
+              <div className="text-sm font-medium text-gray-700 dark:text-gray-300 mt-1 truncate">
+                {status?.nextCleanupAt
+                  ? formatDateTime(new Date(status.nextCleanupAt * 1000))
+                  : t("account.nextCleanupPending", "待执行")}
               </div>
             </div>
           </div>

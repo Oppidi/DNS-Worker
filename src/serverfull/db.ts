@@ -196,6 +196,31 @@ export class NodeD1Database implements D1Database {
 
 
   /**
+   * Returns current filesystem space metrics for the directory hosting this SQLite file,
+   * or null for in-memory databases or unsupported filesystems.
+   */
+  getDiskSpace(): { totalBytes: number; freeBytes: number; freeRatio: number } | null {
+    if (!this.dbPath || this.dbPath === ':memory:') {
+      return null;
+    }
+    try {
+      const statFs = fs.statfsSync(path.dirname(this.dbPath));
+      const totalBytes = Number(statFs.blocks) * Number(statFs.bsize);
+      const freeBytes = Number(statFs.bavail) * Number(statFs.bsize);
+      if (totalBytes <= 0) {
+        return null;
+      }
+      return {
+        totalBytes,
+        freeBytes,
+        freeRatio: freeBytes / totalBytes,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Performs a safe SQLite VACUUM and truncates the WAL write-ahead log to reclaim disk space.
    * Always checkpoints & truncates the WAL both before and after VACUUM (even on failure),
    * and skips VACUUM gracefully when free disk space is insufficient for compaction.

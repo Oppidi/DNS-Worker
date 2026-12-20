@@ -76,6 +76,10 @@ export class LogModel {
     return this.retention.cleanupGlobal(maxRetentionDays, batchLimit, dailyBudget);
   }
 
+  async evictOldestForLowDisk(targetRows?: number, chunkSize = 5000) {
+    return this.retention.evictOldestForLowDisk(targetRows, chunkSize);
+  }
+
   async getLatestRollupHour(profileId: string): Promise<number | null> {
     return this.aggregation.getLatestRollupHour(profileId);
   }

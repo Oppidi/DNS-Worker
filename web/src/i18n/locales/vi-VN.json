@@ -1180,6 +1180,8 @@
     "migrationCompletedDesc": "Tất cả {{total}} mục di chuyển lược đồ đã được áp dụng. Cấu trúc cơ sở dữ liệu đã là mới nhất.",
     "migrationPendingDesc": "Đã áp dụng {{applied}} / {{total}} mục di chuyển, hiện có {{pending}} mục đang chờ xử lý.",
     "lastAppliedMigration": "Lần di chuyển được áp dụng gần nhất",
+    "nextCleanupTime": "Lần dọn dẹp tiếp theo",
+    "nextCleanupPending": "Đang chờ",
     "runMigration": "Chạy di chuyển",
     "runningMigration": "Đang di chuyển...",
     "migrationSuccess": "Di chuyển cơ sở dữ liệu thành công, đã áp dụng {{count}} thay đổi.",

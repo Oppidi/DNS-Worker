@@ -1180,6 +1180,8 @@
     "migrationCompletedDesc": "全 {{total}} 件のスキーママイグレーションが適用され、データベースは最新です。",
     "migrationPendingDesc": "{{applied}} / {{total}} 件のマイグレーションが適用済み、{{pending}} 件が保留中です。",
     "lastAppliedMigration": "最後に適用されたマイグレーション",
+    "nextCleanupTime": "次回クリーンアップ予定",
+    "nextCleanupPending": "待機中",
     "runMigration": "マイグレーションを実行",
     "runningMigration": "マイグレーション中...",
     "migrationSuccess": "データベースのマイグレーションが成功しました（{{count}} 件の変更適用）。",

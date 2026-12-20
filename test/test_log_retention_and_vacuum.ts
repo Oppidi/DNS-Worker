@@ -120,6 +120,72 @@ async function main(): Promise<void> {
       assert.equal(fs.statSync(walPath).size, 0, 'Expected WAL file to be truncated to 0 bytes after vacuum');
     }
 
+    // 5. Verify low-disk eviction deletes oldest rows matching last 24h volume and leaves zero orphans
+    const oldKeyTs = nowSec - 3 * 86400;
+    const recentKeyTs = nowSec - 3600;
+    await d1.prepare(
+      'INSERT INTO kem_keys (id, profile_id, kem_ct, created_at, expires_at) VALUES (?, ?, ?, ?, ?)'
+    ).bind('kem-old', profileId, Buffer.from([1, 2, 3]), oldKeyTs, oldKeyTs + 3600).run();
+    await d1.prepare(
+      'INSERT INTO kem_keys (id, profile_id, kem_ct, created_at, expires_at) VALUES (?, ?, ?, ?, ?)'
+    ).bind('kem-recent', profileId, Buffer.from([4, 5, 6]), recentKeyTs, recentKeyTs + 3600).run();
+
+    // Insert an orphan hourly_rollup row belonging to a non-existent profile
+    await d1.prepare(
+      'INSERT INTO hourly_rollups (profile_id, metric_type, hour_timestamp, key, sub_key, access_point_id, count) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    ).bind('deleted-prof', 'action', oldKeyTs, 'PASS', '', '', 5).run();
+
+    const evictSeed = [];
+    for (let i = 0; i < 300; i++) {
+      evictSeed.push(
+        logModel.createInsertStatement({
+          profile_id: profileId,
+          timestamp: oldKeyTs + i,
+          id: (oldKeyTs + i) * 1000 + i,
+          client_ip: '1.2.3.4',
+          geo_country: 'US',
+          domain: `evict-old-${i}.example.com`,
+          record_type: 'A',
+          action: 'PASS',
+          kem_key_id: 'kem-old',
+        })
+      );
+    }
+    for (let i = 0; i < 120; i++) {
+      evictSeed.push(
+        logModel.createInsertStatement({
+          profile_id: profileId,
+          timestamp: recentKeyTs + i,
+          id: (recentKeyTs + i) * 1000 + i,
+          client_ip: '1.2.3.4',
+          geo_country: 'US',
+          domain: `evict-recent-${i}.example.com`,
+          record_type: 'A',
+          action: 'PASS',
+          kem_key_id: 'kem-recent',
+        })
+      );
+    }
+    for (let i = 0; i < evictSeed.length; i += 200) {
+      await d1.batch(evictSeed.slice(i, i + 200));
+    }
+
+    const evict1 = await logModel.evictOldestForLowDisk();
+    assert.equal(evict1.rowsLast24h, 120, 'Expected rowsLast24h to count 120 logs from last 24h');
+    assert.equal(evict1.deletedLogs, 120, 'Expected first eviction to remove 120 oldest logs');
+    assert.equal(evict1.deletedOrphanRollups, 1, 'Expected orphan hourly_rollup row to be cleaned up');
+    assert.equal(evict1.deletedOrphanKeys, 0, 'Expected kem-old to be preserved while 180 old logs still reference it');
+
+    // Evict the remaining 180 old logs -> kem-old should now be cleaned up with zero orphans
+    const evict2 = await logModel.evictOldestForLowDisk(180);
+    assert.equal(evict2.deletedLogs, 180, 'Expected second eviction to remove remaining 180 old logs');
+    assert.equal(evict2.deletedOrphanKeys, 1, 'Expected kem-old to be purged once zero logs reference it');
+
+    const kemOldRow = await d1.prepare('SELECT id FROM kem_keys WHERE id = ?').bind('kem-old').first<{ id: string } | null>();
+    const kemRecentRow = await d1.prepare('SELECT id FROM kem_keys WHERE id = ?').bind('kem-recent').first<{ id: string } | null>();
+    assert.equal(kemOldRow, null, 'Expected kem-old to be deleted');
+    assert.ok(kemRecentRow, 'Expected kem-recent to be preserved');
+
     console.log('[PASS] test_log_retention_and_vacuum.ts');
   } finally {
     rawDb.close();

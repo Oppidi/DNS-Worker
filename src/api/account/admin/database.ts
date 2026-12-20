@@ -206,20 +206,35 @@ export async function handleAdminDatabaseRequest(
   }
 
   if (request.method === 'GET' && !pathParts[3]) {
-    const [stats, snapshotOverview] = await Promise.all([
+    const [stats, snapshotOverview, lastCleanupRaw] = await Promise.all([
       env.DB ? getTursoMigrationStats(env.DB as any) : Promise.resolve(null),
       demoMode
         ? Promise.resolve(buildDemoSnapshotOverview(env))
         : snapshotBridge
           ? snapshotBridge.getOverview()
-          : Promise.resolve(null)
+          : Promise.resolve(null),
+      env.DB
+        ? env.DB
+            .prepare("SELECT value FROM system_settings WHERE key = ?")
+            .bind("cron_last_cleanup_timestamp")
+            .first<{ value: string } | null>()
+            .then((row) => row?.value ?? null)
+            .catch(() => null)
+        : Promise.resolve(null)
     ]);
+    const parsedLastCleanup = lastCleanupRaw ? parseInt(lastCleanupRaw, 10) : NaN;
+    const lastCleanupAt = Number.isFinite(parsedLastCleanup) && parsedLastCleanup > 0
+      ? parsedLastCleanup
+      : null;
+    const nextCleanupAt = lastCleanupAt !== null ? lastCleanupAt + 3600 : null;
     return new Response(JSON.stringify({
       databaseService: dbService,
       isTurso,
       configured: Boolean(env.DB),
       migrations: stats,
-      snapshotOverview
+      snapshotOverview,
+      lastCleanupAt,
+      nextCleanupAt
     }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
   }
 
