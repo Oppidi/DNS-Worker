@@ -33,11 +33,16 @@ export function hasWorkerSupport(): boolean {
 export class WorkerTransport {
   private worker: Worker | null = null;
   private pendingRequests = new Map<string, PendingRequest>();
+  private readonly getIdleTtlMs: () => number;
+  private readonly onUnexpectedWorkerFailure: () => void;
 
   constructor(
-    private readonly getIdleTtlMs: () => number,
-    private readonly onUnexpectedWorkerFailure: () => void
-  ) {}
+    getIdleTtlMs: () => number,
+    onUnexpectedWorkerFailure: () => void
+  ) {
+    this.getIdleTtlMs = getIdleTtlMs;
+    this.onUnexpectedWorkerFailure = onUnexpectedWorkerFailure;
+  }
 
   get hasActiveWorker(): boolean {
     return this.worker !== null;
