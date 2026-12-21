@@ -2,17 +2,35 @@ name: Publish to npm
 
 permissions:
   contents: read
+  id-token: write
 
 on:
   push:
     tags:
       - 'v*'
+    branches:
+      - main
+      - dev
   workflow_dispatch:
     inputs:
+      channel:
+        description: 'Release channel (auto detects from tag/branch)'
+        required: false
+        type: choice
+        default: 'auto'
+        options:
+          - auto
+          - latest
+          - alpha
+          - canary
       version:
-        description: 'Version to publish (leave blank to auto-detect from latest Git tag)'
+        description: 'Explicit version override (optional; leave blank to auto-compute)'
         required: false
         type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   publish:
@@ -29,35 +47,52 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 'lts/*'
-          registry-url: 'https://registry.npmjs.org'
+
+      # npm Trusted Publishing (OIDC) requires npm >= 11.5.1
+      - name: Ensure npm supports Trusted Publishing (OIDC)
+        run: |
+          npm install -g npm@latest
+          npm --version
 
       - name: Install dependencies
         run: |
           npm install
           npm run ui:install
 
-      - name: Determine and sync package version
+      - name: Determine release channel and sync package version
         env:
+          INPUT_CHANNEL: ${{ inputs.channel }}
           INPUT_VERSION: ${{ inputs.version }}
           GITHUB_REF_FULL: ${{ github.ref }}
           GITHUB_REF_NAME_VAL: ${{ github.ref_name }}
         run: |
+          # 1. Resolve target channel (latest / alpha / canary)
+          CHANNEL="${INPUT_CHANNEL:-auto}"
+          if [ "$CHANNEL" = "auto" ] || [ -z "$CHANNEL" ]; then
+            if [[ "$GITHUB_REF_FULL" == refs/tags/v* ]]; then
+              CHANNEL="latest"
+            elif [ "$GITHUB_REF_FULL" = "refs/heads/main" ]; then
+              CHANNEL="alpha"
+            elif [ "$GITHUB_REF_FULL" = "refs/heads/dev" ]; then
+              CHANNEL="canary"
+            else
+              CHANNEL="latest"
+            fi
+          fi
+
+          # 2. Resolve target version
           VERSION=""
-
-          # 1. If manually provided via workflow_dispatch input
           if [ -n "$INPUT_VERSION" ]; then
-            INPUT_VER="$INPUT_VERSION"
-            VERSION="${INPUT_VER#v}"
+            VERSION="${INPUT_VERSION#v}"
             echo "Using version from workflow input: $VERSION"
-
-          # 2. If triggered by a Git tag push (e.g. refs/tags/v1.0.24)
+          elif [ "$CHANNEL" = "alpha" ] || [ "$CHANNEL" = "canary" ]; then
+            BASE_VER=$(node -p "require('./package.json').version.split('-')[0]")
+            SHORT_SHA=$(git rev-parse --short=7 HEAD)
+            VERSION="${BASE_VER}-${CHANNEL}.${SHORT_SHA}"
+            echo "Computed ${CHANNEL} version: $VERSION"
           elif [[ "$GITHUB_REF_FULL" == refs/tags/v* ]]; then
-            TAG_NAME="$GITHUB_REF_NAME_VAL"
-            VERSION="${TAG_NAME#v}"
+            VERSION="${GITHUB_REF_NAME_VAL#v}"
             echo "Using version from tag push: $VERSION"
-
-          # 3. If triggered on a branch (e.g. main) via workflow_dispatch without input,
-          #    auto-detect the latest Git tag
           else
             LATEST_TAG=$(git tag -l "v*" --sort=-v:refname | head -n 1)
             if [ -n "$LATEST_TAG" ]; then
@@ -66,22 +101,34 @@ jobs:
             fi
           fi
 
-          # Apply version if detected
+          # 3. Validate and apply version to package.json
           if [ -n "$VERSION" ]; then
             if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
               echo "::error::Invalid semver version: $VERSION"
               exit 1
             fi
-            echo "Syncing package.json version to: $VERSION"
+            echo "Syncing package.json version to: $VERSION (channel: $CHANNEL)"
             npm version "$VERSION" --no-git-tag-version --allow-same-version
           else
-            echo "Could not determine version from tag; keeping package.json version: $(node -p "require('./package.json').version")"
+            VERSION=$(node -p "require('./package.json').version")
+            echo "Could not determine version from tag; keeping package.json version: $VERSION"
           fi
+
+          echo "RELEASE_CHANNEL=$CHANNEL" >> "$GITHUB_ENV"
+          echo "RELEASE_VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Build Web Dashboard and Serverfull bundle
         run: npm run build:serverfull
 
-      - name: Publish package to npm
-        run: npm publish --access public
+      - name: Publish package to npm via Trusted Publisher (OIDC)
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TOKEN: ''
+          NODE_AUTH_TOKEN: ''
+        run: |
+          if [ "$RELEASE_CHANNEL" = "latest" ]; then
+            echo "Publishing $RELEASE_VERSION (tag: latest) via OIDC Trusted Publisher..."
+            npm publish --access public
+          else
+            echo "Publishing $RELEASE_VERSION (tag: $RELEASE_CHANNEL) via OIDC Trusted Publisher..."
+            npm publish --access public --tag "$RELEASE_CHANNEL"
+          fi
