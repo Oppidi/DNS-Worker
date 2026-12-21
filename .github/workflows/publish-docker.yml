@@ -1,8 +1,13 @@
 name: Publish to Docker Hub
 
 # ==============================================================================
-# GitHub Actions Workflow: Publish Docker Image to Docker Hub
+# GitHub Actions Workflow: Publish Multi-Arch Docker Image to Docker Hub
 # Target Repository: https://hub.docker.com/repository/docker/hugokoo/dns-worker/
+#
+# Channel & Tag Mapping:
+# - Tag push (`v*`)   -> latest  (:latest, :<version>, :v<version>)
+# - Branch (`main`)   -> alpha   (:alpha, :<baseVer>-alpha.<shortSha>)
+# - Branch (`dev`)    -> canary  (:canary, :<baseVer>-canary.<shortSha>)
 #
 # Requirements (Repository Secrets):
 # - DOCKERHUB_TOKEN (or DOCKER_TOKEN): Docker Hub Personal Access Token (PAT)
@@ -16,16 +21,29 @@ on:
   push:
     tags:
       - 'v*'
+    branches:
+      - main
+      - dev
   workflow_dispatch:
     inputs:
+      channel:
+        description: 'Release channel (auto detects from tag/branch)'
+        required: false
+        type: choice
+        default: 'auto'
+        options:
+          - auto
+          - latest
+          - alpha
+          - canary
       version:
-        description: 'Version to publish (leave blank to auto-detect from latest Git tag)'
+        description: 'Explicit version override (optional; leave blank to auto-compute)'
         required: false
         type: string
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   publish_docker:
@@ -43,29 +61,41 @@ jobs:
         with:
           node-version: 'lts/*'
 
-      - name: Determine and sync package version
+      - name: Determine release channel, version, and image tags
         id: meta
         env:
+          INPUT_CHANNEL: ${{ inputs.channel }}
           INPUT_VERSION: ${{ inputs.version }}
           GITHUB_REF_FULL: ${{ github.ref }}
           GITHUB_REF_NAME_VAL: ${{ github.ref_name }}
         run: |
+          # 1. Resolve target channel (latest / alpha / canary)
+          CHANNEL="${INPUT_CHANNEL:-auto}"
+          if [ "$CHANNEL" = "auto" ] || [ -z "$CHANNEL" ]; then
+            if [[ "$GITHUB_REF_FULL" == refs/tags/v* ]]; then
+              CHANNEL="latest"
+            elif [ "$GITHUB_REF_FULL" = "refs/heads/main" ]; then
+              CHANNEL="alpha"
+            elif [ "$GITHUB_REF_FULL" = "refs/heads/dev" ]; then
+              CHANNEL="canary"
+            else
+              CHANNEL="latest"
+            fi
+          fi
+
+          # 2. Resolve target version
           VERSION=""
-
-          # 1. If manually provided via workflow_dispatch input
           if [ -n "$INPUT_VERSION" ]; then
-            INPUT_VER="$INPUT_VERSION"
-            VERSION="${INPUT_VER#v}"
+            VERSION="${INPUT_VERSION#v}"
             echo "Using version from workflow input: $VERSION"
-
-          # 2. If triggered by a Git tag push (e.g. refs/tags/v1.1.3)
+          elif [ "$CHANNEL" = "alpha" ] || [ "$CHANNEL" = "canary" ]; then
+            BASE_VER=$(node -p "require('./package.json').version.split('-')[0]")
+            SHORT_SHA=$(git rev-parse --short=7 HEAD)
+            VERSION="${BASE_VER}-${CHANNEL}.${SHORT_SHA}"
+            echo "Computed ${CHANNEL} version: $VERSION"
           elif [[ "$GITHUB_REF_FULL" == refs/tags/v* ]]; then
-            TAG_NAME="$GITHUB_REF_NAME_VAL"
-            VERSION="${TAG_NAME#v}"
+            VERSION="${GITHUB_REF_NAME_VAL#v}"
             echo "Using version from tag push: $VERSION"
-
-          # 3. If triggered on a branch (e.g. main) via workflow_dispatch without input,
-          #    auto-detect the latest Git tag
           else
             LATEST_TAG=$(git tag -l "v*" --sort=-v:refname | head -n 1)
             if [ -n "$LATEST_TAG" ]; then
@@ -74,20 +104,44 @@ jobs:
             fi
           fi
 
-          # Apply version to package.json if detected
+          # 3. Validate and apply version to package.json
           if [ -n "$VERSION" ]; then
             if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
               echo "::error::Invalid semver version: $VERSION"
               exit 1
             fi
-            echo "Syncing package.json version to: $VERSION"
+            echo "Syncing package.json version to: $VERSION (channel: $CHANNEL)"
             npm version "$VERSION" --no-git-tag-version --allow-same-version
           else
             VERSION=$(node -p "require('./package.json').version")
             echo "Could not determine version from tag; keeping package.json version: $VERSION"
           fi
 
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          # 4. Build Docker image tags matching channel conventions
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          {
+            echo "tags<<EOF"
+            if [ "$CHANNEL" = "latest" ]; then
+              echo "hugokoo/dns-worker:latest"
+              echo "hugokoo/dns-worker:${VERSION}"
+              echo "hugokoo/dns-worker:v${VERSION}"
+            else
+              echo "hugokoo/dns-worker:${CHANNEL}"
+              echo "hugokoo/dns-worker:${VERSION}"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Resolved Docker tags for channel '$CHANNEL' ($VERSION):"
+          if [ "$CHANNEL" = "latest" ]; then
+            echo "  - hugokoo/dns-worker:latest"
+            echo "  - hugokoo/dns-worker:${VERSION}"
+            echo "  - hugokoo/dns-worker:v${VERSION}"
+          else
+            echo "  - hugokoo/dns-worker:${CHANNEL}"
+            echo "  - hugokoo/dns-worker:${VERSION}"
+          fi
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -108,9 +162,6 @@ jobs:
           file: ./Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            hugokoo/dns-worker:latest
-            hugokoo/dns-worker:${{ steps.meta.outputs.version }}
-            hugokoo/dns-worker:v${{ steps.meta.outputs.version }}
+          tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
