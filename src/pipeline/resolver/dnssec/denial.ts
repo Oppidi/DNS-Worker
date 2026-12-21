@@ -56,8 +56,6 @@ async function classifyDenialRecords(
   parentZone: string,
   childZone: string
 ): Promise<"NO_DS_DELEGATION" | "NOT_A_ZONE_CUT" | "BOGUS"> {
-  let sawChildNsec = false;
-
   for (const rr of authorities) {
     if (rr.typeCode === RR_TYPE_NSEC && rr.rdata.length >= 3) {
       const rrOwner = normalizeZoneName(rr.name);
@@ -67,7 +65,6 @@ async function classifyDenialRecords(
         const nextName = normalizeZoneName(nextDom.name);
         const bitmap = rr.rdata.slice(nextDom.read);
         if (rrOwner === childZone) {
-          sawChildNsec = true;
           const hasNs = typeBitmapHas(bitmap, 2);
           const hasDs = typeBitmapHas(bitmap, RR_TYPE_DS);
           if (hasNs && !hasDs) return "NO_DS_DELEGATION";
@@ -132,7 +129,7 @@ async function classifyDenialRecords(
     }
   }
 
-  return sawChildNsec ? "NOT_A_ZONE_CUT" : "BOGUS";
+  return "BOGUS";
 }
 
 /**
