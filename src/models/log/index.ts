@@ -72,8 +72,12 @@ export class LogModel {
     return this.core.cleanup(profileId, olderThanTimestamp, maxRows);
   }
 
-  async cleanupGlobal(maxRetentionDays = 30, batchLimit = 1000, dailyBudget = 20000): Promise<void> {
+  async cleanupGlobal(maxRetentionDays = 30, batchLimit = 1000, dailyBudget = 20000): Promise<number> {
     return this.retention.cleanupGlobal(maxRetentionDays, batchLimit, dailyBudget);
+  }
+
+  async evictOldestForLowDisk(targetRows?: number, chunkSize = 5000) {
+    return this.retention.evictOldestForLowDisk(targetRows, chunkSize);
   }
 
   async getLatestRollupHour(profileId: string): Promise<number | null> {

@@ -137,7 +137,9 @@ export const pipelineResolver = {
               async (auxQueryRaw) => {
                 const auxRes = await fetchFromUpstream(endpoint!, auxQueryRaw, undefined, strictPqc);
                 return auxRes.answer;
-              }
+              },
+              undefined,
+              endpoint.diagTarget
             ),
             new Promise<{ status: DnssecValidationStatus; reason?: string }>((resolve) => {
               validationTimer = setTimeout(

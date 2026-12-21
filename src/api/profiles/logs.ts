@@ -50,6 +50,7 @@ export async function handleProfileLogsAndAnalyticsRequest(
     // Handle DELETE /api/profiles/:id/logs (Clear all logs and rollups for this profile)
     if (request.method === 'DELETE') {
       await logModel.deleteByProfile(profileId);
+      await logModel.kemKeys.cleanupProfileOrphans(profileId, 300);
       const dbAny = env.DB as unknown as { vacuum?: () => void };
       if (typeof dbAny?.vacuum === 'function') {
         dbAny.vacuum();

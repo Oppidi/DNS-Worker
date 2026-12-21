@@ -2,19 +2,18 @@ import React from "react";
 import {
   ButtonGroup,
   Button,
-  PopoverNext,
-  H5,
-  FormGroup,
-  InputGroup,
   Spinner,
-  Intent
 } from "@blueprintjs/core";
-import { Calendar, MonitorSmartphone } from "lucide-react";
+import { MonitorSmartphone } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { TimeRange } from "../types";
 import type { AccessPoint } from "../../../services";
 import { MinimalSelect } from "../../../components/MinimalSelect";
 import { DeviceTypeEmblem } from "../../../components/DeviceTypeEmblem";
+import {
+  CustomRangePopover,
+  type DateTimeRangeValue,
+} from "../../../components/CustomRangePopover";
 
 export interface AnalyticsRangeSelectorProps {
   range: TimeRange;
@@ -26,7 +25,7 @@ export interface AnalyticsRangeSelectorProps {
   accessPointIdFilter: string | null;
   setAccessPointIdFilter: (id: string | null) => void;
   loading: boolean;
-  onApplyCustom: () => void;
+  onApplyCustom: (nextRange: DateTimeRangeValue) => void;
   syncing?: boolean;
   syncProgress?: number;
   onSync?: () => void;
@@ -71,52 +70,16 @@ export const AnalyticsRangeSelector: React.FC<AnalyticsRangeSelectorProps> = ({
             text={r.toUpperCase()}
           />
         ))}
-        <PopoverNext
-          content={
-            <form
-              className="p-4 space-y-4 w-64"
-              onSubmit={(e) => {
-                e.preventDefault();
-                onApplyCustom();
-              }}
-            >
-              <H5>{t("analytics.customRange")}</H5>
-              <FormGroup label={t("analytics.startTime")}>
-                <InputGroup
-                  type="datetime-local"
-                  max={customRange.end || nowStr}
-                  value={customRange.start}
-                  onChange={(e) =>
-                    setCustomRange({ ...customRange, start: e.target.value })
-                  }
-                />
-              </FormGroup>
-              <FormGroup label={t("analytics.endTime")}>
-                <InputGroup
-                  type="datetime-local"
-                  min={customRange.start}
-                  max={nowStr}
-                  value={customRange.end}
-                  onChange={(e) =>
-                    setCustomRange({ ...customRange, end: e.target.value })
-                  }
-                />
-              </FormGroup>
-              <Button
-                type="submit"
-                fill
-                intent={Intent.PRIMARY}
-                text={t("analytics.apply")}
-              />
-            </form>
-          }
-        >
-          <Button
-            active={range === "custom"}
-            icon={<Calendar size={14} className="mr-1" />}
-            text={t("analytics.custom")}
-          />
-        </PopoverNext>
+        <CustomRangePopover
+          value={customRange}
+          maxStr={nowStr}
+          isActive={range === "custom"}
+          onReset={() => setRange("1h")}
+          onApply={(nextRange) => {
+            setCustomRange(nextRange);
+            onApplyCustom(nextRange);
+          }}
+        />
       </ButtonGroup>
       <div className="flex items-center gap-2">
         {accessPoints.length > 0 && (

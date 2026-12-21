@@ -139,6 +139,8 @@ export interface DatabaseStatusResponse {
   configured: boolean;
   migrations: DatabaseMigrationStats | null;
   snapshotOverview?: DatabaseSnapshotOverview | null;
+  lastCleanupAt?: number | null;
+  nextCleanupAt?: number | null;
 }
 
 export interface RunMigrationsResponse {

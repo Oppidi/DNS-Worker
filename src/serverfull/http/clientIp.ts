@@ -144,11 +144,12 @@ export function extractClientIp(
   // 3. Check X-Real-IP (Caddy / Nginx direct real IP)
   pushCandidate(sanitizeClientIp(headers.get('X-Real-IP')));
 
-  // 4. Check X-Forwarded-For (standard reverse proxy chain, leftmost original client first)
+  // 4. Check X-Forwarded-For from right to left so client-spoofed leftmost entries cannot bypass trusted hops
   const xff = headers.get('X-Forwarded-For');
   if (xff) {
-    for (const rawIp of xff.split(',')) {
-      pushCandidate(sanitizeClientIp(rawIp));
+    const xffParts = xff.split(',');
+    for (let i = xffParts.length - 1; i >= 0; i--) {
+      pushCandidate(sanitizeClientIp(xffParts[i]));
     }
   }
 

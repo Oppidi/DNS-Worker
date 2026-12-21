@@ -78,6 +78,9 @@ export function createIpRateLimiter(
     const elapsed = Math.max(0, now - bucket.lastRefillMs);
     bucket.tokens = Math.min(maxTokens, bucket.tokens + elapsed * refillPerMs);
     bucket.lastRefillMs = now;
+    // Refresh insertion order for true LRU eviction
+    rateBuckets.delete(remoteIp);
+    rateBuckets.set(remoteIp, bucket);
     if (bucket.tokens < 1) {
       return false;
     }
@@ -121,15 +124,30 @@ async function resolveClassicFailOpenWithDnssec(
       const failOpenUrl = env.FAIL_OPEN_UPSTREAM || DEFAULT_FAIL_OPEN_UPSTREAM;
       const endpoint = resolveUpstreamEndpoint(failOpenUrl);
       const strictPqc = isForcePqcEnabled(env);
-      const validationRes = await validateDnsResponseDnssec(
-        parsedQuery.name,
-        fallbackRes.answer,
-        async (auxQueryRaw) => {
-          const auxRes = await fetchFromUpstream(endpoint, auxQueryRaw, undefined, strictPqc);
-          return auxRes.answer;
-        }
-      );
-      status = validationRes.status;
+      let validationTimer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const validationRes = await Promise.race([
+          validateDnsResponseDnssec(
+            parsedQuery.name,
+            fallbackRes.answer,
+            async (auxQueryRaw) => {
+              const auxRes = await fetchFromUpstream(endpoint, auxQueryRaw, undefined, strictPqc);
+              return auxRes.answer;
+            },
+            undefined,
+            endpoint.diagTarget
+          ),
+          new Promise<{ status: DnssecValidationStatus; reason?: string }>((resolve) => {
+            validationTimer = setTimeout(
+              () => resolve({ status: 'INDETERMINATE', reason: 'DNSSEC validation timeout' }),
+              4000
+            );
+          })
+        ]);
+        status = validationRes.status;
+      } finally {
+        if (validationTimer !== undefined) clearTimeout(validationTimer);
+      }
 
       if (status === 'BOGUS' && !queryEdns.checkingDisabled) {
         return applyInboundDnssecResponsePolicy({

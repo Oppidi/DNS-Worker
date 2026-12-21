@@ -273,13 +273,64 @@ export class LogCoreModel {
     return row ? { ...row, kem_ct: normalizeKemCtToBase64(row.kem_ct) } : null;
   }
 
+  private async deleteAllLogsForProfileChunked(
+    profileId: string,
+    checkpoint: (mode?: 'PASSIVE' | 'FULL' | 'RESTART' | 'TRUNCATE') => void,
+    chunkSize = 5000
+  ): Promise<void> {
+    while (true) {
+      const { results } = await this.db
+        .prepare("SELECT timestamp, id FROM logs WHERE profile_id = ? ORDER BY timestamp ASC, id ASC LIMIT ?")
+        .bind(profileId, chunkSize)
+        .all<{ timestamp: number; id: number }>();
+
+      if (!results || results.length === 0) {
+        break;
+      }
+
+      if (results.length < chunkSize) {
+        await this.db.prepare("DELETE FROM logs WHERE profile_id = ?").bind(profileId).run();
+        checkpoint('TRUNCATE');
+        break;
+      }
+
+      const boundary = results[results.length - 1];
+      await this.db
+        .prepare("DELETE FROM logs WHERE profile_id = ? AND timestamp <= ? AND (timestamp < ? OR id <= ?)")
+        .bind(profileId, boundary.timestamp, boundary.timestamp, boundary.id)
+        .run();
+      checkpoint('TRUNCATE');
+    }
+  }
+
   /**
    * Deletes all logs belonging to all profiles of an owner.
+   * On local SQLite (Serverfull), deletes logs in small chunks with WAL truncation
+   * between chunks to prevent massive WAL file growth.
    *
    * @param ownerId - User identifier.
    * @returns Promise resolving to true if delete succeeded.
    */
   async deleteByOwner(ownerId: string): Promise<boolean> {
+    const localDb = this.db as unknown as {
+      checkpoint?: (mode?: 'PASSIVE' | 'FULL' | 'RESTART' | 'TRUNCATE') => void;
+    };
+    if (typeof localDb.checkpoint === 'function') {
+      const { results: profiles } = await this.db
+        .prepare("SELECT id FROM profiles WHERE owner_id = ?")
+        .bind(ownerId)
+        .all<{ id: string }>();
+      for (const profile of profiles || []) {
+        await this.deleteAllLogsForProfileChunked(profile.id, localDb.checkpoint.bind(this.db));
+      }
+      const rollupRes = await this.db
+        .prepare("DELETE FROM hourly_rollups WHERE profile_id IN (SELECT id FROM profiles WHERE owner_id = ?)")
+        .bind(ownerId)
+        .run();
+      localDb.checkpoint('TRUNCATE');
+      return rollupRes.success;
+    }
+
     const batchResults = await this.db.batch([
       this.db.prepare("DELETE FROM logs WHERE profile_id IN (SELECT id FROM profiles WHERE owner_id = ?)").bind(ownerId),
       this.db.prepare("DELETE FROM hourly_rollups WHERE profile_id IN (SELECT id FROM profiles WHERE owner_id = ?)").bind(ownerId)
@@ -289,11 +340,26 @@ export class LogCoreModel {
 
   /**
    * Deletes all logs and rollups belonging to a specific profile.
+   * On local SQLite (Serverfull), deletes logs in small chunks with WAL truncation
+   * between chunks to prevent massive WAL file growth.
    *
    * @param profileId - Profile identifier.
    * @returns Promise resolving to true if delete succeeded.
    */
   async deleteByProfile(profileId: string): Promise<boolean> {
+    const localDb = this.db as unknown as {
+      checkpoint?: (mode?: 'PASSIVE' | 'FULL' | 'RESTART' | 'TRUNCATE') => void;
+    };
+    if (typeof localDb.checkpoint === 'function') {
+      await this.deleteAllLogsForProfileChunked(profileId, localDb.checkpoint.bind(this.db));
+      const rollupRes = await this.db
+        .prepare("DELETE FROM hourly_rollups WHERE profile_id = ?")
+        .bind(profileId)
+        .run();
+      localDb.checkpoint('TRUNCATE');
+      return rollupRes.success;
+    }
+
     const batchResults = await this.db.batch([
       this.db.prepare("DELETE FROM logs WHERE profile_id = ?").bind(profileId),
       this.db.prepare("DELETE FROM hourly_rollups WHERE profile_id = ?").bind(profileId)
@@ -303,6 +369,8 @@ export class LogCoreModel {
 
   /**
    * Manually cleans up logs older than a given timestamp for a specific profile in bounded batches.
+   * On local SQLite (Serverfull), checkpoints & truncates the WAL periodically during large purges
+   * so the -wal file does not balloon on disk.
    *
    * @param profileId - Profile identifier.
    * @param olderThanTimestamp - Unix epoch timestamp threshold in seconds.
@@ -310,6 +378,12 @@ export class LogCoreModel {
    * @returns Total number of rows deleted.
    */
   async cleanup(profileId: string, olderThanTimestamp: number, maxRows = 1000): Promise<number> {
+    const localDb = this.db as unknown as {
+      checkpoint?: (mode?: 'PASSIVE' | 'FULL' | 'RESTART' | 'TRUNCATE') => void;
+    };
+    const hasCheckpoint = typeof localDb.checkpoint === 'function';
+    let deletedSinceCheckpoint = 0;
+
     let totalDeleted = 0;
     const batchSize = Math.min(1000, maxRows);
     while (totalDeleted < maxRows) {
@@ -326,9 +400,18 @@ export class LogCoreModel {
       const result = await stmt.run();
       const count = result.meta?.changes || 0;
       totalDeleted += count;
+      deletedSinceCheckpoint += count;
+      if (hasCheckpoint && deletedSinceCheckpoint >= 5000) {
+        localDb.checkpoint?.('TRUNCATE');
+        deletedSinceCheckpoint = 0;
+      }
       if (count < currentBatch) {
         break;
       }
+    }
+
+    if (hasCheckpoint && deletedSinceCheckpoint > 0) {
+      localDb.checkpoint?.('TRUNCATE');
     }
 
     // Also purge expired hourly_rollups matching the same retention threshold
@@ -340,6 +423,10 @@ export class LogCoreModel {
           .bind(profileId, metric, olderThanTimestamp)
       )
     );
+
+    if (hasCheckpoint && totalDeleted > 0) {
+      localDb.checkpoint?.('TRUNCATE');
+    }
 
     return totalDeleted;
   }

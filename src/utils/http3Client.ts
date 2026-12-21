@@ -219,6 +219,15 @@ export class Http3SessionPool {
         if (timer !== undefined) clearTimeout(timer);
       }
 
+      if (strictPqc) {
+        const negotiatedGroup = session.ephemeralKeyInfo?.name;
+        if (negotiatedGroup && negotiatedGroup !== PQC_STRICT_TLS_GROUP) {
+          throw new Error(
+            `FORCE_PQC=true rejected HTTP/3 session with non-PQC group: ${negotiatedGroup}`
+          );
+        }
+      }
+
       this.sessions.set(poolKey, entry);
       this.cooldownUntil.delete(poolKey);
       return entry;

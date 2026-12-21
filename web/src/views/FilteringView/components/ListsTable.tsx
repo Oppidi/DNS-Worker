@@ -64,6 +64,19 @@ export const ListsTable: React.FC<ListsTableProps> = ({
           : t("filtering.neverSynced"),
     },
     {
+      key: "nextSync",
+      header: t("filtering.tableNextSync", "Next Sync"),
+      cellClassName: "text-xs opacity-60",
+      render: (list: FilterList): React.ReactNode => {
+        if (!list.enabled) {
+          return "—";
+        }
+        return list.next_sync_at
+          ? formatDateTime(new Date(list.next_sync_at * 1000))
+          : t("filtering.nextSyncPending", "Pending");
+      },
+    },
+    {
       key: "status",
       header: t("filtering.tableStatus"),
       render: (list: FilterList): React.ReactNode => {
@@ -129,7 +142,7 @@ export const ListsTable: React.FC<ListsTableProps> = ({
               <SkeletonTableRows
                 columns={columns.length}
                 rows={5}
-                columnWidths={["w-64", "w-28", "w-16"]}
+                columnWidths={["w-64", "w-28", "w-28", "w-16"]}
                 cellClassName="py-3 px-4"
               />
             ) : (

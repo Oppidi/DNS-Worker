@@ -271,6 +271,11 @@ export function getServerfullConfig(cliArgs?: ServerfullCliArgs): { config: Serv
     DEFAULT_LOG_RETENTION_DAYS: process.env.DEFAULT_LOG_RETENTION_DAYS || DEFAULT_LOG_RETENTION_LIMITS.adminDefaultDays,
     NORMAL_USER_MAX_LOG_RETENTION_DAYS: process.env.NORMAL_USER_MAX_LOG_RETENTION_DAYS || DEFAULT_LOG_RETENTION_LIMITS.normalMaxDays,
     NORMAL_USER_DEFAULT_LOG_RETENTION_DAYS: process.env.NORMAL_USER_DEFAULT_LOG_RETENTION_DAYS || DEFAULT_LOG_RETENTION_LIMITS.normalDefaultDays,
+    // Local SQLite is not subject to Cloudflare D1's 100k writes/day cap;
+    // allow higher hourly cleanup throughput and disable the daily cap by default
+    // so busy Serverfull deployments do not accumulate expired logs indefinitely.
+    LOG_CLEANUP_BATCH_LIMIT: process.env.LOG_CLEANUP_BATCH_LIMIT || 50000,
+    LOG_CLEANUP_DAILY_BUDGET: process.env.LOG_CLEANUP_DAILY_BUDGET || 0,
     MAX_LOGS_PER_PROFILE: process.env.MAX_LOGS_PER_PROFILE || 500000,
     SERVERFULL_DEFAULT_PROFILE_KEY: defaultProfileKey,
     SERVERFULL_DB_PATH: dbPath,

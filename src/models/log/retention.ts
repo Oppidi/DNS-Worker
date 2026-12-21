@@ -3,6 +3,14 @@ import { SystemSettingsModel } from "../systemSettings";
 import { KemKeyModel } from "../kemKey";
 import { prepareBoundedLogDeleteStatement } from "./core";
 
+export interface LowDiskEvictionResult {
+  rowsLast24h: number;
+  deletedLogs: number;
+  deletedOrphanKeys: number;
+  deletedOrphanRollups: number;
+  evictedUpToTimestamp: number | null;
+}
+
 /**
  * Model responsible for enforcing log retention policies and purging
  * expired raw resolution logs and rollup records.
@@ -38,14 +46,14 @@ export class LogRetentionModel {
     maxRetentionDays = 30,
     batchLimit = 1000,
     dailyBudget = 20000
-  ): Promise<void> {
+  ): Promise<number> {
     try {
       const { results: profiles } = await this.db.prepare(
         "SELECT id, settings FROM profiles"
       ).all<{ id: string; settings: string }>();
 
       if (!profiles || profiles.length === 0) {
-        return;
+        return 0;
       }
 
       // ── Daily Cleanup Budget Check ──────────────────────────────────────────
@@ -230,10 +238,174 @@ export class LogRetentionModel {
       }
 
       console.log(
-        `[LogRetentionModel] cleanupGlobal: processed ${profiles.length} profile(s), maxRetentionDays=${maxRetentionDays}d, batchLimit=${batchLimit} (effective=${effectiveBatchLimit}, perProfile=${perProfileLimit}), dailyBudget=${dailyBudget} (today: ${deletedToday + newlyDeletedLogs}/${dailyBudget})`
+        `[LogRetentionModel] cleanupGlobal: processed ${profiles.length} profile(s), deleted=${newlyDeletedLogs}, maxRetentionDays=${maxRetentionDays}d, batchLimit=${batchLimit} (effective=${effectiveBatchLimit}, perProfile=${perProfileLimit}), dailyBudget=${dailyBudget} (today: ${deletedToday + newlyDeletedLogs}/${dailyBudget})`
       );
+      return newlyDeletedLogs;
     } catch (e: any) {
       console.error("[LogRetentionModel] cleanupGlobal failed:", e.message || e);
+      return 0;
+    }
+  }
+
+  /**
+   * Evicts the oldest resolution logs across all profiles in response to low disk space,
+   * deleting a row count equal to the previous 24 hours of ingested logs by default.
+   * Deletes in bounded chunks with WAL truncation (when supported by local SQLite) and
+   * removes orphaned `kem_keys` and orphaned `hourly_rollups` so no orphan rows remain.
+   *
+   * @param targetRows - Optional override for rows to evict; defaults to logs written in the last 24h.
+   * @param chunkSize - Maximum rows deleted per chunk (default 5000).
+   * @returns Summary of evicted rows and cleaned-up orphan records.
+   */
+  async evictOldestForLowDisk(
+    targetRows?: number,
+    chunkSize = 5000
+  ): Promise<LowDiskEvictionResult> {
+    const empty: LowDiskEvictionResult = {
+      rowsLast24h: 0,
+      deletedLogs: 0,
+      deletedOrphanKeys: 0,
+      deletedOrphanRollups: 0,
+      evictedUpToTimestamp: null,
+    };
+
+    try {
+      const { results: profiles } = await this.db
+        .prepare("SELECT id FROM profiles")
+        .all<{ id: string }>();
+
+      const validProfileIds = new Set((profiles || []).map((p) => p.id));
+      const nowSec = Math.floor(Date.now() / 1000);
+      const since24h = nowSec - 86400;
+
+      // Sum rows written in the last 24h using clustered PK range counts per profile.
+      let rowsLast24h = 0;
+      for (const profileId of validProfileIds) {
+        const countRow = await this.db
+          .prepare("SELECT COUNT(*) AS cnt FROM logs WHERE profile_id = ? AND timestamp >= ?")
+          .bind(profileId, since24h)
+          .first<{ cnt: number } | null>();
+        rowsLast24h += Number(countRow?.cnt || 0);
+      }
+
+      const rowsToEvict = targetRows !== undefined ? Math.max(0, Math.floor(targetRows)) : rowsLast24h;
+      let deletedLogs = 0;
+      let evictedUpToTimestamp: number | null = null;
+
+      const localDb = this.db as unknown as {
+        checkpoint?: (mode?: 'PASSIVE' | 'FULL' | 'RESTART' | 'TRUNCATE') => void;
+      };
+      const hasCheckpoint = typeof localDb.checkpoint === 'function';
+      const safeChunkSize = Math.max(100, Math.min(chunkSize, 10000));
+
+      while (deletedLogs < rowsToEvict && validProfileIds.size > 0) {
+        const remaining = rowsToEvict - deletedLogs;
+        const perBatchLimit = Math.min(safeChunkSize, remaining);
+
+        // Collect oldest candidate rows per profile, merge globally by (timestamp, id).
+        const candidates: Array<{ profile_id: string; timestamp: number; id: number }> = [];
+        for (const profileId of validProfileIds) {
+          const { results } = await this.db
+            .prepare(
+              "SELECT profile_id, timestamp, id FROM logs WHERE profile_id = ? ORDER BY timestamp ASC, id ASC LIMIT ?"
+            )
+            .bind(profileId, perBatchLimit)
+            .all<{ profile_id: string; timestamp: number; id: number }>();
+          if (results && results.length > 0) {
+            candidates.push(...results);
+          }
+        }
+
+        if (candidates.length === 0) {
+          break;
+        }
+
+        candidates.sort((a, b) => (a.timestamp - b.timestamp) || (a.id - b.id));
+        const selected = candidates.slice(0, perBatchLimit);
+
+        // Track maximum (timestamp, id) boundary per profile to execute PK range DELETEs.
+        const boundaries = new Map<string, { timestamp: number; id: number }>();
+        for (const row of selected) {
+          boundaries.set(row.profile_id, { timestamp: row.timestamp, id: row.id });
+          if (evictedUpToTimestamp === null || row.timestamp > evictedUpToTimestamp) {
+            evictedUpToTimestamp = row.timestamp;
+          }
+        }
+
+        let deletedInChunk = 0;
+        for (const [profileId, boundary] of boundaries.entries()) {
+          const res = await this.db
+            .prepare(
+              "DELETE FROM logs WHERE profile_id = ? AND timestamp <= ? AND (timestamp < ? OR id <= ?)"
+            )
+            .bind(profileId, boundary.timestamp, boundary.timestamp, boundary.id)
+            .run();
+          deletedInChunk += res.meta?.changes ?? res.meta?.rows_written ?? 0;
+        }
+
+        deletedLogs += deletedInChunk;
+        if (hasCheckpoint && deletedInChunk > 0) {
+          localDb.checkpoint?.('TRUNCATE');
+        }
+        if (deletedInChunk === 0) {
+          break;
+        }
+      }
+
+      // Clean up orphaned hourly_rollups belonging to deleted profiles (clustered PK cursor walk).
+      let deletedOrphanRollups = 0;
+      try {
+        let cursor = "";
+        for (let step = 0; step < 200; step++) {
+          const next = await this.db
+            .prepare("SELECT profile_id FROM hourly_rollups WHERE profile_id > ? ORDER BY profile_id ASC LIMIT 1")
+            .bind(cursor)
+            .first<{ profile_id: string } | null>();
+          if (!next?.profile_id) break;
+          cursor = next.profile_id;
+          if (!validProfileIds.has(cursor)) {
+            const delRes = await this.db
+              .prepare("DELETE FROM hourly_rollups WHERE profile_id = ?")
+              .bind(cursor)
+              .run();
+            deletedOrphanRollups += delRes.meta?.changes ?? delRes.meta?.rows_written ?? 0;
+          }
+        }
+      } catch (err) {
+        console.warn("[LogRetentionModel] Low-disk orphan rollup cleanup warning:", err);
+      }
+
+      // Clean up orphaned kem_keys referencing zero logs (5-min safety window protects in-flight keys).
+      let deletedOrphanKeys = 0;
+      try {
+        const kemKeyModel = new KemKeyModel(this.db);
+        const safetyWindowSec = 300;
+        for (let iter = 0; iter < 20; iter++) {
+          const removed = await kemKeyModel.cleanupOrphans(safetyWindowSec, 1000);
+          deletedOrphanKeys += removed;
+          if (removed < 1000) {
+            break;
+          }
+        }
+      } catch (err) {
+        console.warn("[LogRetentionModel] Low-disk orphan kem_keys cleanup warning:", err);
+      }
+
+      if (hasCheckpoint && (deletedLogs > 0 || deletedOrphanKeys > 0 || deletedOrphanRollups > 0)) {
+        localDb.checkpoint?.('TRUNCATE');
+      }
+
+      return {
+        rowsLast24h,
+        deletedLogs,
+        deletedOrphanKeys,
+        deletedOrphanRollups,
+        evictedUpToTimestamp,
+      };
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      console.error("[LogRetentionModel] evictOldestForLowDisk failed:", msg);
+      return empty;
     }
   }
 }

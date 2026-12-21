@@ -196,15 +196,125 @@ export class NodeD1Database implements D1Database {
 
 
   /**
-   * Performs an immediate SQLite VACUUM and truncates the WAL write-ahead log to reclaim disk space.
+   * Returns current filesystem space metrics for the directory hosting this SQLite file,
+   * or null for in-memory databases or unsupported filesystems.
+   */
+  getDiskSpace(): { totalBytes: number; freeBytes: number; freeRatio: number } | null {
+    if (!this.dbPath || this.dbPath === ':memory:') {
+      return null;
+    }
+    try {
+      const statFs = fs.statfsSync(path.dirname(this.dbPath));
+      const totalBytes = Number(statFs.blocks) * Number(statFs.bsize);
+      const freeBytes = Number(statFs.bavail) * Number(statFs.bsize);
+      if (totalBytes <= 0) {
+        return null;
+      }
+      return {
+        totalBytes,
+        freeBytes,
+        freeRatio: freeBytes / totalBytes,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Performs a safe SQLite VACUUM and truncates the WAL write-ahead log to reclaim disk space.
+   * Always checkpoints & truncates the WAL both before and after VACUUM (even on failure),
+   * and skips VACUUM gracefully when free disk space is insufficient for compaction.
    */
   vacuum(): void {
+    this.stmtCache.clear();
+    // Flush and shrink existing WAL first so VACUUM does not compete with a huge WAL file for disk space.
+    this.checkpoint('TRUNCATE');
     try {
-      this.stmtCache.clear();
+      if (this.dbPath && this.dbPath !== ':memory:') {
+        const pageCountRow = this.rawDb.prepare('PRAGMA page_count;').get() as { page_count?: number } | undefined;
+        const freelistRow = this.rawDb.prepare('PRAGMA freelist_count;').get() as { freelist_count?: number } | undefined;
+        const pageSizeRow = this.rawDb.prepare('PRAGMA page_size;').get() as { page_size?: number } | undefined;
+
+        const pageCount = Number(pageCountRow?.page_count || 0);
+        const freelistCount = Number(freelistRow?.freelist_count || 0);
+        const pageSize = Number(pageSizeRow?.page_size || 4096);
+        const liveBytes = Math.max(0, pageCount - freelistCount) * pageSize;
+
+        try {
+          const statFs = fs.statfsSync(path.dirname(this.dbPath));
+          const freeDiskBytes = Number(statFs.bavail) * Number(statFs.bsize);
+          // In WAL mode VACUUM builds a compacted copy of live pages and commits them through WAL.
+          const requiredBytes = liveBytes * 2 + 64 * 1024 * 1024;
+          if (freeDiskBytes < requiredBytes) {
+            console.warn(
+              `[SQLite D1] Skipping VACUUM: insufficient free disk space (${(freeDiskBytes / (1024 * 1024)).toFixed(1)} MiB free, ~${(requiredBytes / (1024 * 1024)).toFixed(1)} MiB needed for ${(liveBytes / (1024 * 1024)).toFixed(1)} MiB live data). WAL was checkpointed.`
+            );
+            return;
+          }
+        } catch {
+          // If statfsSync is unavailable on this filesystem, proceed and let SQLite enforce limits.
+        }
+      }
+
       this.rawDb.exec('VACUUM;');
-      this.rawDb.exec('PRAGMA wal_checkpoint(TRUNCATE);');
     } catch (err: unknown) {
-      console.warn('[SQLite D1] VACUUM / checkpoint warning:', err);
+      console.warn('[SQLite D1] VACUUM warning:', err);
+    } finally {
+      // Ensure the WAL file is always truncated after VACUUM, even if VACUUM threw (e.g. SQLITE_FULL).
+      this.checkpoint('TRUNCATE');
+    }
+  }
+
+  /**
+   * Truncates oversized WAL files and reclaims unused SQLite pages via VACUUM
+   * only when the freelist exceeds either the absolute byte threshold or the
+   * fraction of total database pages.
+   *
+   * @param minFreeBytes - Minimum reclaimable freelist size in bytes (default 64 MiB).
+   * @param minFreeRatio - Minimum freelist_count / page_count ratio (default 0.1).
+   * @returns True when VACUUM was executed, false otherwise.
+   */
+  vacuumIfNeeded(minFreeBytes = 64 * 1024 * 1024, minFreeRatio = 0.1): boolean {
+    try {
+      // Always checkpoint & truncate an oversized WAL even when freelist is below threshold.
+      if (this.dbPath && this.dbPath !== ':memory:') {
+        const walPath = `${this.dbPath}-wal`;
+        try {
+          if (fs.existsSync(walPath) && fs.statSync(walPath).size >= 64 * 1024 * 1024) {
+            this.stmtCache.clear();
+            this.checkpoint('TRUNCATE');
+          }
+        } catch {
+          // Non-fatal WAL size probe failure
+        }
+      }
+
+      const pageCountRow = this.rawDb.prepare('PRAGMA page_count;').get() as { page_count?: number } | undefined;
+      const freelistRow = this.rawDb.prepare('PRAGMA freelist_count;').get() as { freelist_count?: number } | undefined;
+      const pageSizeRow = this.rawDb.prepare('PRAGMA page_size;').get() as { page_size?: number } | undefined;
+
+      const pageCount = Number(pageCountRow?.page_count || 0);
+      const freelistCount = Number(freelistRow?.freelist_count || 0);
+      const pageSize = Number(pageSizeRow?.page_size || 4096);
+
+      if (pageCount <= 0 || freelistCount <= 0) {
+        return false;
+      }
+
+      const freeBytes = freelistCount * pageSize;
+      const freeRatio = freelistCount / pageCount;
+
+      if (freeBytes >= minFreeBytes || freeRatio >= minFreeRatio) {
+        console.log(
+          `[SQLite D1] Reclaiming ${(freeBytes / (1024 * 1024)).toFixed(1)} MiB (${(freeRatio * 100).toFixed(1)}% free pages) via VACUUM.`
+        );
+        this.vacuum();
+        return true;
+      }
+      return false;
+    } catch (err: unknown) {
+      console.warn('[SQLite D1] vacuumIfNeeded check warning:', err);
+      return false;
     }
   }
 
@@ -403,6 +513,7 @@ export function initServerfullDb(dbPath: string, rootDir: string = getPackageRoo
   rawDb.exec('PRAGMA cache_size = -64000;'); // 64 MB in-memory page cache
   rawDb.exec('PRAGMA mmap_size = 268435456;'); // 256 MB zero-copy memory-mapped I/O
   rawDb.exec('PRAGMA wal_autocheckpoint = 1000;'); // Automatically checkpoint WAL every 1000 pages (~4MB)
+  rawDb.exec('PRAGMA journal_size_limit = 67108864;'); // Cap retained WAL/journal size at 64 MiB after checkpoint
 
   // Run migrations if not skipped
   if (!skipMigrations) {

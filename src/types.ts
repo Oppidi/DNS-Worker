@@ -311,6 +311,7 @@ export interface List {
   scope?: 'profile' | 'user' | 'system';
   user_list_id?: number;
   last_synced_at?: number;
+  next_sync_at?: number | null;
   sync_error?: string | null;
   etag?: string | null;
   last_modified?: number | null;

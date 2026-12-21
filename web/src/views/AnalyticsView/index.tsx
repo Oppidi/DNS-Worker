@@ -113,9 +113,9 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ profileId, toaster
         accessPointIdFilter={accessPointIdFilter}
         setAccessPointIdFilter={setAccessPointIdFilter}
         loading={loading}
-        onApplyCustom={() => {
+        onApplyCustom={(nextRange) => {
           setRange("custom");
-          fetchData("custom", customRange.start, customRange.end, accessPointIdFilter);
+          fetchData("custom", nextRange.start, nextRange.end, accessPointIdFilter);
         }}
       />
 

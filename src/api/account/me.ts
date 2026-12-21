@@ -144,7 +144,14 @@ export async function handleMeRequest(
 
   // DELETE /api/account/logs
   if (action === 'logs' && request.method === 'DELETE') {
+    const { results: ownerProfiles } = await env.DB
+      .prepare("SELECT id FROM profiles WHERE owner_id = ?")
+      .bind(user.id)
+      .all<{ id: string }>();
     await logModel.deleteByOwner(user.id);
+    for (const profile of ownerProfiles || []) {
+      await logModel.kemKeys.cleanupProfileOrphans(profile.id, 300);
+    }
     const dbAny = env.DB as unknown as { vacuum?: () => void };
     if (typeof dbAny?.vacuum === 'function') {
       dbAny.vacuum();

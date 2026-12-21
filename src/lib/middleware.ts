@@ -42,6 +42,10 @@ export function applySecurityHeaders(response: Response, nonce: string): Respons
 interface CachedAuthUser {
   user: User;
   expiresAt: number;
+  sessionExpiresAt: number;
+  absoluteExpiresAt: number;
+  hasPin: boolean;
+  inactivityTimeoutSec: number;
 }
 const authUserMemoryCache = new Map<string, CachedAuthUser>();
 
@@ -98,15 +102,22 @@ export async function getCurrentUser(request: Request, env: Env, ctx?: Execution
   let wsTicket = "";
   let snapshotDownloadTicket = "";
   let requestedSnapshotFilename = "";
+  let requestedWsProfileId = "";
   if (authHeader.startsWith("Bearer ")) {
     accessToken = authHeader.slice(7);
   } else {
     const url = new URL(request.url);
-    if (
-      request.headers.get("Upgrade")?.toLowerCase().includes("websocket") ||
-      url.pathname.endsWith("/ws")
-    ) {
+    const wsMatch =
+      request.method === "GET"
+        ? /^\/api\/profiles\/([^/]+)\/logs\/ws$/.exec(url.pathname)
+        : null;
+    if (wsMatch) {
       wsTicket = url.searchParams.get("ticket") || "";
+      try {
+        requestedWsProfileId = decodeURIComponent(wsMatch[1]);
+      } catch {
+        return null;
+      }
     } else if (request.method === "GET") {
       const snapMatch = /^\/api\/admin\/database\/snapshots\/([^/]+)\/download$/.exec(url.pathname);
       if (snapMatch) {
@@ -190,7 +201,12 @@ export async function getCurrentUser(request: Request, env: Env, ctx?: Execution
       const cache = (caches as any).default;
       const ticketKey = `ws_ticket:${wsTicket}`;
       const ticketData = await cacheUtils.get<{ userId: string; sessionId: string; profileId: string }>(cache, ticketKey);
-      if (!ticketData?.sessionId || !ticketData?.userId) {
+      if (
+        !ticketData?.sessionId ||
+        !ticketData?.userId ||
+        !ticketData?.profileId ||
+        ticketData.profileId !== requestedWsProfileId
+      ) {
         return null;
       }
       // Single-use ticket: consume immediately
@@ -201,15 +217,34 @@ export async function getCurrentUser(request: Request, env: Env, ctx?: Execution
       if (!session || session.user_id !== ticketData.userId) {
         return null;
       }
+      const sessionId = session.id || session.session_id || ticketData.sessionId;
       const now = Math.floor(Date.now() / 1000);
-      if (session.expires_at < now || session.is_paused === 1) {
+      const absoluteExpiresAt = getAbsoluteSessionExpiry(
+        { id: sessionId, created_at: session.created_at },
+        env
+      );
+      if (now >= session.expires_at || now >= absoluteExpiresAt || session.is_paused === 1) {
         return null;
+      }
+      const lastActive = session.last_active_at || session.created_at;
+      const activityRecord = sessionActivityMemory.get(sessionId);
+      const effectiveLastActive = Math.max(lastActive, activityRecord?.lastObserved ?? 0);
+      if (session.pin_hash) {
+        const timeoutSeconds = (session.session_lock_timeout || 15) * 60;
+        if (now - effectiveLastActive > timeoutSeconds) {
+          try {
+            await sessionModel.pauseSession(sessionId);
+          } catch (e) {
+            console.error("[Auth] Failed to update pauseSession in D1:", e);
+          }
+          return null;
+        }
       }
       return {
         id: session.user_id,
         username: session.username,
         role: session.role as "admin" | "user",
-        sessionId: session.id || session.session_id || ticketData.sessionId,
+        sessionId,
       };
     } catch {
       return null;
@@ -227,14 +262,24 @@ export async function getCurrentUser(request: Request, env: Env, ctx?: Execution
       secret
     );
     if (payload && !payload.purpose) {
-      // Check 10-second micro-cache to collapse parallel dashboard requests into 1 D1 read
+      // Check short-lived micro-cache to collapse parallel dashboard requests into 1 D1 read
       const cached = authUserMemoryCache.get(payload.sessionId);
       if (cached && cached.expiresAt > Date.now()) {
+        const nowSec = Math.floor(Date.now() / 1000);
         const activity = sessionActivityMemory.get(payload.sessionId);
-        if (activity) {
-          activity.lastObserved = Math.floor(Date.now() / 1000);
+        const expired = nowSec >= cached.sessionExpiresAt || nowSec >= cached.absoluteExpiresAt;
+        const inactive =
+          cached.hasPin &&
+          activity !== undefined &&
+          nowSec - activity.lastObserved > cached.inactivityTimeoutSec;
+        if (expired || inactive) {
+          authUserMemoryCache.delete(payload.sessionId);
+        } else {
+          if (activity) {
+            activity.lastObserved = nowSec;
+          }
+          return cached.user;
         }
-        return cached.user;
       }
 
       // Validate session & user in database via single atomic JOIN query (halves D1 reads)
@@ -320,7 +365,11 @@ export async function getCurrentUser(request: Request, env: Env, ctx?: Execution
       }
       authUserMemoryCache.set(payload.sessionId, {
         user: validatedUser,
-        expiresAt: Date.now() + cacheTtlSec * 1000
+        expiresAt: Date.now() + cacheTtlSec * 1000,
+        sessionExpiresAt: session.expires_at,
+        absoluteExpiresAt,
+        hasPin: Boolean(session.pin_hash),
+        inactivityTimeoutSec: (session.session_lock_timeout || 15) * 60,
       });
 
       return validatedUser;
