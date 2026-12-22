@@ -32,7 +32,7 @@ To protect DNS availability and prevent unintended agent side effects, rule and 
 | `dnsworker_list_rules` | Read | Lists custom `ALLOW`, `BLOCK`, and `REDIRECT` rules for a Profile with optional `type`, `enabled`, `search`, and `limit` (1–50) filters. |
 | `dnsworker_add_rule` | Write (HITL) | Creates one custom rule (`type` and `pattern` required; optional `include_subdomains`, `enabled`, and redirect values). |
 | `dnsworker_add_rules_bulk` | Write (HITL) | Adds up to `50` validated custom rules in a single batch API call. |
-| `dnsworker_update_rule` | Write (HITL) | Fetches the existing rule by `id`, merges updated fields cleanly without dropping untouched redirect targets, and saves the update. |
+| `dnsworker_update_rule` | Write (HITL) | Fetches the existing rule by `id`, merges updated fields without dropping untouched redirect targets, and saves the update. |
 | `dnsworker_toggle_rules_bulk` | Write (HITL) | Enables or disables up to `50` custom rules by ID without deleting them. |
 | `dnsworker_delete_rules` | Destructive (HITL) | Permanently deletes up to `50` custom rules by ID (`destructiveHint: true`). |
 
@@ -53,7 +53,7 @@ To protect DNS availability and prevent unintended agent side effects, rule and 
 
 ## 4. Browser Toggle & Active Tool Inspection
 
-Inside **Account Settings -> WebMCP Browser AI Interface**, users can inspect browser support (`navigator.modelContext`), toggle the local `dns_worker_webmcp_enabled` switch on or off at any time (immediately clearing active context registrations when disabled), and view the live list of tools active for the current session.
+Inside **Account Settings -> WebMCP Browser AI Interface**, users can inspect browser support (`navigator.modelContext`), toggle the local `dns_worker_webmcp_enabled` switch (clearing active context registrations when disabled), and view the list of tools active for the current session.
 
 ---
 

@@ -64,7 +64,7 @@ flowchart LR
 
 | 編號 | 主體 | 可控輸入 | 信任範圍 |
 | :--- | :--- | :--- | :--- |
-| **P1** | **匿名公網用戶端** | HTTP 請求、標頭、查詢參數、DoH/DNS 封包、登入與復原酬載 | **完全不信任** |
+| **P1** | **匿名公網用戶端** | HTTP 請求、標頭、查詢參數、DoH/DNS 封包、登入與復原酬載 | **不信任** |
 | **P2** | **Access Point 用戶端** | DNS 查詢封包、EDNS/ECS 欄位、攜帶存取權杖的 DoH 請求或 DoT SNI | 僅限在其繫結設定檔（Profile）下執行 DNS 解析 |
 | **P3** | **已驗證一般使用者** | 自有設定檔、接入點、過濾規則、自訂清單、E2EE 公鑰、個人 MFA 設定 | 僅限存取 `profile.owner_id === user.id` 歸屬資源 |
 | **P4** | **已驗證管理員** | 使用者生命週期、邀請碼、全域設定、規則分發、SQLite 快照管理 | 系統控制面管理權限（仍受 `RBAC.canAccessProfile` 限制，不可越權檢視他人業務設定與日誌） |
@@ -89,9 +89,9 @@ flowchart LR
 | :--- | :--- | :--- |
 | **S1 Web、DoH 與經典 DNS 入口** | `src/router/`、`src/api/doh.ts`、`src/serverfull/{udp,tcp,dot,http}.ts` | 僅受信任代理 Socket 可提供轉發 IP 與協定標頭（`isTrustedProxySocket`）；全部 HTTP 回應強制附加 CSP 與 `X-Frame-Options: DENY`（`applySecurityHeaders`）；啟用 `FORCE_PQC=true` 時拒絕明文監聽及非 ML-KEM 交握。 |
 | **S2 驗證、工作階段、MFA 與復原** | `src/api/auth/`、`src/lib/{auth,jwt,preauth,session,totp,middleware}.ts`、`src/lib/webauthn/`、`src/api/account/security/` | 非公開 `/api/*` 介面強制校驗有效且未鎖定的 JWT 與 CSRF 雙重送出權杖（`handleApiRouter`）；WebSocket 票據與快照下載憑證具備短期、單次及身分繫結約束；復原助記詞採用 128-bit BIP39 熵加鹽摘要與校驗和，預驗證與權杖輪替具備原子鎖防護。 |
-| **S3 多租戶原則、日誌、E2EE 與管理面** | `src/api/profiles/`、`src/api/accessPoints.ts`、`src/api/account/`、`src/lib/rbac.ts`、`src/utils/envelope.ts`、`src/lib/crypto/` | 嚴格校驗所有權（`RBAC.canAccessProfile` 要求 `owner_id === user.id`，越權統一回傳 404），`/api/admin/*` 強制校驗 `RBAC.isAdmin`；MFA 欄位採用 HKDF-SHA256 + AES-256-GCM 配合 `${userId}:...` AAD 繫結加密；日誌 E2EE 強制 1,568 位元組 `ML-KEM-1024` 公鑰並在入佇列前清除敏感明文（`logBatcher.ts`）。 |
+| **S3 多租戶原則、日誌、E2EE 與管理面** | `src/api/profiles/`、`src/api/accessPoints.ts`、`src/api/account/`、`src/lib/rbac.ts`、`src/utils/envelope.ts`、`src/lib/crypto/` | 校驗所有權（`RBAC.canAccessProfile` 要求 `owner_id === user.id`，越權統一回傳 404），`/api/admin/*` 校驗 `RBAC.isAdmin`；MFA 欄位採用 HKDF-SHA256 + AES-256-GCM 配合 `${userId}:...` AAD 繫結加密；日誌 E2EE 強制 1,568 位元組 `ML-KEM-1024` 公鑰並在入佇列前清除敏感明文（`logBatcher.ts`）。 |
 | **S4 DNS 解析管線與清單同步** | `src/pipeline/`、`src/utils/{http2Client,http3Client,validator,listFetcher,tlsConfig}.ts`、`src/utils/sync/` | 所有出站上游連線與訂閱清單擷取必須經 `safeNodeDnsLookup` / `isSafeUrlWithDnsCheck` 即時解析並封鎖迴圈、私網、ULA、鏈路本機與 CGNAT 位址，防止 SSRF 與 DNS 重繫結；限制重新導向跳數（`MAX_REDIRECTS = 5`）與規則/位元組上限。 |
-| **S5 Serverfull 常駐程式、CLI 與快照** | `src/serverfull/`、`src/lib/turso/` | 快照管理與下載嚴格校驗檔名防路徑穿越，並要求管理員 JWT 與活躍工作階段；子程序呼叫與服務組態產生嚴防路徑與指令注入。 |
+| **S5 Serverfull 常駐程式、CLI 與快照** | `src/serverfull/`、`src/lib/turso/` | 快照管理與下載校驗檔名防路徑穿越，並要求管理員 JWT 與活躍工作階段；子程序呼叫與服務組態產生防止路徑與指令注入。 |
 
 ---
 

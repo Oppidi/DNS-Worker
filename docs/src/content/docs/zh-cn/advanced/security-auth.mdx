@@ -10,7 +10,7 @@ import { Aside } from '@astrojs/starlight/components';
 import loginImg from '../../../../../screenshots/dns_worker-login.webp';
 import mfaImg from '../../../../../screenshots/dns_worker-mfa.webp';
 
-DNS Worker 在后台解析管道与 Web 控制面板中全面践行零信任深度防御安全标准。本篇全面解析身份鉴权协议、信封密钥轮换机制以及核心安全环境变量。
+DNS Worker 在后台解析管道与 Web 控制面板中采用零信任纵深防御架构。本篇说明身份鉴权协议、信封密钥轮换机制与核心安全环境变量。
 
 ---
 
@@ -38,10 +38,10 @@ sequenceDiagram
 ```
 
 ### 核心安全防线
-- **硬件通行密钥 (WebAuthn)**：支持 Touch ID、Face ID、Windows Hello 及 YubiKey 生物认证，彻底阻断撞库与钓鱼攻击。
-- **随机数防重放**：所有敏感操作均包含加密随机数，杜绝重放攻击。
-- **非可导出 Web Crypto 密钥与 E2EE 零明文落盘**：前端私钥运算（如后量子 ML-KEM、AES-GCM 日志解密）在独立 Web Worker 中使用不可导出的 Web Crypto API 原生对象执行；开启 E2EE 后本地 SQLite WASM 强制运行在纯内存瞬态模式（不向 OPFS 写入明文），并在锁定、超时或 `pagehide` 时自动清空本地数据与缓存。
-- **客户端直连图标与严格 CSP 防护**：站点图标直接由浏览器向 `https://icons.duckduckgo.com/ip3/` 请求（由 Service Worker 配合 `credentials: "omit"` 与 `no-referrer` 在本地缓存），并严格过滤内网域名、IP 与 `.arpa` 记录，彻底消除向后端泄露解密域名明文的风险；同时响应头 `Content-Security-Policy` 强制执行 `script-src-attr 'none'`、`object-src 'none'` 与 `base-uri 'self'`。
+- **硬件通行密钥 (WebAuthn)**：支持 Touch ID、Face ID、Windows Hello 及 YubiKey 生物认证，抵御凭据填充与网络钓鱼攻击。
+- **随机数防重放**：所有敏感操作均包含加密随机数，防止重放攻击。
+- **非可导出 Web Crypto 密钥与 E2EE 零明文落盘**：前端私钥运算（如后量子 ML-KEM、AES-GCM 日志解密）在独立 Web Worker 中使用不可导出的 Web Crypto API 原生对象执行；开启 E2EE 后本地 SQLite WASM 运行于纯内存瞬态模式（不向 OPFS 写入明文），并在锁定、超时或 `pagehide` 时清空本地数据与缓存。
+- **客户端直连图标与严格 CSP 防护**：站点图标直接由浏览器向 `https://icons.duckduckgo.com/ip3/` 请求（由 Service Worker 配合 `credentials: "omit"` 与 `no-referrer` 在本地缓存），并过滤内网域名、IP 与 `.arpa` 记录，避免向后端回传已解密域名明文；同时响应头 `Content-Security-Policy` 强制执行 `script-src-attr 'none'`、`object-src 'none'` 与 `base-uri 'self'`。
 - **单次刷新令牌轮换 (RTR)**：Refresh Token 具备一次性属性，每次换发新 Token 时旧 Token 立即吊销。
 - **并发宽限窗口**：在多浏览器标签页并发请求时，通过原子 15 秒宽限期（`ROTATION_GRACE_PERIOD_SECONDS = 15`）避免误判登出。
 
@@ -68,10 +68,10 @@ flowchart TD
     DEK -->|"加密 / 解密"| PAYLOAD
 ```
 
-### 无感平滑密钥轮换
-1. 服务端自动加载最高版本的密钥（如 `KEK_v2`）加密所有新写入的 MFA 凭据字段。
-2. 历史老数据仍可使用旧版 `KEK_v1` 或 `JWT_SECRET`（`v0` 兼容回退）正常解密。
-3. 当读取或轮换凭据时，记录会自动使用当前活跃版本的 KEK 重加密包裹 DEK 并写回，无需停机迁移。
+### 零停机密钥轮换
+1. 服务端加载最高版本的密钥（如 `KEK_v2`）加密新写入的 MFA 凭据字段。
+2. 历史数据仍可使用旧版 `KEK_v1` 或 `JWT_SECRET`（`v0` 兼容回退）解密。
+3. 读取或轮换凭据时，记录使用当前活跃版本的 KEK 重加密包裹 DEK 并写回，无需停机迁移。
 
 ---
 
@@ -97,7 +97,7 @@ flowchart TD
 | **WebAuthn / Passkey** | **ES256**（COSE `-7`：ECDSA P-256 + SHA-256，支持 DER 转 IEEE P1363）<br />**RS256**（COSE `-257`：RSASSA-PKCS1-v1_5 + SHA-256）<br />RP ID / ClientData 摘要：**SHA-256** | 校验 `rpIdHash`、`challenge`、`origin`、HTTPS、UP/UV 标志与单调递增 `signCount`，并启用 **PRF 扩展**用于客户端 E2EE 密钥解封 |
 | **JWT 访问令牌** | 密钥派生：**SHA-256**（`${JWT_SECRET}:DNS_WORKER_JWT_KEY_SALT_v1` → 256-bit）<br />签名算法：**HMAC-SHA512（HS512）** | 拒绝预设占位密钥与空密钥，验证签名及 `exp` 过期时间 |
 | **会话审计脱敏哈希** | **加盐 SHA-256**（`dns-worker-session-v2:${userId}:${sessionId}`） | 生成域隔离加盐 `sessionHash` 用于活动日志去标识化关联，避免日志直接记录明文 Session ID |
-| **随机凭据与路由分片** | Access Key：`crypto.getRandomValues` 无偏采样 **z-base-32** 字符集<br />Session ID / Nonce / CSRF：Web Crypto CSPRNG<br />DO 分片路由：32-bit **FNV-1a**（非密码学哈希） | z-base-32 掩码 `0x1f` 消除取模偏差；`AccessKeyRegistry` Durable Object 通过 FNV-1a 均匀分片至 16 个实例 |
+| **随机凭据与路由分片** | Access Key：`crypto.getRandomValues` 无偏采样 **z-base-32** 字符集<br />Session ID / Nonce / CSRF：Web Crypto CSPRNG<br />DO 分片路由：32-bit **FNV-1a**（非密码学哈希） | z-base-32 掩码 `0x1f` 消除取模偏差；`AccessKeyRegistry` Durable Object 通过 FNV-1a 确定性分片至 16 个实例 |
 
 ### 3.3 日志端到端加密（E2EE）与传输保护
 
@@ -117,7 +117,7 @@ flowchart TD
 ### `JWT_SECRET`
 - **类型**：`string`（至少 32 字符）
 - **职责**：签发与验证活跃 Access Token JWT 的核心密钥，并在未配置 `KEK_v1+` 时充当 `v0` 信封加密兼容回退密钥。
-- **安全要求**：必须使用高强度密码学伪随机数生成，严禁使用弱口令。
+- **安全要求**：须使用密码学安全伪随机数生成，避免使用可预测字符串。
 - **生成方式**：
   ```bash
   openssl rand -base64 32
@@ -143,7 +143,7 @@ flowchart TD
 
 ### `SESSION_ABSOLUTE_MAX_MINUTES` / `OPTIONAL_SESSION_ABSOLUTE_MAX_DAYS`
 - **类型**：`number`（默认：`1440` 分钟 / `7` 天）
-- **职责**：分别限制标准会话（`s_`）与 Keep Logged In 持久会话（`k_`）自 `created_at` 起的不可逾越绝对有效期上限，确保即便持续活跃也需定期重新认证。
+- **职责**：分别限制标准会话（`s_`）与 Keep Logged In 持久会话（`k_`）自 `created_at` 起的不可延长绝对有效期上限，即便持续活跃也需定期重新认证。
 
 ---
 

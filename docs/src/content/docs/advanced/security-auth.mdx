@@ -40,8 +40,8 @@ sequenceDiagram
 ### Key Security Defenses
 - **Hardware Passkeys (WebAuthn)**: Biometric authentication (Touch ID, Face ID, Windows Hello, YubiKey) ensures phishing-resistant credentials.
 - **Nonce Anti-Replay**: Every sensitive state modification includes a cryptographic nonce to prevent replay attacks.
-- **Non-Extractable Web Crypto Keys & Zero-Plaintext E2EE Storage**: Client-side cryptographic operations (such as PQC ML-KEM and AES-GCM log decryption) use non-extractable Web Crypto API handles in isolated Web Workers, run SQLite WASM strictly in volatile in-memory RAM under E2EE (never persisting decrypted logs to OPFS), and purge memory/caches on lock, idle expiry, or `pagehide`.
-- **Direct Client-Side Favicon Fetching & Strict CSP**: Domain favicons are fetched directly by the browser from `https://icons.duckduckgo.com/ip3/` (cached locally in the Service Worker with `credentials: "omit"` and `no-referrer`) only for public FQDNs, eliminating backend plaintext domain leakage, while `Content-Security-Policy` enforces `script-src-attr 'none'`, `object-src 'none'`, and `base-uri 'self'`.
+- **Non-Extractable Web Crypto Keys & Zero-Plaintext E2EE Storage**: Client-side cryptographic operations (such as PQC ML-KEM and AES-GCM log decryption) use non-extractable Web Crypto API handles in isolated Web Workers, run SQLite WASM in volatile in-memory storage under E2EE without persisting decrypted logs to OPFS, and purge memory/caches on lock, idle expiry, or `pagehide`.
+- **Direct Client-Side Favicon Fetching & Strict CSP**: Domain favicons are fetched directly by the browser from `https://icons.duckduckgo.com/ip3/` (cached locally in the Service Worker with `credentials: "omit"` and `no-referrer`) only for public FQDNs, preventing plaintext domain transmission to the backend, while `Content-Security-Policy` enforces `script-src-attr 'none'`, `object-src 'none'`, and `base-uri 'self'`.
 - **Refresh Token Rotation (RTR)**: Refresh tokens are single-use. When a refresh token is exchanged, a new token is issued and the previous token is invalidated.
 - **Concurrency Grace Period**: Concurrent requests from multiple browser tabs during token rotation are accommodated within an atomic 15-second grace window (`ROTATION_GRACE_PERIOD_SECONDS = 15`) to prevent accidental logouts.
 
@@ -56,7 +56,7 @@ Configure your master security keys, Passkeys, and Post-Quantum E2EE directly in
 Sensitive server-side MFA credentials at rest—specifically **TOTP secrets (`totp_secret`) and TOTP recovery keys (`totp_recovery_keys`)**—are protected using two-tier envelope encryption (`src/utils/envelope.ts`) *(while DNS query logs use client-key PQC E2EE)*:
 
 - **KEK Derivation**: Uses **HKDF-SHA256** from `KEK_v<N>` with version-scoped `info` binding to derive 256-bit AES-GCM wrapping keys (retaining legacy `SHA-256` KEK derivation and `v0/default` fallback to `JWT_SECRET` for historical records).
-- **Per-Record DEK & AAD Binding**: Generates a fresh 256-bit DEK and 96-bit (12-byte) IV per field, encrypting both payload and wrapped DEK with **AES-256-GCM** and binding `${userId}:totp_secret` / `${userId}:totp_recovery_keys` as Additional Authenticated Data (AAD) to prevent cross-account or cross-column ciphertext substitution.
+- **Per-Record DEK & AAD Binding**: Generates a 256-bit DEK and 96-bit (12-byte) IV per field, encrypting both payload and wrapped DEK with **AES-256-GCM** and binding `${userId}:totp_secret` / `${userId}:totp_recovery_keys` as Additional Authenticated Data (AAD) to prevent cross-account or cross-column ciphertext substitution.
 
 ```mermaid
 flowchart TD
@@ -71,7 +71,7 @@ flowchart TD
 ### Versioned Key Rotation Without Downtime
 1. The server loads the highest configured key version (`KEK_v2`, etc.) for all newly written encrypted MFA fields.
 2. Older records encrypted with `KEK_v1` or `JWT_SECRET` (`v0` fallback) remain decryptable.
-3. On read or credential rotation, records are transparently re-wrapped under the active KEK version without downtime.
+3. On read or credential rotation, records are re-wrapped under the active KEK version without downtime.
 
 ---
 
@@ -94,7 +94,7 @@ This section summarizes the cryptographic primitives, key derivation parameters,
 | Component / Purpose | Algorithms & Parameters | Security Behavior |
 | :--- | :--- | :--- |
 | **TOTP (RFC 6238)** | **HMAC-SHA1** (20-byte / 160-bit CSPRNG secret Base32-encoded, 30s period, 6-digit truncation)<br />Transport Hash: **SHA-256** (`token + uuidSalt`) | Tolerates ±1 time step with a 90-second single-use anti-replay cache; clients can submit `SHA-256(token + salt)` instead of plaintext digits |
-| **WebAuthn / Passkeys** | **ES256** (COSE `-7`: ECDSA P-256 + SHA-256 with DER-to-P1363 conversion)<br />**RS256** (COSE `-257`: RSASSA-PKCS1-v1_5 + SHA-256)<br />RP ID / ClientData Digest: **SHA-256** | Verifies `rpIdHash`, `challenge`, HTTPS `origin`, UP/UV flags, and strictly monotonic `signCount`; requests the WebAuthn **PRF** extension for client E2EE key unwrapping |
+| **WebAuthn / Passkeys** | **ES256** (COSE `-7`: ECDSA P-256 + SHA-256 with DER-to-P1363 conversion)<br />**RS256** (COSE `-257`: RSASSA-PKCS1-v1_5 + SHA-256)<br />RP ID / ClientData Digest: **SHA-256** | Verifies `rpIdHash`, `challenge`, HTTPS `origin`, UP/UV flags, and monotonic `signCount`; requests the WebAuthn **PRF** extension for client E2EE key unwrapping |
 | **Access Token JWT** | Key Derivation: **SHA-256** (`${JWT_SECRET}:DNS_WORKER_JWT_KEY_SALT_v1` → 256-bit raw key)<br />Signature: **HMAC-SHA512 (`HS512`)** | Rejects unset or preset placeholder secrets and enforces `exp` claim expiration |
 | **Audit Session Hash** | **Salted SHA-256** (`dns-worker-session-v2:${userId}:${sessionId}`) | Produces domain-salted pseudonymized `sessionHash` values for activity log correlation without storing raw session IDs |
 | **Random Tokens & Sharding** | Access Keys: unbiased `crypto.getRandomValues` sampling over **z-base-32**<br />Session IDs / Nonces / CSRF: Web Crypto CSPRNG<br />DO Routing: 32-bit **FNV-1a** (non-cryptographic hash) | z-base-32 bitmasking (`0x1f`) eliminates modulo bias; `AccessKeyRegistry` Durable Objects partition keys deterministically across 16 shards via FNV-1a |
@@ -117,7 +117,7 @@ Configure these variables in `.env` (Serverfull) or as Cloudflare Workers Secret
 ### `JWT_SECRET`
 - **Type**: `string` (minimum 32 characters)
 - **Role**: Primary secret used to sign Access JWTs, and serves as the legacy `v0` fallback when no `KEK_v1+` secret is set.
-- **Security Requirement**: Must be cryptographically randomized. Never use predictable strings.
+- **Security Requirement**: Must be cryptographically randomized. Avoid predictable strings.
 - **Generation**:
   ```bash
   openssl rand -base64 32
@@ -131,7 +131,7 @@ Configure these variables in `.env` (Serverfull) or as Cloudflare Workers Secret
   KEK_v1=c3VwZXJzZWNyZXRrZXl2MWV4YW1wbGUxMjM0NTY3ODk=
   KEK_v2=bmV3ZXJzZWNyZXRrZXl2MmV4YW1wbGUxMjM0NTY3ODk=
   ```
-  The system automatically detects the highest numbered version (`v2`) as the active encryption key while retaining older versions for decryption.
+  The system detects the highest numbered version (`v2`) as the active encryption key while retaining older versions for decryption.
 
 ### `E2EE_DEK_TTL_SEC`
 - **Type**: `number` (default: `14400` seconds = 4 hours; bounded between `60`s and `604800`s)
@@ -143,7 +143,7 @@ Configure these variables in `.env` (Serverfull) or as Cloudflare Workers Secret
 
 ### `SESSION_ABSOLUTE_MAX_MINUTES` / `OPTIONAL_SESSION_ABSOLUTE_MAX_DAYS`
 - **Type**: `number` (defaults: `1440` minutes / `7` days)
-- **Role**: Immutable absolute session lifetime ceilings for standard (`s_`) and persistent (`k_`) sessions based on `created_at`, enforcing periodic re-authentication even during continuous activity.
+- **Role**: Non-extendable absolute session lifetime ceilings for standard (`s_`) and persistent (`k_`) sessions based on `created_at`, enforcing periodic re-authentication even during continuous activity.
 
 ---
 

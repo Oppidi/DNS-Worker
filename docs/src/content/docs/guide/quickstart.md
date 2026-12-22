@@ -42,22 +42,22 @@ database_id = "your-database-id-here"
 ### 3. Configure `JWT_SECRET` & Deploy
 `JWT_SECRET` is required for signing authentication tokens (minimum 32 random characters recommended):
 ```bash
-# 1. Set the JWT signing secret cleanly as a Worker Secret
+# 1. Store the JWT signing secret as a Worker Secret
 npx wrangler secret put JWT_SECRET
 
 # 2. Build Web Dashboard, apply production D1 migrations, and deploy Worker
 npm run deploy
 ```
 
-> **Note**: `npm run deploy` automatically runs `npm run build && npm run db:migrate:prod && wrangler deploy`. Use `npm run deploy:skipdb` if migrations are already applied.
+> **Note**: `npm run deploy` runs `npm run build && npm run db:migrate:prod && wrangler deploy`. Use `npm run deploy:skipdb` if migrations are already applied.
 
-Once deployed, your DNS resolution endpoint and Web Dashboard are live at `https://<your-worker>.workers.dev` (or your custom domain).
+After deployment, the DNS resolution endpoint and Web Dashboard are available at `https://<your-worker>.workers.dev` (or your custom domain).
 
 ---
 
 ## Method 2: Standalone Server / VPS (Serverfull - Node.js / Bun)
 
-If you require raw UDP/TCP port 53 for local home routers or Android Private DNS on port 853 (requires root/`sudo` on Linux/macOS or an Administrator terminal on Windows for `/etc/dns-worker/.env` writes and privileged ports `53` / `853`):
+For raw UDP/TCP port 53 on LAN routers or Android Private DNS on port 853 (requires root/`sudo` on Linux/macOS or an Administrator terminal on Windows for `/etc/dns-worker/.env` writes and privileged ports `53` / `853`):
 
 ```bash
 # 1. Install CLI globally (via npm or bun)

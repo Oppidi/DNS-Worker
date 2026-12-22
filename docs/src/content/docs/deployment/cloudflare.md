@@ -3,11 +3,11 @@ title: Cloudflare Workers Edge Deployment
 description: Deploy DNS Worker serverless on Cloudflare Workers and D1 via Git integration or Wrangler CLI, including JWT_SECRET, KEK_v1 secrets, and runtime variables.
 ---
 
-Deploying **DNS Worker** on Cloudflare Workers runs the DoH resolver, Web Dashboard, and scheduled filter-sync cron jobs without managing host servers or OS daemons.
+Deploying **DNS Worker** on Cloudflare Workers runs the DoH resolver, Web Dashboard, and scheduled filter-sync cron tasks without host server or daemon management.
 
 ## Method 1: Git-Connected Automated Deployment (Recommended)
 
-1. **Fork the Repository**: Click `Fork` at the top right of the GitHub repository to clone it to your account.
+1. **Fork the Repository**: Fork the GitHub repository to your account.
 2. **Create D1 Database**:
    - In Cloudflare Dashboard, go to `Workers & Pages` > `D1`;
    - Create a database named `dns_worker_db` and copy the generated Database ID.
@@ -52,13 +52,13 @@ npm run deploy
 
 ## Cloudflare D1 Database Studio & Inspection
 
-Once deployed, all users, profiles, rules, and query logs are persisted in your Cloudflare D1 database. You can inspect live tables, schema, and query records directly in the Cloudflare Dashboard under **Workers & Pages** > **D1** > your database > **Console / Explore Data**.
+Once deployed, users, profiles, rules, and query logs are stored in Cloudflare D1. Inspect tables, schema, and records in the Cloudflare Dashboard under **Workers & Pages** > **D1** > your database > **Console / Explore Data**.
 
 ---
 
 ## Environment Variables Reference
 
-In addition to `JWT_SECRET` and `KEK_v1` stored as Cloudflare Worker Secrets, common runtime variables can be customized in `wrangler.toml` `[vars]` or in the Cloudflare Dashboard:
+In addition to `JWT_SECRET` and `KEK_v1` (stored as Cloudflare Worker Secrets), runtime variables can be configured in `wrangler.toml` under `[vars]` or in the Cloudflare Dashboard:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |

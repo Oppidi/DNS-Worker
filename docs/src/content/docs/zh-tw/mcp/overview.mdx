@@ -17,15 +17,15 @@ sidebar:
 
 ```mermaid
 flowchart TD
-    AGENT["浏览器内置 / 扩展 AI 代理"]
+    AGENT["瀏覽器內建 / 擴充套件 AI 代理"]
     NAV["navigator.modelContext API"]
-    REG["WebMcpRegistry 调度核心<br/>(输入校验 · 策略重检 · 15s 超时)"]
-    GATE["Fail-Closed 安全门禁<br/>(开关 · 登录态 · 锁屏回收 · 角色 · Demo · E2EE · HITL)"]
-    CLEAN["防注入清洗层<br/>(strip 控制字符 / bidi · wrapUntrustedData)"]
-    MOD_BASE["base 组 (基础会话与能力发现)"]
-    MOD_DIAG["只读诊断组: diagnostics + analytics_logs<br/>(域名溯源与 OPFS 分析)"]
-    MOD_POLICY["策略管理组: rules + filtering<br/>(HITL 规则编排与列表订阅)"]
-    MOD_OPS["设备与运维组: access_points · profiles · admin_ops<br/>(接入点绑定 · 策略调优 · 管理员只读巡检)"]
+    REG["WebMcpRegistry 排程核心<br/>(輸入校驗 · 策略重檢 · 15s 超時)"]
+    GATE["Fail-Closed 安全門禁<br/>(開關 · 登入態 · 鎖屏回收 · 角色 · Demo · E2EE · HITL)"]
+    CLEAN["防注入清洗層<br/>(strip 控制字元 / bidi · wrapUntrustedData)"]
+    MOD_BASE["base 組 (基礎會話與能力發現)"]
+    MOD_DIAG["只讀診斷組: diagnostics + analytics_logs<br/>(域名溯源與 OPFS 分析)"]
+    MOD_POLICY["策略管理組: rules + filtering<br/>(HITL 規則編排與列表訂閱)"]
+    MOD_OPS["裝置與運維組: access_points · profiles · admin_ops<br/>(接入點繫結 · 策略調優 · 管理員只讀巡檢)"]
 
     AGENT --> NAV --> REG
     REG --> GATE
@@ -50,7 +50,7 @@ flowchart TD
 | **E2EE 解鎖前置檢查** | `e2ee.getUserStatus()` + `e2ee.isUnlocked()` | 啟用後量子（PQC）E2EE 但私鑰未解鎖時，依賴明文日誌的工具直接返回 `E2EE_LOCKED`。 |
 | **Demo 模式防寫** | 檢查 `isDemoMode` | 演示環境下遮蔽寫操作工具註冊並在執行期攔截（`DEMO_MODE_READONLY`）。 |
 | **防間接提示詞注入** | `sanitizeUntrustedString`、`boundResultList`、`wrapUntrustedData` | 剝離外部域名/報錯文本中的 ASCII 控制字元與 Unicode 雙向覆寫字元（如 `\u202E`），限制列表長度（上限 50 條）並標記僅作資料消費。 |
-| **憑據最小暴露** | 欄位投影過濾 | 絕不返回 JWT 訪問令牌、`profile_key` 路由私鑰、WebAuthn 憑據或 E2EE 主私鑰材料。 |
+| **憑據最小暴露** | 欄位投影過濾 | 不返回 JWT 訪問令牌、`profile_key` 路由私鑰、WebAuthn 憑據或 E2EE 主私鑰材料。 |
 | **無重定向副作用** | `profileFetch(..., redirectOn404 = false)` | API 遇到 HTTP `404` 時返回結構化 JSON 錯誤，避免跳轉 `/404` 中斷代理上下文。 |
 
 ---
@@ -98,7 +98,7 @@ DNS Worker 的 WebMCP 能力按風險等級與業務閉環分階段交付：
 
 ## 6. 開發者模組接入示例
 
-新增業務模組通過 `defineWebMcpTool` 與 `webMcpRegistry.registerGroup` 掛載即可自動繼承全套安全策略：
+新增業務模組透過 `defineWebMcpTool` 與 `webMcpRegistry.registerGroup` 掛載以繼承上述安全策略：
 
 ```typescript
 import { defineWebMcpTool, webMcpRegistry } from '@/webmcp';

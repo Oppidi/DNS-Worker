@@ -14,7 +14,7 @@ DNS Worker separates **device endpoint credentials** from **DNS filtering polici
 
 - **Access Points (APs)**: User-owned device endpoints (e.g., `Phone-Mobile`, `Living-Room-Router`, `Laptop`). Each Access Point has its own independent routing token (`access_points.token`) and DoH/DoT URL. Because Access Points belong to your account rather than a single Profile, you can **switch or unbind** which Profile an Access Point uses at any time without reconfiguring the client device.
 - **Profiles**: Isolated DNS policy domains defining custom rules, external blocklists, upstream resolvers, block mode, ECS/ECH options, and log retention settings.
-- **Unbound Access Point → `FAIL_OPEN`**: If an Access Point is currently unbound (`profile_id = null`—for instance, newly created without a Profile or left behind after a Profile is deleted), DNS queries arriving on its token do **not** break client connectivity; instead, they fall back cleanly to `FAIL_OPEN_UPSTREAM` with no profile filtering rules applied and zero query logging.
+- **Unbound Access Point → `FAIL_OPEN`**: If an Access Point is unbound (`profile_id = null`, e.g., newly created without a Profile or after its bound Profile is deleted), DNS queries arriving on its token fall back to `FAIL_OPEN_UPSTREAM` with no filtering rules applied and zero query logging.
 
 ```mermaid
 flowchart LR
@@ -55,8 +55,8 @@ After signing in, the Web Dashboard lands on **Access Points → Setup** (`/acce
 
 ### Step 2: Switch or Unbind a Profile Dynamically
 - On any Access Point card in **Manage**, use the **Bound Profile** selector to switch the device to another Profile—or set it to **Unbound** (`FAIL_OPEN`).
-- Switching takes effect immediately across L1/L2 caches, Serverfull cluster workers, and Cloudflare Durable Objects without modifying the URL or `.mobileconfig` installed on your device.
-- Deleting a Profile does **not** delete your Access Points; any Access Point that was bound to the deleted Profile is preserved cleanly with `Unbound` status (`FAIL_OPEN`).
+- Switching invalidates L1/L2 caches, Serverfull cluster workers, and Cloudflare Durable Objects without modifying the URL or `.mobileconfig` installed on your device.
+- Deleting a Profile does **not** delete your Access Points; any Access Point bound to the deleted Profile is preserved with `Unbound` status (`FAIL_OPEN`).
 
 ### Step 3: Manage & Rename Profiles (`/dash`)
 Open **Profiles → Collections** (`/dash`) to create, import, rename, select, or delete Profiles:

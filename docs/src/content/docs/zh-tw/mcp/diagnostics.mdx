@@ -1,6 +1,6 @@
 ---
 title: 只讀診斷與分析
-description: DNS Worker WebMCP 只讀診斷與分析工具手冊：覆蓋域名攔截原因一鍵排查（diagnostics）以及基於瀏覽器本地 OPFS SQLite 與 PQC E2EE 的日誌與流量分析（analytics_logs）。
+description: DNS Worker WebMCP 只讀診斷與分析工具手冊：覆蓋域名攔截原因排查（diagnostics）以及基於瀏覽器本地 OPFS SQLite 與 PQC E2EE 的日誌與流量分析（analytics_logs）。
 sidebar:
   order: 2
 ---
@@ -82,7 +82,7 @@ sidebar:
 | `hours` | `number` | 否 | 回溯小時數（`1–720`，預設 `24`）。 |
 | `source` | `string` | 否 | 資料來源策略：`auto`（預設）、`local`（僅本地 OPFS）或 `remote`（僅遠端預聚合）。 |
 
-> **`source: "auto"` 路由策略**：優先檢查本地 OPFS 是否已快取該 Profile 的日誌或是否啟用 E2EE；若滿足則在瀏覽器本地零配額聚合，否則無縫回退至服務端聚合介面 `/api/profiles/:id/analytics`。
+> **`source: "auto"` 路由策略**：優先檢查本地 OPFS 是否已快取該 Profile 的日誌或是否啟用 E2EE；滿足條件時在瀏覽器本地聚合，否則回退至服務端聚合介面 `/api/profiles/:id/analytics`。
 
 ### 3.4 `dnsworker_get_log_detail`
 按日誌 ID（以及可選 `timestamp` 分割槽鍵）拉取單條日誌審計詳情，包含應答內容、上游地址、客戶端地理歸屬、耗時毫秒數與 `isEncrypted` 密文標記（受 `requiresE2eeUnlocked: true` 保護）。
@@ -92,7 +92,7 @@ sidebar:
 ## 4. 呼叫示例
 
 ```json
-// 示例请求：dnsworker_diagnose_domain
+// 示例請求：dnsworker_diagnose_domain
 {
   "domain": "https://metrics.example.com/collect",
   "recordType": "A"
@@ -100,7 +100,7 @@ sidebar:
 ```
 
 ```json
-// 示例响应（精简）
+// 示例響應（精簡）
 {
   "ok": true,
   "data": {

@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-**DNS Worker** embeds a browser-native **WebMCP (`navigator.modelContext`)** foundation layer (`web/src/webmcp/`) inside its Web Dashboard. Once an authenticated user unlocks the console in a WebMCP-enabled browser, AI agents can call schema-validated modules cleanly without DOM scraping or standalone remote management credentials.
+**DNS Worker** embeds a browser-native **WebMCP (`navigator.modelContext`)** foundation layer (`web/src/webmcp/`) inside its Web Dashboard. Authenticated users in WebMCP-enabled browsers can expose schema-validated modules to AI agents without DOM scraping or standalone remote credentials.
 
 > **Browser Scope**: WebMCP relies on the experimental `navigator.modelContext` API (such as Chrome with `#enable-webmcp-testing` or Origin Trials). On unsupported browsers, DNS Worker skips tool registration silently with zero runtime errors.
 
@@ -13,7 +13,7 @@ sidebar:
 
 ## 1. Architecture & Execution Topology
 
-Unlike headless server-side MCP servers, DNS Worker's WebMCP layer executes strictly within the active same-origin dashboard tab, synchronized with `useAuth` tokens and `IdleSessionLock`, while business capabilities plug in modularly through `registerGroup`:
+Unlike headless server-side MCP servers, DNS Worker's WebMCP layer executes within the active same-origin dashboard tab, bound to `useAuth` tokens and `IdleSessionLock`, while capability modules register via `registerGroup`:
 
 ```mermaid
 flowchart TD
@@ -57,7 +57,7 @@ flowchart TD
 
 ## 3. Base Session Group (`base`)
 
-Always registered alongside the foundation layer so agents can inspect active permissions safely:
+Always registered alongside the foundation layer so agents can inspect active permissions:
 
 | Tool Name | Purpose | Arguments |
 | :--- | :--- | :--- |
@@ -87,7 +87,7 @@ Successful executions return `{"ok":true,"data":{...}}`; rejected calls set `isE
 
 ## 5. Sub-Chapters & Capability Roadmap
 
-DNS Worker organizes WebMCP business modules cleanly by workflow and risk tier:
+DNS Worker organizes WebMCP modules by workflow and risk tier:
 
 - **Available — [Read-Only Diagnostics & Analytics](/DNS-Worker/mcp/diagnostics/)**: Includes `diagnostics` (domain blocking trace, per-list Bloom check, network probe) and `analytics_logs` (OPFS local log query, summary analytics, log detail, and Profile summary).
 - **Available — [Rules & Filter Subscriptions](/DNS-Worker/mcp/rules-filtering/)**: Adds custom rules CRUD (`rules`) and external/user filter subscription toggling/sync (`filtering`), gated by `access: 'write'` human confirmation, Account toggle UI, and live view invalidation.

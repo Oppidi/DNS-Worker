@@ -1,6 +1,6 @@
 ---
 title: Local-First Architecture (OPFS)
-description: How DNS Worker runs WebAssembly SQLite inside a Web Worker backed by Origin Private File System (OPFS) for fast local log queries and incremental sync.
+description: How DNS Worker runs WebAssembly SQLite inside a Web Worker backed by Origin Private File System (OPFS) for local log queries and incremental sync.
 ---
 
 **DNS Worker** implements a **Local-First** analytics architecture in its Web Dashboard using an in-browser **WebAssembly SQLite engine (`sqlite.worker.ts`) backed by the Origin Private File System (OPFS)**. High-frequency log filtering and chart aggregations execute locally inside the browser worker rather than hitting the remote database on every filter change.
@@ -16,8 +16,8 @@ description: How DNS Worker runs WebAssembly SQLite inside a Web Worker backed b
 
 ## Core Mechanisms
 
-1. **Worker-Thread Isolation**: SQLite WASM (`sqlite.worker.ts`) executes off the main UI thread so multi-dimensional aggregations (client IP, status code, block reason, destination country) avoid stalling scrolling or charts.
-2. **OPFS Local Persistence & Zero-Plaintext E2EE Mode**: For standard accounts, synced query records persist in the browser's Origin Private File System (OPFS) across reloads. When post-quantum E2EE is enabled, the worker scrubs prior OPFS files, operates strictly in **volatile in-memory SQLite RAM** so decrypted plaintext logs never touch disk, and purges local memory/caches upon locking, idle timeout, or page exit (`pagehide`).
+1. **Worker-Thread Isolation**: SQLite WASM (`sqlite.worker.ts`) executes off the main UI thread so multi-dimensional aggregations (client IP, status code, block reason, destination country) do not block UI rendering.
+2. **OPFS Local Persistence & Zero-Plaintext E2EE Mode**: For standard accounts, synced query records persist in the browser's Origin Private File System (OPFS) across reloads. When post-quantum E2EE is enabled, the worker scrubs prior OPFS files, operates in **volatile in-memory SQLite** so decrypted plaintext logs are not written to disk, and purges local memory/caches upon locking, idle timeout, or page exit (`pagehide`).
 3. **Incremental Delta Sync & Client-Side Decryption**: The dashboard fetches only newly recorded entries since the latest synced timestamp (`syncLogFetcher.ts`); when post-quantum E2EE is enabled, ciphertexts are unwrapped in a dedicated cryptography Web Worker (`e2eeCrypto.worker.ts` via `logDecryption.ts`) before in-memory indexing or table rendering.
 
 ## Frequently Asked Questions

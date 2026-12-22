@@ -1,11 +1,11 @@
 ---
 title: 上游解析与网络架构
-description: 递归上游解析引擎、ECH 隐私混淆、GeoIP 分流机制与完整网络环境变量配置参考。
+description: 递归上游解析传输、ECH 响应注入、EDNS Client Subnet 转发与网络环境变量参考。
 sidebar:
   order: 2
 ---
 
-DNS Worker 作为客户端与根递归解析器之间的智能防护枢纽。本文档详细剖析上游转发流程、加密客户端 Hello (ECH) 隐私加固、GeoIP 智能路由以及相关网络环境变量。
+DNS Worker 负责在客户端与递归上游解析器之间执行查询转发。本文档说明上游转发流程、Encrypted Client Hello (ECH) 响应注入、EDNS Client Subnet (ECS) 转发及相关网络环境变量。
 
 ---
 
@@ -60,16 +60,14 @@ flowchart TD
 
 ## 3. GeoIP 与 ECS 客户端子网智能分流
 
-为防止 CDN 因递归代理而将国内或特定地区用户引导至异地边缘节点，DNS Worker 支持智能 EDNS Client Subnet (ECS) 转发：
-- **子网精度裁剪**：仅向上游传递经过脱敏截断的 `/24` (IPv4) 或 `/48` (IPv6) 网段信息，在保留 CDN 就近调度能力的同时保护用户完整 IP 隐私。
-
----
+为保留 CDN 就近调度能力，DNS Worker 支持 EDNS Client Subnet (ECS) 转发：
+- **子网精度裁剪**：仅向上游传递截断后的 `/24` (IPv4) 或 `/48` (IPv6) 网段，避免暴露客户端完整 IP 地址。
 
 ---
 
 ## 4. 网络配置差异对比：Serverless 与 Serverfull
 
-由于 Cloudflare Workers 运行在边缘无服务器环境，而 Serverfull 模式直接监听宿主机操作系统网络堆栈，两者的配置参数存在显著架构差异：
+由于 Cloudflare Workers 运行在边缘无服务器环境，而 Serverfull 模式直接监听宿主机操作系统网络堆栈，两者的配置参数存在架构差异：
 
 | 网络参数 | Serverless (`wrangler.toml`) | Serverfull (`.env.serverfull`) | 架构差异与设计逻辑 |
 | :--- | :--- | :--- | :--- |

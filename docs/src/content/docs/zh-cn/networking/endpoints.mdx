@@ -1,6 +1,6 @@
 ---
 title: 接入点、配置策略与客户端设置
-description: DNS Worker 接入点与 Profile 解耦架构、绑定切换、未绑定 Fail-Open 回退机制及多平台客户端配置完整指南。
+description: DNS Worker 接入点与 Profile 解耦架构、绑定切换、未绑定 Fail-Open 回退机制及多平台客户端配置指南。
 sidebar:
   order: 1
 ---
@@ -10,7 +10,7 @@ import endpointsImg from '../../../../../screenshots/dns_worker-endpoints.webp';
 import profileSelectImg from '../../../../../screenshots/dns_worker-profile_select.webp';
 import setupImg from '../../../../../screenshots/dns_worker-setup.webp';
 
-DNS Worker 采用**接入点与策略配置解耦**的双层架构，将“设备身份凭证”与“DNS 过滤策略”彻底分离：
+DNS Worker 采用**接入点与策略配置解耦**的双层架构，分离设备身份凭证与 DNS 过滤策略：
 
 - **接入点（Access Points）**：归属于用户账号名下（`owner_id`）的设备级访问凭证（例如 `Phone-Mobile`、`Living-Room-Router`、`Laptop`）。每个接入点拥有独立的 Token（`access_points.token`）与专属 DoH / DoT 地址。您可以在控制台**随时切换或解绑**任意接入点所绑定的 Profile，而**无需修改客户端设备上的任何配置**。
 - **策略配置（Profiles）**：相互隔离的安全策略域，独立管理自定义规则、外部过滤列表订阅、上游解析器、拦截响应模式、ECS/ECH 选项及日志留存天数。
@@ -33,7 +33,7 @@ flowchart LR
 登录后系统默认进入 **Access Points → Setup**（`/access-points/setup`）接入引导页，左侧边栏划分为三大分组：
 
 1. **Access Points（接入点）**：
-   - **Manage**（`/access-points/manage`）：集中搜索、创建、重命名、轮换密钥、删除接入点，以及**绑定 / 切换 / 解绑**其关联的 Profile，并提供一键跳转 Setup。
+   - **Manage**（`/access-points/manage`）：搜索、创建、重命名、轮换密钥、删除接入点，以及**绑定 / 切换 / 解绑**其关联的 Profile，并提供跳转 Setup 入口。
    - **Setup**（`/access-points/setup`）：查看连接连通性验证（`Verify Your Connection`）、使用下拉菜单切换待配置接入点、复制 Access DoH URL，以及按操作系统查看接入教程。
 2. **Profiles（策略配置）**：
    - **Collections**（`/dash`）：创建、导入、**重命名**、选中或删除 DNS 策略配置（Profiles）。
@@ -55,8 +55,8 @@ flowchart LR
 
 ### 步骤 2：动态切换或解绑 Profile
 - 在 **Manage** 页面的任意接入点卡片上，通过 **Bound Profile** 下拉框即可随时切换该接入点所生效的 Profile，或切换为 **Unbound**（自动回退至 `FAIL_OPEN`）。
-- 切换操作会同步失效 L1/L2 内存缓存、Serverfull 多进程集群缓存及 Cloudflare Durable Objects 注册表，秒级生效，客户端设备无需重新导入配置或更换 URL。
-- 删除某个 Profile 时，系统**不会级联删除**接入点本身，原绑定至该 Profile 的接入点将被保留并安全置为未绑定状态（`profile_id = NULL`）。
+- 切换操作会同步失效 L1/L2 内存缓存、Serverfull 多进程集群缓存及 Cloudflare Durable Objects 注册表，客户端设备无需重新导入配置或更换 URL。
+- 删除某个 Profile 时，系统**不会级联删除**接入点本身，原绑定至该 Profile 的接入点将保留并置为未绑定状态（`profile_id = NULL`）。
 
 ### 步骤 3：管理与重命名 Profile（`/dash`）
 进入 **Profiles → Collections**（`/dash`）可创建、导入、**重命名**、选中或删除各类 Profile 策略配置：
@@ -85,7 +85,7 @@ DNS Worker 支持主流现代加密 DNS 协议与传统 UDP DNS：
 
 ## 4. 客户端交互式配置引导（`/access-points/setup`）
 
-进入 **Access Points → Setup** 页即可使用连通性检测卡片、顶部风格的接入点下拉切换器、Access DoH URL 展示框（若所选 AP 未绑定 Profile 会显示 `FAIL_OPEN` 状态提示）以及各平台一键配置向导：
+进入 **Access Points → Setup** 页可使用连通性检测卡片、接入点下拉切换器、Access DoH URL 展示框（所选 AP 未绑定 Profile 时显示 `FAIL_OPEN` 状态提示）及各平台配置向导：
 
 <Image src={setupImg} alt="客户端交互式配置引导" format="webp" />
 

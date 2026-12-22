@@ -3,11 +3,11 @@ title: Cloudflare Workers 边缘模式部署
 description: 在 Cloudflare Workers 与 D1 数据库部署 DNS Worker，涵盖 Git 自动部署、Wrangler CLI、JWT_SECRET / KEK_v1 密钥配置与运行时环境变量。
 ---
 
-在 Cloudflare Workers 上部署 **DNS Worker** 可直接提供 DoH 解析端点、Web 管理控制台与后台规则定时同步任务，无需管理底层服务器或系统守护进程。
+在 Cloudflare Workers 上部署 **DNS Worker** 可直接提供 DoH 解析端点、Web 管理控制台与定时规则同步任务，无需管理服务器或系统守护进程。
 
 ## 方案 1：Git 关联自动化部署 (推荐)
 
-1. **Fork 仓库**：点击 GitHub 仓库右上角的 `Fork` 按钮，将其复制到您的个人账户。
+1. **Fork 仓库**：在 GitHub 仓库页面点击 `Fork`，将其复制到个人账户。
 2. **创建 D1 数据库**：
    - 进入 Cloudflare 控制台，导航至 `Workers & Pages` > `D1`；
    - 创建名为 `dns_worker_db` 的数据库，并复制生成的 Database ID。
@@ -52,13 +52,13 @@ npm run deploy
 
 ## Cloudflare D1 数据库 Studio 查验
 
-部署完成后，所有用户、策略配置 (Profile)、过滤规则及查询日志均持久化于 Cloudflare D1 分布式数据库中。您可以在 Cloudflare 控制台导航至 **Workers & Pages** > **D1** > 目标数据库 > **Console / Explore Data** 直接检索表数据与架构。
+部署完成后，用户、策略配置 (Profile)、过滤规则与查询日志均存储在 Cloudflare D1 数据库中。可在 Cloudflare 控制台导航至 **Workers & Pages** > **D1** > 目标数据库 > **Console / Explore Data** 查看表数据与架构。
 
 ---
 
 ## 核心环境变量
 
-除作为机密变量存储的 `JWT_SECRET` 与 `KEK_v1` 外，以下常用运行时变量均可在 `wrangler.toml` 的 `[vars]` 或 Cloudflare 控制台环境变量中调整：
+除作为机密变量存储的 `JWT_SECRET` 与 `KEK_v1` 外，以下运行时变量可在 `wrangler.toml` 的 `[vars]` 或 Cloudflare 控制台环境变量中配置：
 
 | 变量名 | 默认值 | 说明 |
 | --- | --- | --- |

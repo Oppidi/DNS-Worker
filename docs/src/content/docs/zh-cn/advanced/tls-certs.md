@@ -27,7 +27,7 @@ Certbot 默认生成的私钥文件权限为 `0600 (root:root)`（实际文件�
 而 DNS Worker 的后台守护进程默认以普通用户（如 `hugo`）运行以降低安全风险，直接访问会导致操作系统拒绝访问。
 
 :::caution[警惕安全隐患]
-**绝不推荐将私钥设置为全局可读（如 `chmod 644`）**！这样会让主机上的其他进程或脚本都能窃取 TLS 私钥。
+**不要将私钥设置为全局可读（如 `chmod 644`）。** 此类权限会让主机上的其他进程或脚本读取 TLS 私钥。
 :::
 
 ### 推荐方案 1：使用标准 `ssl-cert` 用户组授权（推荐）
@@ -41,7 +41,7 @@ sudo groupadd -f ssl-cert
 # 2. 将运行服务的普通用户加入该组
 sudo usermod -a -G ssl-cert <username>
 
-# 3. 将证书私钥属组设为 ssl-cert，并严格限制为组只读 (0640)
+# 3. 将证书私钥属组设为 ssl-cert，并限制为组只读 (0640)
 #    （会穿透符号链接作用到 archive/；证书续期后需通过 Certbot deploy-hook 重新同步权限）
 sudo chgrp ssl-cert /etc/letsencrypt/live/<your-domain>/privkey.pem
 sudo chmod 640 /etc/letsencrypt/live/<your-domain>/privkey.pem
@@ -56,7 +56,7 @@ sudo dns-worker service restart
 
 ### 推荐方案 2：专有目录隔离 + Certbot Hook（强隔离性）
 
-将证书部署到专用目录 `/etc/dns-worker/certs/`，属主直接设为该运行用户并将权限严格锁定为 `0600`。并通过 Certbot 钩子自动化同步：
+将证书部署到专用目录 `/etc/dns-worker/certs/`，属主设为该运行用户并将权限限制为 `0600`，并通过 Certbot 钩子自动化同步：
 
 ```bash
 sudo mkdir -p /etc/dns-worker/certs
@@ -71,7 +71,7 @@ sudo chmod 600 /etc/dns-worker/certs/privkey.pem
 
 ### 备选方案 3：独立单机 VPS 直接以 root 运行
 
-如果该服务器是专门运行 DNS Worker 的单机环境（无多用户共享风险），可在安装时直接以 root 运行：
+如果该服务器是专门运行 DNS Worker 的单机环境（无多用户共享风险），可在安装时以 root 运行：
 
 ```bash
 sudo dns-worker service install --user root

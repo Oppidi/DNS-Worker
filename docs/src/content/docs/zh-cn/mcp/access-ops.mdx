@@ -1,13 +1,13 @@
 ---
 title: 设备接入点、配置策略与运维观测
-description: DNS Worker WebMCP 设备与运维工具参考手册：涵盖接入点绑定制与创建（access_points）、Profile DNS 策略与临时暂停调优（profiles）、管理员只读健康与配置巡检（admin_ops）以及严格密钥隔离规则。
+description: DNS Worker WebMCP 设备与运维工具参考：涵盖接入点绑定与创建（access_points）、Profile DNS 策略与临时暂停调优（profiles）、管理员只读健康与配置巡检（admin_ops）及密钥隔离规则。
 sidebar:
   order: 4
 ---
 
 **DNS Worker** 通过 **`access_points`（设备接入点）**、**`profiles`（配置策略）** 与 **`admin_ops`（管理员只读巡检）** 三个 WebMCP 分组扩展日常设备管理与系统观测能力，共计 **10 个工具**，并遵循最小权限与密钥零暴露原则。
 
-> **权限与密钥边界**：`access_points` 与 `profiles` 的变更操作强制经过 `access: 'write'` 人类二次确认（HITL）；`admin_ops` 全组工具仅在当前登录账号拥有 `admin` 角色时才会向浏览器注册并允许调用（`roleScope: 'admin'`）。接入点明文 `token`、`profile_key`、完整邀请码及服务端含密配置键值永不返回至 AI 上下文。
+> **权限与密钥边界**：`access_points` 与 `profiles` 的变更操作须经 `access: 'write'` 人类二次确认（HITL）；`admin_ops` 全组工具仅在当前登录账号拥有 `admin` 角色时注册并允许调用（`roleScope: 'admin'`）。接入点明文 `token`、`profile_key`、完整邀请码及服务端含密配置键值不返回至 AI 上下文。
 
 ---
 

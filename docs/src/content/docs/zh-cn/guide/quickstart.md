@@ -28,7 +28,7 @@ npm install
 # 登录 Cloudflare 账号
 npx wrangler login
 
-# 创建专属 D1 数据库
+# 创建 D1 数据库
 npm run db:setup
 ```
 将控制台输出的 `database_id` 替换填入项目根目录 `wrangler.toml` 的 `[[d1_databases]]` 示例 ID 处：
@@ -42,22 +42,22 @@ database_id = "填写您的_database_id"
 ### 3. 配置 `JWT_SECRET` 并部署
 未配置 `JWT_SECRET` 时将无法注册或登录控制台（建议至少 32 位随机字符）：
 ```bash
-# 1. 将 JWT 会话签名密钥安全写入 Worker Secrets
+# 1. 将 JWT 会话签名密钥写入 Worker Secrets
 npx wrangler secret put JWT_SECRET
 
 # 2. 编译 Web 控制台、执行云端 D1 迁移并部署 Worker
 npm run deploy
 ```
 
-> **提示**：`npm run deploy` 已包含 `npm run build && npm run db:migrate:prod && wrangler deploy`；若数据库已迁移完成，也可直接使用 `npm run deploy:skipdb` 跳过迁移步骤。
+> **提示**：`npm run deploy` 依次执行 `npm run build && npm run db:migrate:prod && wrangler deploy`；若数据库已迁移完成，可使用 `npm run deploy:skipdb` 跳过迁移步骤。
 
-部署完成后，控制面板与 DoH 解析终端即上线：`https://<您的Worker名>.workers.dev`（或绑定的自定义域名）。
+部署完成后，控制面板与 DoH 解析终端可通过 `https://<您的Worker名>.workers.dev`（或绑定的自定义域名）访问。
 
 ---
 
 ## 方案 2：独立服务器 / VPS 部署（Serverfull Node.js / Bun 模式）
 
-若需要内网路由器直接通过 UDP/TCP 53 解析，或使用 Android 原生私密 DNS（DoT 853 端口；在 Linux/macOS 下写入 `/etc/dns-worker/.env` 及绑定 `53`/`853` 特权端口通常需 `sudo`，Windows 请以管理员终端运行）：
+若需要内网路由器通过 UDP/TCP 53 解析，或使用 Android 原生私密 DNS（DoT 853 端口；在 Linux/macOS 下写入 `/etc/dns-worker/.env` 及绑定 `53`/`853` 特权端口需 `sudo`，Windows 请以管理员终端运行）：
 
 ```bash
 # 1. 全局安装 CLI（支持 npm 或 bun）

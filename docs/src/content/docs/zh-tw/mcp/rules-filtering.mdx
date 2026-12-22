@@ -56,8 +56,8 @@ sidebar:
 使用者可在控制台 **賬號設定（Account） -> WebMCP 瀏覽器 AI 介面** 卡片中隨時：
 
 - 檢視當前瀏覽器是否暴露 `navigator.modelContext` 實驗介面；
-- 一鍵開啟或關閉本地 `dns_worker_webmcp_enabled` 偏好開關（關閉後立即登出工具並在執行層返回 `WEBMCP_DISABLED`）；
-- 檢視當前會話許可權邊界下已實際啟用的工具清單。
+- 開啟或關閉本地 `dns_worker_webmcp_enabled` 偏好開關（關閉後登出工具並在執行層返回 `WEBMCP_DISABLED`）；
+- 檢視當前會話許可權邊界下已啟用的工具清單。
 
 ---
 
@@ -65,13 +65,13 @@ sidebar:
 
 ```mermaid
 flowchart LR
-    P1["dnsworker_diagnose_domain<br/>定位域名被外部列表拦截"]
-    ASK{"需仅对单配置放行<br/>还是停用整张列表?"}
-    RULE["dnsworker_add_rule<br/>(ALLOW 精确放行 · HITL 确认)"]
-    LIST["dnsworker_toggle_filter_list<br/>(停用目标订阅 · HITL 确认)"]
-    SYNC["界面事件自动刷新 & 重新验证解析"]
+    P1["dnsworker_diagnose_domain<br/>定位域名被外部列表攔截"]
+    ASK{"需僅對單配置放行<br/>還是停用整張列表?"}
+    RULE["dnsworker_add_rule<br/>(ALLOW 精確放行 · HITL 確認)"]
+    LIST["dnsworker_toggle_filter_list<br/>(停用目標訂閱 · HITL 確認)"]
+    SYNC["介面事件自動重新整理 & 重新驗證解析"]
 
     P1 --> ASK
-    ASK -->|单域名例外| RULE --> SYNC
-    ASK -->|误拦率过高| LIST --> SYNC
+    ASK -->|單域名例外| RULE --> SYNC
+    ASK -->|誤攔率過高| LIST --> SYNC
 ```

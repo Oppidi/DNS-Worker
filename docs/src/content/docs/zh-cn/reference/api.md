@@ -12,7 +12,7 @@ DNS Worker 在与控制台 / Worker 相同的域名下同时提供 **根路径 `
 | 路径 / 传输方式 | 方法 / 协议 | 参数与格式要求 | 说明 |
 | --- | --- | --- | --- |
 | `/:key` | `GET`、`POST`、`OPTIONS`（HTTPS / HTTP/1.1+，推荐 HTTP/2+） | `key` 匹配 `^[a-zA-Z0-9]{5,12}$`；`GET ?dns=<base64url>` 或携带 `Accept: application/dns-message`；`POST` 请求体为原始 DNS 二进制报文（`application/dns-message`，Serverfull 模式上限 `65,535` 字节） | **DoH 接入端点（RFC 8484）**。优先匹配用户级 `access_points.token`（用于设备归因与动态 Profile 绑定路由），其次匹配 `profiles.profile_key` 或 `profiles.id`。若匹配的接入点处于未绑定状态（`profile_id IS NULL`），将直接回退至 `FAIL_OPEN_UPSTREAM` 解析（不匹配 `profile_key`，也不返回 `404` 且不记日志）；系统刻意不开放无密钥的 `/dns-query` 路径。响应返回 `application/dns-message`、`Cache-Control: max-age=<ttl>` 与全放行 CORS 头（`*`）。 |
-| `/setup.sh` | `GET` | 查询参数 `key` 需匹配 `^[a-zA-Z0-9]{5,12}$`，且 `Host` 须为合法 HTTP/HTTPS 来源 | 动态生成 `text/plain` 格式的 Linux 一键安装脚本（安装 `cloudflared` 并注册 `systemd` 服务 `cloudflared-dns.service`，将 `--upstream <origin>/<key>` 映射到本地 `53` 端口）。 |
+| `/setup.sh` | `GET` | 查询参数 `key` 需匹配 `^[a-zA-Z0-9]{5,12}$`，且 `Host` 须为合法 HTTP/HTTPS 来源 | 动态生成 `text/plain` 格式的 Linux 安装脚本（安装 `cloudflared` 并注册 `systemd` 服务 `cloudflared-dns.service`，将 `--upstream <origin>/<key>` 映射到本地 `53` 端口）。 |
 | `/world-110m.json` | `GET` | 无 | GeoIP 世界地图 TopoJSON 代理接口，自动补全 3 位国家数字 ID 并启用边缘缓存（`max-age=2592000`，30 天），响应带 `Access-Control-Allow-Origin: *`。 |
 
 ### DoH 协议约束与响应说明（`/:key`）
@@ -33,7 +33,7 @@ curl --http2 -sS -X POST https://dns.example.com/<accessKey> \
   -H "Accept: application/dns-message" \
   --data-binary @query.dns -o response.dns
 
-# 示例：获取指定 Key 的 Linux cloudflared 一键配置脚本
+# 示例：获取指定 Key 的 Linux cloudflared 配置脚本
 curl -fsSL "https://dns.example.com/setup.sh?key=<accessKey>"
 ```
 
@@ -205,7 +205,7 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 | `POST` | `/api/account/e2ee/wrap` | Bearer + CSRF | 追加保存 Passkey PRF 封装的新私钥副本。 |
 | `POST` | `/api/account/e2ee/wrap-recovery` | Bearer + CSRF | 保存由恢复密钥封装的私钥副本。 |
 | `POST` | `/api/account/e2ee/enable` | Bearer + CSRF | 在账户上启用 E2EE 加密模式。 |
-| `DELETE` | `/api/account/e2ee` | Bearer + CSRF | 停用账户 E2EE（传入 `?purge=true` 可彻底清理密钥记录；`/api/account/e2ee/keys` 为等价别名）。 |
+| `DELETE` | `/api/account/e2ee` | Bearer + CSRF | 停用账户 E2EE（传入 `?purge=true` 可删除密钥记录；`/api/account/e2ee/keys` 为等价别名）。 |
 
 ---
 

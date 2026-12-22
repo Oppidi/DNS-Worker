@@ -1,6 +1,6 @@
 ---
 title: 只读诊断与分析
-description: DNS Worker WebMCP 只读诊断与分析工具手册：覆盖域名拦截原因一键排查（diagnostics）以及基于浏览器本地 OPFS SQLite 与 PQC E2EE 的日志与流量分析（analytics_logs）。
+description: DNS Worker WebMCP 只读诊断与分析工具手册：覆盖域名拦截原因排查（diagnostics）以及基于浏览器本地 OPFS SQLite 与 PQC E2EE 的日志与流量分析（analytics_logs）。
 sidebar:
   order: 2
 ---
@@ -82,7 +82,7 @@ sidebar:
 | `hours` | `number` | 否 | 回溯小时数（`1–720`，默认 `24`）。 |
 | `source` | `string` | 否 | 数据源策略：`auto`（默认）、`local`（仅本地 OPFS）或 `remote`（仅远端预聚合）。 |
 
-> **`source: "auto"` 路由策略**：优先检查本地 OPFS 是否已缓存该 Profile 的日志或是否启用 E2EE；若满足则在浏览器本地零配额聚合，否则无缝回退至服务端聚合接口 `/api/profiles/:id/analytics`。
+> **`source: "auto"` 路由策略**：优先检查本地 OPFS 是否已缓存该 Profile 的日志或是否启用 E2EE；满足条件时在浏览器本地聚合，否则回退至服务端聚合接口 `/api/profiles/:id/analytics`。
 
 ### 3.4 `dnsworker_get_log_detail`
 按日志 ID（以及可选 `timestamp` 分区键）拉取单条日志审计详情，包含应答内容、上游地址、客户端地理归属、耗时毫秒数与 `isEncrypted` 密文标记（受 `requiresE2eeUnlocked: true` 保护）。

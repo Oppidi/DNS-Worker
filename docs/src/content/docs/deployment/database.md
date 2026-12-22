@@ -1,9 +1,9 @@
 ---
 title: Database Deployment & Storage Modes
-description: Comprehensive deployment guide for the three database storage engines supported by DNS Worker (Cloudflare D1, Turso / libSQL, and Local SQLite).
+description: Deployment guide for the three database storage engines supported by DNS Worker (Cloudflare D1, Turso / libSQL, and Local SQLite).
 ---
 
-DNS Worker features a unified Data Access Layer (DAL) abstraction, supporting **three distinct database storage engines** across Cloudflare 300+ global edge locations, self-hosted Linux VPS servers, Docker containers, and hybrid distributed setups.
+DNS Worker uses a unified Data Access Layer (DAL) supporting **three database storage engines** across Cloudflare edge locations, self-hosted VPS/Linux servers, Docker containers, and hybrid multi-node deployments.
 
 ```mermaid
 flowchart TD
@@ -21,7 +21,7 @@ flowchart TD
 
 ## 1. Storage Modes Comparison Matrix
 
-| Dimension / Mode | ☁️ Mode 1: Cloudflare D1 | 🌐 Mode 2: Turso / libSQL | 🖥️ Mode 3: Local File SQLite |
+| Dimension / Mode | Mode 1: Cloudflare D1 | Mode 2: Turso / libSQL | Mode 3: Local File SQLite |
 |---|---|---|---|
 | **Environment Variable** | `DATABASE_SERVICE="D1"` | `DATABASE_SERVICE="Turso"` | `DATABASE_SERVICE="File"` |
 | **Target Runtime** | Cloudflare Workers Edge | **Cross-Platform Universal** (Workers + VPS) | Linux / VPS / Docker / Windows |
@@ -30,7 +30,7 @@ flowchart TD
 | **Multi-Node Sync** | Cloudflare internal replication | **Strong Real-Time Sync** (Workers & VPS share one DB) | Single host isolated |
 | **Outbound Requests** | None (in-process binding) | Outbound HTTPS queries to Turso endpoint | None (zero network traffic) |
 | **Schema Migrations** | Executed via `wrangler d1 migrations` | **Auto-applied idempotently on startup/request** | **Auto-applied idempotently on startup** |
-| **Operational Effort** | Zero server maintenance | Minimal (Cloud DB instance) | Zero external dependencies |
+| **Operational Effort** | Managed (no server maintenance) | Low (managed cloud DB) | Low (no external dependencies) |
 
 ---
 
@@ -88,13 +88,13 @@ DATABASE_SERVICE = "D1"
 
 ## 3. Mode 2: Turso / libSQL Cloud Database
 
-Turso is a distributed database powered by **libSQL** (the modern open-source evolution of SQLite), delivering fast HTTP and WebSocket queries via the lightweight Hrana pipeline protocol.
+Turso is a distributed database powered by **libSQL** (an open-source SQLite fork) that serves HTTP and WebSocket queries via the Hrana pipeline protocol.
 
-### Core Value: Unified Multi-Node Synchronization
-If you deploy **both Cloudflare Workers edge instances and one or more self-hosted VPS (Serverfull) instances**:
-* D1 cannot be accessed from outside Cloudflare Workers;
-* Local SQLite files are strictly bounded to individual VPS disks;
-* **Turso bridges this gap completely**: whether queries hit your Hong Kong VPS, Frankfurt VPS, or Cloudflare Anycast edge, all nodes query and write to the same Turso database in real-time, providing **unified user accounts, synchronized custom rules, shared access points, and consolidated query analytics**.
+### Unified Multi-Node Synchronization
+When deploying **both Cloudflare Workers edge instances and self-hosted VPS (Serverfull) instances**:
+* D1 cannot be accessed outside Cloudflare Workers;
+* Local SQLite files are isolated to individual VPS disks;
+* **Turso provides shared state across runtimes**: Hong Kong VPS, Frankfurt VPS, and Cloudflare Workers nodes read and write the same Turso database, yielding **shared user accounts, synchronized custom rules, shared access points, and consolidated query analytics**.
 
 ### Setup & Configuration
 
@@ -128,7 +128,7 @@ TURSO_DATABASE_URL = "https://dns-worker-db-yourorg.turso.io"
 ```
 
 :::note[No D1 Binding Required]
-When `DATABASE_SERVICE = "Turso"`, the `[[d1_databases]]` section in `wrangler.toml` is **no longer forcibly required** and can be safely commented out or deleted, preventing Cloudflare API static verification errors on accounts without D1 enabled. Local and production migration scripts (`npm run db:migrate:dev` / `npm run db:migrate:prod`) automatically detect this and skip D1 operations.
+When `DATABASE_SERVICE = "Turso"`, the `[[d1_databases]]` section in `wrangler.toml` is **not required** and can be commented out or removed, avoiding static verification errors on accounts without D1 enabled. Local and production migration scripts (`npm run db:migrate:dev` / `npm run db:migrate:prod`) detect this setting and skip D1 operations.
 :::
 
 Store your Auth Token as an encrypted secret:
@@ -166,18 +166,18 @@ docker run -d \
   -e SQLD_AUTH_JWT_KEY="your_public_key" \
   tursodatabase/sqld:latest
 ```
-Set `TURSO_DATABASE_URL="http://your-sqld-host:8080"` in DNS Worker to operate entirely on private infrastructure.
+Set `TURSO_DATABASE_URL="http://your-sqld-host:8080"` in DNS Worker to run on private infrastructure.
 
 ---
 
 ## 4. Mode 3: Local File SQLite Database
 
-For deployments prioritizing total data sovereignty, zero cloud reliance, and offline capability, DNS Worker includes a high-performance local SQLite storage engine.
+For single-node deployments requiring local data sovereignty, no cloud dependencies, and offline operation, DNS Worker provides a local SQLite storage engine.
 
 ### Architectural Highlights
-* **Zero External Dependencies**: Operates on the Node.js standard library module `node:sqlite` (built into Node.js `>= 22.5.0` and Bun `>= 1.4.0`);
-* **High-Throughput Disk I/O**: Configured with `PRAGMA journal_mode = WAL;` and `PRAGMA synchronous = NORMAL;`, offering strong concurrent read/write throughput and crash resiliency;
-* **Complete Privacy**: All query logs and credentials reside in a single local `.sqlite` file on your private NVMe disk.
+* **Zero External Dependencies**: Uses the built-in `node:sqlite` module (available in Node.js `>= 22.5.0` and Bun `>= 1.4.0`);
+* **WAL Disk I/O**: Configured with `PRAGMA journal_mode = WAL;` and `PRAGMA synchronous = NORMAL;` for concurrent read/write throughput and crash recovery;
+* **Local Isolation**: Query logs and credentials reside in a single local `.sqlite` file on disk.
 
 ### Default Persistent Paths
 * **Linux / systemd**: `/var/lib/dns-worker/dns_worker.sqlite`
@@ -211,7 +211,7 @@ docker run -d \
 ```
 
 #### 3. Backup and Disaster Recovery
-Backing up local SQLite state is straightforward:
+Back up local SQLite state using either online backup or cold copy:
 ```bash
 # Online hot backup using sqlite3 CLI
 sqlite3 /var/lib/dns-worker/dns_worker.sqlite ".backup /backup/dns_worker_$(date +%Y%m%d).sqlite"
