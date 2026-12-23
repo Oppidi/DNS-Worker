@@ -42,6 +42,7 @@ export const DEFAULT_PRESET_EXTERNAL_FILTERS: readonly PresetFilter[] = [
   { label: 'filtering.presetOisdNsfw', url: 'https://nsfw.oisd.nl' },
   { label: 'filtering.presetAdGuard', url: 'https://adguardteam.github.io/AdguardFilters/BaseFilter/sections/adservers.txt' },
   { label: 'filtering.presetStevenBlack', url: 'https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts' },
+  { label: 'filtering.presetNetapi', url: 'https://netapi.com/api2/netapi-compromised-domains-short-adblock.txt' },
   { label: 'filtering.presetNrdToday', url: 'https://smet.cz/nrd/data/today.txt' },
   { label: 'filtering.presetNrd7d', url: 'https://smet.cz/nrd/data/7d.txt' },
   { label: 'filtering.presetNrdLite1w', url: 'https://raw.githubusercontent.com/shreshta-labs/newly-registered-domains/main/nrd-1w.csv' },

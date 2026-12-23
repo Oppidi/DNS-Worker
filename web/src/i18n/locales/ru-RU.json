@@ -636,6 +636,7 @@
     "presetOisdNsfw": "OISD NSFW (Контент 18+)",
     "presetAdGuard": "AdGuard AdServers",
     "presetStevenBlack": "StevenBlack Hosts (Комбинированный)",
+    "presetNetapi": "NetAPI Вредоносные и фишинговые домены",
     "presetNrdToday": "NRD за 1 день (Недавно зарегистрированные домены, ежедневно)",
     "presetNrd7d": "NRD за 7 дней (Недавно зарегистрированные домены, ежедневно)",
     "presetNrdLite1w": "NRD за 7 дней Lite (Недавно зарегистрированные домены, ежедневно)",

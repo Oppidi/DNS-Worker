@@ -272,6 +272,10 @@ PRESET_EXTERNAL_FILTERS = """
     "url": "https://raw.githubusercontent.com/privacy-protection-tools/anti-AD/master/anti-ad-easylist.txt"
   },
   {
+    "label": "filtering.presetNetapi",
+    "url": "https://netapi.com/api2/netapi-compromised-domains-short-adblock.txt"
+  },
+  {
     "label": "filtering.presetNrdToday",
     "url": "https://smet.cz/nrd/data/today.txt"
   },
