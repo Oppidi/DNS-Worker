@@ -32,10 +32,10 @@ import { Card, CardGrid } from '@astrojs/starlight/components';
     基于双态前缀布隆过滤器（Bloom Filter）与规则池，在 DNS 解析阶段以低内存开销拦截广告、追踪、钓鱼与恶意域名。
   </Card>
   <Card title="自定义规则与多接入点隔离" icon="list-format">
-    兼容主流公开规则源（OISD、AdGuard、StevenBlack 等），支持本地放行/拦截与 DNS 重写，并通过接入点密钥实现设备级策略切换。
+    兼容主流公开规则源（OISD、AdGuard、StevenBlack 等），支持本地放行/拦截、DNS 重写与按配置覆写 ECS / TTL / ECH，并通过接入点密钥实现设备级策略切换。
   </Card>
   <Card title="多协议解析覆盖" icon="setting">
-    支持传统 UDP/TCP 53、DoT 853（TLS SNI 路由）、DoH（RFC 8484 over HTTP/1.1、HTTP/2 与 Alt-Svc HTTP/3 引导）及 ECH / DDR（RFC 9460 SVCB 发现）。
+    支持传统 UDP/TCP 53、DoT 853（TLS SNI 路由）、DoH（RFC 8484 over HTTP/1.1、HTTP/2 与 Alt-Svc HTTP/3 引导）、DDR（RFC 9460）及 Best-Effort ECH 覆写。
   </Card>
   <Card title="双运行形态部署" icon="rocket">
     支持部署于 Cloudflare Workers & D1 边缘环境，或在自有 Linux / Windows 主机以 Serverfull 模式独立运行。

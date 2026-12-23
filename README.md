@@ -79,7 +79,8 @@ docker run -d \
 - ⚡ **Full-Stack Protocols**: UDP 53, DoT 853 (DoQ RFC 9250 compatible), DoH (HTTP/2 & HTTP/3 compatible), ECH & DDR (RFC 9460).
 - 🔀 **Decoupled Profiles & Access Points**: Create independent DNS policy **Profiles** (rules, blocklists, upstreams) and user-owned **Access Points** (device tokens), bind or switch any Access Point across Profiles on the fly without touching device settings (unbound Access Points safely fall back to `FAIL_OPEN`).
 - 🗄️ **Multi-Database Engines**: Easily switch between `D1`, `Turso`, and `File` backends via the `DATABASE_SERVICE` environment variable, eliminating D1 free-tier quota limits.
-- 🛡️ **Post-Quantum Zero-Knowledge E2EE**: NIST FIPS 203 **P256-MLKEM768** hybrid lattice cryptography + Hardware Passkeys (WebAuthn).
+- 🔧 **Response & Query Overrides (ECS / TTL / ECH)**: Per-profile overrides for EDNS Client Subnet (`ECS`), response `TTL` (pass, block, and redirect records), and Best-Effort `ECH` rewriting on `HTTPS` (`SVCB`) records.
+- 🛡️ **Post-Quantum Zero-Knowledge E2EE**: CNSA 2.0 / NIST FIPS 203 **ML-KEM-1024** lattice cryptography + Hardware Passkeys (WebAuthn).
 - 🚀 **Local-First Architecture**: Embedded in-browser WebAssembly SQLite + OPFS for instant 0ms log analytics and charting.
 - 🛡️ **Tiered Hybrid Protection & Ad Blocking**: Native compatibility with AdGuard Home syntax (`@@` whitelist hash set exceptions, `$dnsrewrite`, regex pool), dual-state prefix-encoded Bloom filter for millions of blocklist entries, configurable subdomain matching per rule, on-demand single-list sync, and staggered anti-burst pacing.
 
@@ -118,7 +119,7 @@ DNS Worker stands on the shoulders of modern open-source infrastructure and cryp
 - **Compute & Runtime**: [Node.js](https://nodejs.org/) (native `node:sqlite`) / [Bun](https://bun.sh/) (>= 1.4.0) & [Cloudflare Workers](https://workers.cloudflare.com/) + [D1 Database](https://developers.cloudflare.com/d1/) / [Turso Database](https://turso.tech/) (libSQL)
 - **User Interface**: [React](https://github.com/facebook/react), [Blueprint](https://github.com/palantir/blueprint) & [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss)
 - **Documentation**: [Astro](https://astro.build/) & [Starlight](https://starlight.astro.build/) (lightning-fast, zero-JS static documentation)
-- **Cryptography & Storage**: [NIST FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) (ML-KEM-768) & [wa-sqlite](https://github.com/rhashimoto/wa-sqlite) (WASM + OPFS Local-First driver)
+- **Cryptography & Storage**: [NIST FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) (ML-KEM-1024) & [wa-sqlite](https://github.com/rhashimoto/wa-sqlite) (WASM + OPFS Local-First driver)
 
 ---
 

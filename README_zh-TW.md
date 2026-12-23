@@ -79,7 +79,8 @@ docker run -d \
 - ⚡ **全棧協定**：UDP 53、DoT 853 (相容 DoQ RFC 9250)、DoH (相容 HTTP/2 與 HTTP/3)、ECH 與 DDR (RFC 9460)。
 - 🔀 **策略設定與接入點（Access Point）解耦設計**：支援按場景建立獨立 DNS 策略設定與使用者級裝置端點憑證（**Access Points**），無需修改客戶端設定即可隨時動態切換或解綁接入點所綁定的策略設定（未綁定策略設定的接入點自動回退至 `FAIL_OPEN` 上游直連，保障不斷網），兼顧策略複用、裝置級識別與獨立統計。
 - 🗄️ **多資料庫自由切換**：支援 `D1`、`Turso`、`File` 多種資料庫後端（透過 `DATABASE_SERVICE` 一鍵無縫切換），破解原生 D1 免費層用量限制。
-- 🛡️ **後量子零知識 E2EE**：NIST FIPS 203 **P256-MLKEM768** 混合格密碼學 + 硬體通行金鑰（Passkey / WebAuthn）。
+- 🔧 **ECS / TTL / ECH 覆寫**：支援依策略設定覆寫 EDNS Client Subnet（`ECS`）、回應 `TTL`（放行、攔截與重新導向記錄）以及 `HTTPS`（`SVCB`）記錄的 Best-Effort `ECH` 注入與覆寫。
+- 🛡️ **後量子零知識 E2EE**：CNSA 2.0 / NIST FIPS 203 **ML-KEM-1024** 格密碼學 + 硬體通行金鑰（Passkey / WebAuthn）。
 - 🚀 **本地優先 (Local-First)**：瀏覽器端 WebAssembly SQLite + OPFS，0ms 瞬間日誌查詢與統計分析。
 - 🛡️ **分層混合防護與廣告攔截**：原生相容 AdGuard Home 語法（`@@` 白名單例外雜湊表、`$dnsrewrite` 重寫、正規表示式池）、雙態前綴布隆過濾器秒級精準命中、百萬級外部規則庫、自定義規則可選子域名匹配、單清單獨立同步與平滑防併發時延。
 
@@ -118,7 +119,7 @@ DNS Worker 的誕生與演進得益於現代開源生態的卓越基礎設施與
 - **運算與執行環境**：[Node.js](https://nodejs.org/)（原生內建 `node:sqlite`）/ [Bun](https://bun.sh/) (>= 1.4.0) 與 [Cloudflare Workers](https://workers.cloudflare.com/) + [D1 Database](https://developers.cloudflare.com/d1/) / [Turso](https://turso.tech/) (libSQL)
 - **使用者介面**：[React](https://github.com/facebook/react)、[Blueprint](https://github.com/palantir/blueprint) 與 [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss)
 - **文件體系**：[Astro](https://astro.build/) & [Starlight](https://starlight.astro.build/)（極速靜態文件驅動）
-- **密碼學與資料儲存**：[NIST FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) (ML-KEM-768) 與 [wa-sqlite](https://github.com/rhashimoto/wa-sqlite) (WASM + OPFS 本地優先驅動)
+- **密碼學與資料儲存**：[NIST FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) (ML-KEM-1024) 與 [wa-sqlite](https://github.com/rhashimoto/wa-sqlite) (WASM + OPFS 本地優先驅動)
 
 ---
 

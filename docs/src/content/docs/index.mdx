@@ -32,10 +32,10 @@ import { Card, CardGrid } from '@astrojs/starlight/components';
     Evaluates hundreds of thousands of ad, telemetry, phishing, and malware rules at the DNS resolution layer via a Dual-State Prefix-Encoded Bloom Filter and pattern pool under tight memory budgets.
   </Card>
   <Card title="Custom Rules & Access Point Isolation" icon="list-format">
-    Subscribes to public filter feeds (OISD, AdGuard, StevenBlack), applies local allow/block/rewrite overrides, and switches per-device Profiles via Access Point tokens.
+    Subscribes to public filter feeds (OISD, AdGuard, StevenBlack), applies local allow/block/rewrite and per-profile ECS/TTL/ECH overrides, and switches device Profiles via Access Point tokens.
   </Card>
   <Card title="DNS Protocol Coverage" icon="setting">
-    Supports Classic UDP/TCP 53, DoT 853 (with TLS SNI routing), DoH (RFC 8484 over HTTP/1.1, HTTP/2 & Alt-Svc HTTP/3 guidance), and ECH / DDR (RFC 9460 SVCB signaling).
+    Supports Classic UDP/TCP 53, DoT 853 (with TLS SNI routing), DoH (RFC 8484 over HTTP/1.1, HTTP/2 & Alt-Svc HTTP/3 guidance), DDR (RFC 9460), and Best-Effort ECH rewriting.
   </Card>
   <Card title="Dual Runtime Deployment" icon="rocket">
     Runs serverless on Cloudflare Workers & D1 across 300+ global edge PoPs, or standalone (Serverfull) on a Linux/Windows host with Node.js/Bun and SQLite.
