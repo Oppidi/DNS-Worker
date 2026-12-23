@@ -60,7 +60,7 @@ npm run deploy
 若需要内网路由器通过 UDP/TCP 53 解析，或使用 Android 原生私密 DNS（DoT 853 端口；在 Linux/macOS 下写入 `/etc/dns-worker/.env` 及绑定 `53`/`853` 特权端口需 `sudo`，Windows 请以管理员终端运行）：
 
 ```bash
-# 1. 全局安装 CLI（支持 npm 或 bun）
+# 1. 全局安装 CLI（支持 npm 或 bun；系统目录报 EACCES 时加 sudo）
 npm install -g dns-worker
 # 或使用 bun: bun install -g dns-worker
 

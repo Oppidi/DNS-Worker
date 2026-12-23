@@ -27,14 +27,14 @@ Running DNS Worker via npm on physical servers, VPS instances, and local worksta
 Install globally via npm and start:
 
 ```bash
-# Install CLI globally
+# Install CLI globally (prefix with `sudo` if you encounter EACCES on a system-wide npm prefix)
 npm install -g dns-worker
 
-# Initialize standard default .env configuration file
-dns-worker config init
+# Initialize standard default .env configuration file (/etc/dns-worker/.env on Linux)
+sudo dns-worker config init
 
-# Start the resolver daemon
-dns-worker
+# Start the resolver daemon (use `sudo` on Linux/macOS to bind privileged ports 53/853; Administrator terminal on Windows)
+sudo dns-worker
 ```
 
 Or run on demand without global installation via `npx`:

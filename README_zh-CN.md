@@ -38,10 +38,14 @@
 
 #### 独立主机极速运行 (npm)
 ```bash
-# 全局安装并启动
+# 1. 全局安装（系统目录报 EACCES 时加 sudo）
 npm install -g dns-worker
-dns-worker config init
-dns-worker
+
+# 2. 初始化系统配置（/etc/dns-worker/.env）并启动
+#    Linux/macOS：使用 sudo 以写入 /etc/dns-worker 并绑定 53/853 特权端口
+#    Windows：使用管理员终端运行（无需 sudo）
+sudo dns-worker config init
+sudo dns-worker
 # 访问控制台: http://localhost:10080
 
 # 注册后台系统服务并启用开机自启：

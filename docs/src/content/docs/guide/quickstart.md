@@ -60,7 +60,7 @@ After deployment, the DNS resolution endpoint and Web Dashboard are available at
 For raw UDP/TCP port 53 on LAN routers or Android Private DNS on port 853 (requires root/`sudo` on Linux/macOS or an Administrator terminal on Windows for `/etc/dns-worker/.env` writes and privileged ports `53` / `853`):
 
 ```bash
-# 1. Install CLI globally (via npm or bun)
+# 1. Install CLI globally via npm or bun (prefix with `sudo` if you encounter EACCES)
 npm install -g dns-worker
 # or: bun install -g dns-worker
 

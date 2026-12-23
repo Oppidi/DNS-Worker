@@ -38,10 +38,14 @@
 
 #### Standalone Server via npm
 ```bash
-# Install globally and run
+# 1. Install globally (prefix with `sudo` if you encounter EACCES on a system-wide npm prefix)
 npm install -g dns-worker
-dns-worker config init
-dns-worker
+
+# 2. Initialize system config (/etc/dns-worker/.env) and start
+#    Linux/macOS: use `sudo` to write /etc/dns-worker and bind privileged ports 53/853
+#    Windows: run in an Administrator terminal (omit `sudo`)
+sudo dns-worker config init
+sudo dns-worker
 # Web Dashboard: http://localhost:10080
 
 # Register background service & enable autostart on boot:

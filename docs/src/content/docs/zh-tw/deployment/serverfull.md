@@ -27,14 +27,14 @@ description: 在 Linux / macOS / Windows 物理機或 VPS 上使用 Node.js / Bu
 通過 npm 進行全域安裝並啟動：
 
 ```bash
-# 全域安裝 CLI
+# 全域安裝 CLI（系統目錄報 EACCES 時加 sudo）
 npm install -g dns-worker
 
-# 產生標準預設 .env 設定檔範本
-dns-worker config init
+# 產生標準預設 .env 設定檔範本（Linux 下寫入 /etc/dns-worker/.env）
+sudo dns-worker config init
 
-# 啟動服務
-dns-worker
+# 啟動服務（Linux/macOS 需 sudo 繫結 53/853 特權埠；Windows 使用管理員終端）
+sudo dns-worker
 ```
 
 或者無需全域安裝，直接通過 `npx` 試用執行：
