@@ -636,6 +636,7 @@
     "presetOisdNsfw": "OISD NSFW (Chặn nội dung khiêu dâm/nhạy cảm/người lớn)",
     "presetAdGuard": "AdGuard AdServers (Máy chủ quảng cáo)",
     "presetStevenBlack": "StevenBlack Hosts (Chặn tổng hợp)",
+    "presetNetapi": "NetAPI Tên miền mã độc và lừa đảo",
     "presetNrdToday": "NRD 1 ngày (Tên miền mới đăng ký, cập nhật hằng ngày)",
     "presetNrd7d": "NRD 7 ngày (Tên miền mới đăng ký, cập nhật hằng ngày)",
     "presetNrdLite1w": "NRD 7 ngày Lite (Tên miền mới đăng ký, cập nhật hằng ngày)",

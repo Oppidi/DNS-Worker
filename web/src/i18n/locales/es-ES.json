@@ -636,6 +636,7 @@
     "presetOisdNsfw": "OISD NSFW (Bloqueo de pornografía/contenido adulto)",
     "presetAdGuard": "AdGuard AdServers (Servidores de anuncios)",
     "presetStevenBlack": "StevenBlack Hosts (Bloqueador todo en uno)",
+    "presetNetapi": "NetAPI Dominios de malware y phishing",
     "presetNrdToday": "NRD 1 día (Dominios recién registrados, diario)",
     "presetNrd7d": "NRD 7 días (Dominios recién registrados, diario)",
     "presetNrdLite1w": "NRD 7 días Lite (Dominios recién registrados, diario)",
