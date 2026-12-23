@@ -29,22 +29,22 @@ import { Card, CardGrid } from '@astrojs/starlight/components';
 
 <CardGrid stagger>
   <Card title="保护性域名拦截" icon="magnifier">
-    内置多层混合过滤引擎，在 DNS 解析阶段拦截广告、追踪域名、钓鱼欺诈与恶意软件。通过双态前缀布隆过滤器（Bloom Filter）与规则池兼顾精度与低内存占用。
+    基于双态前缀布隆过滤器（Bloom Filter）与规则池，在 DNS 解析阶段以低内存开销拦截广告、追踪、钓鱼与恶意域名。
   </Card>
   <Card title="自定义规则与多接入点隔离" icon="list-format">
-    兼容主流公开规则源（OISD、AdGuard、StevenBlack 等），支持本地放行/拦截与 DNS 重写，并通过接入点密钥实现设备级策略切换。
+    兼容主流公开规则源（OISD、AdGuard、StevenBlack 等），支持本地放行/拦截、DNS 重写与按配置覆写 ECS / TTL / ECH，并通过接入点密钥实现设备级策略切换。
   </Card>
   <Card title="多协议解析覆盖" icon="setting">
-    支持传统 UDP/TCP 53、DoT 853（TLS SNI 路由）、DoH（RFC 8484 over HTTP/1.1、HTTP/2 与 Alt-Svc HTTP/3 引导）及 ECH / DDR（RFC 9460 SVCB 发现）。
+    支持传统 UDP/TCP 53、DoT 853（TLS SNI 路由）、DoH（RFC 8484 over HTTP/1.1、HTTP/2 与 Alt-Svc HTTP/3 引导）、DDR（RFC 9460）及 Best-Effort ECH 覆写。
   </Card>
   <Card title="双运行形态部署" icon="rocket">
-    支持在 Cloudflare Workers & D1 无服务器边缘环境运行，也支持在自有 Linux / Windows 主机以 Serverfull 模式独立部署。
+    支持部署于 Cloudflare Workers & D1 边缘环境，或在自有 Linux / Windows 主机以 Serverfull 模式独立运行。
   </Card>
   <Card title="后量子零知识 E2EE" icon="shield">
-    基于 CNSA 2.0 / NIST FIPS 203 **ML-KEM-1024** 格密码学与硬件通行密钥（Passkey / WebAuthn），日志仅在用户授权设备上解密。
+    基于 CNSA 2.0 / NIST FIPS 203 **ML-KEM-1024** 格密码学与硬件通行密钥（Passkey / WebAuthn），日志仅限授权设备解密。
   </Card>
   <Card title="本地优先分析 (OPFS)" icon="laptop">
-    浏览器内置 SQLite（WASM + OPFS）在 Web Worker 中存储已解密的查询日志，本地完成筛选与统计图表聚合，减少服务端数据库读取开销。
+    在浏览器 Web Worker 内运行 SQLite（WASM + OPFS）存储已解密日志，本地完成筛选与统计聚合，降低服务端数据库读取开销。
   </Card>
 </CardGrid>
 
@@ -54,10 +54,10 @@ import { Card, CardGrid } from '@astrojs/starlight/components';
 
 **DNS Worker** 作为保护性 DNS 解析系统，在网络通信建立前的域名解析阶段提供流量过滤与安全审计：
 
-- **广告与系统遥测过滤**：在路由器、移动设备与桌面端统一屏蔽横幅广告、追踪域名与操作系统诊断遥测，无需安装客户端扩展。
+- **广告与系统遥测过滤**：在路由器、移动设备与桌面端屏蔽横幅广告、追踪域名与操作系统诊断遥测，无需安装客户端扩展。
 - **恶意域名拦截**：阻断已知恶意软件分发节点、勒索软件回调、钓鱼域名、挖矿脚本及僵尸网络（C2）控制域名。
 - **紧凑布隆过滤器引擎**：区分精确域名与 `||` 泛子域规则，在 128 MB 等受限运行环境下并发评估数十万条过滤规则。
 - **多层级规则与重写体系**：预置公开规则源（OISD Big、OISD NSFW、AdGuard Base、StevenBlack Hosts），支持本地精确/通配符规则、外部列表正则规则及局域网 DNS 重写。
-- **实时查询日志与规则排查**：清晰展示放行、阻断与重写状态，支持单域名规则命中测试与日志详情抽屉审计。
+- **实时查询日志与规则排查**：展示放行、阻断与重写状态，支持单域名规则命中测试与日志详情抽屉审计。
 
-👉 [查看完整配置指南：域名过滤与威胁拦截](/DNS-Worker/zh-cn/filtering/rules/)
+[查看完整配置指南：域名过滤与威胁拦截](/DNS-Worker/zh-cn/filtering/rules/)

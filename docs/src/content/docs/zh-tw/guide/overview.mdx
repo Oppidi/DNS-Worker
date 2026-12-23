@@ -9,24 +9,24 @@ import statsDestImg from '../../../../../screenshots/dns_worker-stats_dest.webp'
 import mobileStatsImg from '../../../../../screenshots/dns_worker-mobile_stats.webp';
 import mobileLogImg from '../../../../../screenshots/dns_worker-mobile_log.webp';
 
-**DNS Worker** 是一個注重隱私的保護性 DNS（域名攔截系統）。本文件概述其域名過濾機制、協議支援、審計架構與部署方式。
+本文件概述 **DNS Worker** 的域名過濾機制、協議支援、審計架構與部署方式。
 
 ## 何為 DNS Worker？
 
 **DNS Worker** 是一套注重隱私保護的**保護性 DNS（域名攔截系統）**。它在網路請求的解析階段直接阻斷廣告、行為追蹤、釣魚網站、惡意軟體、挖礦指令碼及殭屍網路（C2）域名，在 TCP 握手或 TLS 協商建立前終止異常連線。
 
-系統支援訂閱常用外部過濾列表並結合本地自定義規則進行裁決，可按裝置或使用場景劃分為多個獨立策略配置（Profile），同時提供加密 DNS 傳輸、瀏覽器本地查詢分析及後量子端到端加密日誌審計能力。
+系統支援訂閱外部過濾列表並結合本地自訂規則進行裁決，可按裝置或使用場景劃分為多個獨立策略配置（Profile），同時提供加密 DNS 傳輸、瀏覽器本地查詢分析及後量子端到端加密日誌審計能力。
 
 ---
 
 ## Web 控制面板與威脅情報
 
-DNS Worker 內建現代化的 Web 管理面板，呈現查詢流量、耗時分佈以及安全攔截指標：
+DNS Worker 內建 Web 管理面板，呈現查詢流量、耗時分佈及安全攔截指標：
 
 <Image src={statsImg} alt="DNS Worker 管理面板與統計分析" format="webp" />
 
-- **全方位安全度量**：即時統計總請求量、廣告與惡意域名攔截率、平均解析延遲及 24 小時流量走勢圖。
-- **高頻威脅直觀呈現**：一目瞭然地捕捉最活躍的追蹤器與流氓域名。
+- **安全度量**：即時統計總請求量、廣告與惡意域名攔截率、平均解析延遲及 24 小時流量走勢圖。
+- **高頻威脅排行**：列出最活躍的追蹤器與異常域名。
 
 ---
 
@@ -34,7 +34,7 @@ DNS Worker 內建現代化的 Web 管理面板，呈現查詢流量、耗時分�
 
 <Image src={statsDestImg} alt="全球解析目標與地理分佈地圖" format="webp" />
 
-DNS Worker 會自動記錄並將解析歸屬地上報繪製成全球流向地圖，讓您直觀獲知裝置查詢在全球網路中的分佈與走向。
+DNS Worker 記錄並將解析歸屬地上報繪製為全球流向地圖，用於檢視裝置查詢的地理分佈與路由走向。
 
 ---
 
@@ -44,38 +44,38 @@ DNS Worker 會自動記錄並將解析歸屬地上報繪製成全球流向地圖
 * **傳統 UDP 與 TCP 53 (RFC 1035 / RFC 7766)**：面向路由器、區域網裝置以及系統底層 DNS 配置（Serverfull 模式）。
 * **加密 DoT 853 (RFC 7858)**：基於專用 TCP 853 埠加密傳輸，配合萬用字元證書實現 TLS SNI 多接入點分流（`<profileKey>.dns.example.com`），原生相容 Android 9+ 私有 DNS。
 * **加密 DoH (RFC 8484)**：相容 HTTP/1.1、HTTP/2 及基於 `Alt-Svc` / Cloudflare 邊緣的 HTTP/3 升級引導，適用於現代瀏覽器與 DoH 客戶端。
-* **ECH 與 DDR (RFC 9460)**：按配置改寫 Cloudflare 代理域名的 `HTTPS`/`SVCB` ECH 引數，併合成專用解析器自動發現（DDR）記錄（包含 `doq`/`dot` ALPN 宣告；Serverfull 下出站 `quic://`/`doq://` 將自動經由 DoT over TLS/TCP 傳送）。
+* **ECH 與 DDR (RFC 9460)**：按配置改寫 Cloudflare 代理域名的 `HTTPS`/`SVCB` ECH 參數，並合成專用解析器自動發現（DDR）記錄（包含 `doq`/`dot` ALPN 宣告；Serverfull 下出站 `quic://`/`doq://` 將自動經由 DoT over TLS/TCP 傳送）。
 
 ### 2. 域名攔截與過濾引擎
-DNS Worker 在 DNS 解析階段阻斷廣告、跟蹤器、釣魚網站、惡意軟體、挖礦指令碼、系統遙測及殭屍網路 C2 域名，在建立 TCP / TLS 連線前攔截風險請求（[檢視規則與架構詳解](/DNS-Worker/zh-tw/filtering/rules/)）：
-* **分層混合匹配架構**：結合**雙態字首布隆過濾器**（區分精確域名與 `||` 泛子域，千分之一預設誤報率基線）、記憶體散列表 `@@` 白名單例外回溯、`$dnsrewrite` 重寫與頂級域名索引的正則/複雜萬用字元池（受 `MAX_REGEX_RULES` 上限約束），可在資源受限環境中穩定處理數百萬條規則。
-* **多格式語法與自定義規則**：外部列表相容 Adblock Plus 語法（`||domain^`、`@@||`、`$dnsrewrite`、`/regex/`）、Hosts 檔案及純域名列表；預置常用公開黑名單源並支援全域性 URL 去重與基於 HTTP `304` 的增量同步，同時支援本地配置的白名單（`ALLOW`）、黑名單（`BLOCK`）與重定向規則（`REDIRECT`）。
+解析層過濾在建立 TCP / TLS 連線前攔截廣告、系統遙測與風險域名（詳見 [規則與架構詳解](/DNS-Worker/zh-tw/filtering/rules/)）：
+* **分層混合匹配架構**：結合**雙態字首布隆過濾器**（區分精確域名與 `||` 泛子域，千分之一預設誤報率基線）、記憶體雜湊表 `@@` 白名單例外回溯、`$dnsrewrite` 重寫與頂級域名索引的正則/複雜萬用字元池（受 `MAX_REGEX_RULES` 上限約束），可在資源受限環境中穩定處理數百萬條規則。
+* **多格式語法與自訂規則**：外部列表相容 Adblock Plus 語法（`||domain^`、`@@||`、`$dnsrewrite`、`/regex/`）、Hosts 檔案及純域名列表；預置常用公開黑名單源並支援全域 URL 去重與基於 HTTP `304` 的增量同步，同時支援本地配置的白名單（`ALLOW`）、黑名單（`BLOCK`）與重定向規則（`REDIRECT`）。
 * **三級列表分層與確定性仲裁**：支援 **Profile 級（配置級）**、**User 級（使用者級）** 與 **System 級（系統級）** 三層規則管理（支援單配置覆寫停用及同名 URL 聯動啟停）；衝突裁決順序明確：本地規則（`ALLOW` > `REDIRECT` > `BLOCK`）高於外部訂閱列表（`@@` 放行 > `$dnsrewrite` > 攔截）。
-* **可選攔截響應與單域排查**：支援按 Profile 配置 `NULL_IP`（`0.0.0.0` / `::`）、`NXDOMAIN`、`NODATA` 或自定義攔截 IP；列表詳情內建基於緊湊過濾器的單域名命中測試與一鍵放行，配合查詢日誌抽屜追溯具體命中來源。
+* **可選攔截回應與單域排查**：支援按 Profile 配置 `NULL_IP`（`0.0.0.0` / `::`）、`NXDOMAIN`、`NODATA` 或自訂攔截 IP；列表詳情內建基於緊湊過濾器的單域名命中測試與放行例外新增，配合查詢日誌抽屜追溯具體命中來源。
 
 ### 3. 本地優先架構 (Local-First)
-依託瀏覽器內嵌的 WebAssembly SQLite 與 OPFS 技術，日誌同步到本地後可在瀏覽器端直接完成篩選與多維圖表分析，避免每次篩查重複消耗服務端資料庫讀取額度。
+依託瀏覽器內嵌的 WebAssembly SQLite 與 OPFS 技術，日誌同步到本地後可在瀏覽器端直接完成篩選與多維圖表分析，避免每次篩查重複消耗伺服器端資料庫讀取額度。
 
 ### 4. 後量子零知識端到端加密 (PQC E2EE)
-採用 CNSA 2.0 / NIST FIPS 203 **ML-KEM-1024** 純格密碼體系（`HKDF-SHA384` + `AES-256-GCM`），結合硬體通行金鑰（WebAuthn）授權。服務端僅儲存不可逆密文，唯有使用者授權裝置方可完成解密。
+採用 CNSA 2.0 / NIST FIPS 203 **ML-KEM-1024** 純格密碼體系（`HKDF-SHA384` + `AES-256-GCM`），結合硬體通行金鑰（WebAuthn）授權。伺服器端僅儲存不可逆密文，僅授權裝置可完成解密。
 
 ---
 
 ## 雙引擎架構
 
-同一套域名過濾與解析核心支援以兩種執行時形態部署（詳見 [系統架構](/DNS-Worker/zh-tw/architecture/overview/)）：
+同一套域名過濾與解析核心支援以兩種執行時期形態部署（詳見 [系統架構](/DNS-Worker/zh-tw/architecture/overview/)）：
 
-1. **☁️ Serverless 邊緣模式 (推薦)**：
-   運行於 Cloudflare Workers 與 Cloudflare D1 分散式 SQL 資料庫，無需維護宿主機與程序守護，依託全網 Anycast 就近響應解析請求。
-2. **🖥️ Serverfull 獨立服務模式 (獨立自建)**：
-   擺脫對公有云 Serverless 平臺的依賴，在自有 VPS、家庭主機或物理伺服器上執行。依託 Node.js / Bun 原生 `node:sqlite`，同時提供傳統 UDP/TCP 53、DoT 853（支援 TLS SNI 多接入點分流）以及 Web 管理面板 / DoH（HTTP 10080 與 HTTPS 10443）。
+1. **Serverless 邊緣模式（推薦）**：
+   運行於 Cloudflare Workers 與 Cloudflare D1 分散式 SQL 資料庫，無需維護宿主機與程序守護，依託全網 Anycast 就近回應解析請求。
+2. **Serverfull 獨立服務模式（獨立自建）**：
+   不依賴公有雲 Serverless 平台，在自有 VPS、家庭主機或實體伺服器上執行。依託 Node.js / Bun 原生 `node:sqlite`，同時提供傳統 UDP/TCP 53、DoT 853（支援 TLS SNI 多接入點分流）以及 Web 管理面板 / DoH（HTTP 10080 與 HTTPS 10443）。
 
 ---
 
-## 移動端與桌面端自適應設計
+## 行動端與桌面端自適應設計
 
-DNS Worker 針對移動端螢幕進行了響應式佈局適配，方便在手機與桌面端完成日常流量檢視與策略調整：
+DNS Worker 針對行動端螢幕進行了響應式佈局適配，方便在手機與桌面端完成日常流量檢視與策略調整：
 
-| 移動端安全統計分析 | 移動端即時日誌審計流 |
+| 行動端安全統計分析 | 行動端即時日誌審計流 |
 | :---: | :---: |
-| <Image src={mobileStatsImg} alt="移動端統計分析" format="webp" /> | <Image src={mobileLogImg} alt="移動端即時日誌" format="webp" /> |
+| <Image src={mobileStatsImg} alt="行動端統計分析" format="webp" /> | <Image src={mobileLogImg} alt="行動端即時日誌" format="webp" /> |

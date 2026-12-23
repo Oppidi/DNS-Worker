@@ -5,13 +5,13 @@ sidebar:
   order: 2
 ---
 
-DNS Worker 采用统一业务内核与双运行时引擎架构，支持在 Cloudflare Workers 边缘网络以 Serverless 模式运行，或在独立服务器/VPS 以 Serverfull 守护进程模式运行。系统覆盖 DNS 全协议栈解析、分块布隆规则过滤、后量子端到端加密（PQC E2EE）以及前端本地优先（Local-First OPFS）数据分析。
+DNS Worker 采用统一业务内核与双运行时引擎架构，支持在 Cloudflare Workers 边缘网络以 Serverless 模式运行，或在独立服务器/VPS 以 Serverfull 守护进程模式运行。系统覆盖多协议 DNS 解析、分块布隆规则过滤、后量子端到端加密（PQC E2EE）以及前端本地优先（Local-First OPFS）数据分析。
 
 ---
 
 ## 架构拓扑
 
-系统通过运行时环境适配层，将同一套核心解析管道部署于边缘无服务器计算环境与独立主机环境。
+运行时环境适配层使同一套核心解析管道可部署于边缘无服务器环境与独立主机环境。
 
 ### 双引擎统一拓扑
 
@@ -39,7 +39,7 @@ flowchart TD
     subgraph Pipeline["统一核心业务管道"]
         CACHE["响应缓存 (PASS TTL Cache)"]
         FILTER["规则引擎 (精确匹配 / 通配符 / 分块布隆)"]
-        ECS["ECS 智能注入与隐私脱敏 (/24 & /48)"]
+        ECS["ECS 注入与脱敏 (/24 & /48)"]
         RESOLVER["上游解析调度器 (DoH / DoT / TCP / Stamped)"]
     end
 
@@ -137,21 +137,21 @@ DNS-Worker/
 │       └── web-worker/                # 后台 Web Worker（sqlite/ OPFS + e2eeCrypto.worker.ts）
 │
 ├── migrations/                        # 版本化 SQL 数据库结构迁移脚本
-└── test/                              # 自动化测试矩阵（Turnstile 门控、Turso 协议、Serverfull 守护进程集成测试）
+└── test/                              # 自动化测试套件（Turnstile 门控、Turso 协议、Serverfull 守护进程集成测试）
 ```
 
 ---
 
 ## 系统分层与组件设计
 
-DNS Worker 在逻辑架构上解构为五大垂直层级：
+DNS Worker 在逻辑架构上划分为五个垂直层级：
 
 ### 1. 多协议网络接入层
 
 负责将异构传输协议的输入报文统一标准化为二进制 DNS 报文（DNS Message）：
 
 - **UDP 与 TCP 53 接入组件 (`src/serverfull/udp.ts`、`src/serverfull/tcp.ts`)**：基于 Node.js 原生 `dgram` 与 `net` 绑定 `53` 端口，内置按源 IP 滑动窗口限流与连接数上限，防御 DNS 放大攻击与套接字耗尽。
-- **DoT 853 接入组件 (`src/serverfull/dot.ts`)**：基于原生 `tls` 模块监听 `853` 端口，处理 RFC 7858 两字节长度前缀分包，并在 TLS 握手阶段提取 SNI 路由标识（`<profileKey>.dns.example.com`）接入 Android 原生私密 DNS（强制要求通配符证书，缺少 SNI key 的裸域名连接将被关闭）。
+- **DoT 853 接入组件 (`src/serverfull/dot.ts`)**：基于原生 `tls` 模块监听 `853` 端口，处理 RFC 7858 两字节长度前缀分包，并在 TLS 握手阶段提取 SNI 路由标识（`<profileKey>.dns.example.com`）接入 Android 原生私密 DNS（要求通配符证书，缺少 SNI key 的裸域名连接将被关闭）。
 - **DoH / HTTP 接入组件 (`src/api/doh.ts`、`src/serverfull/http.ts`)**：实现 RFC 8484 规范（支持 `GET` Base64URL 与 `POST` 二进制载荷），兼容 HTTP/1.1 与 HTTP/2，并依据 `MIN_HTTP_VERSION` 下发 `Alt-Svc` 与 `Upgrade` 升级引导头。
 
 ### 2. 规则引擎与分层混合过滤层
@@ -161,10 +161,10 @@ DNS Worker 在逻辑架构上解构为五大垂直层级：
 - **五级级联混合过滤流水线**：
   1. **阶段 1：本地自定义规则**：匹配用户配置的放行（`ALLOW`）、重写（`REDIRECT`）与拦截规则（`BLOCK`），支持精确域名或子域名匹配（`src/lib/filtering.ts`）。
   2. **阶段 2：外部列表白名单例外 (`@@`)**：基于内存散列表（Hash Set）进行 $O(1)$ 直查与父级域名逐级回溯，命中即放行。
-  3. **阶段 3：外部列表 DNS 重写 (`$dnsrewrite`)**：针对命中规则生成合成应答（`A`、`AAAA`、`CNAME`、`TXT` 等），或将阻断重写统一交由 Profile 拦截处理器裁决。
-  4. **阶段 4：双态前缀布隆过滤器**：对编译后的海量外部规则集，通过前缀区分单域名拦截与 `||` 泛子域拦截，在微秒级完成查询同时避免单域名误伤子域。
+  3. **阶段 3：外部列表 DNS 重写 (`$dnsrewrite`)**：针对命中规则生成合成应答（`A`、`AAAA`、`CNAME`、`TXT` 等），或将阻断重写交由 Profile 拦截处理器裁决。
+  4. **阶段 4：双态前缀布隆过滤器**：对编译后的外部规则集，通过前缀区分单域名拦截与 `||` 泛子域拦截，在微秒级完成查询并避免单域名规则误配子域。
   5. **阶段 5：正则与复杂通配符池**：对 `/regex/` 规则建立顶级域名倒排索引收窄比对范围，并通过 `MAX_REGEX_RULES=1000` 上限控制开销。
-- **规则同步与编译管道 (`src/utils/sync/`)**：拉取外部订阅后执行清洗、Punycode 转换与去重，编译双态布隆位图与 AdGuard 规则载荷入库；全量更新采用基于事件循环让步（`10ms` 切片）的协作式调度，并支持单列表按需手动同步。
+- **规则同步与编译管道 (`src/utils/sync/`)**：拉取外部订阅后执行清洗、Punycode 转换与去重，编译双态布隆位图与 AdGuard 规则载荷入库；全量同步采用基于事件循环让步（`10ms` 切片）的协作式调度，并支持单列表按需手动同步。
 
 ### 3. 核心解析与上游调度层
 

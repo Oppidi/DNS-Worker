@@ -1,11 +1,11 @@
 ---
 title: 上游解析與網路架構
-description: 遞迴上游解析引擎、ECH 隱私混淆、GeoIP 分流機制與完整網路環境變數配置參考。
+description: 遞迴上游解析傳輸、ECH 響應注入、EDNS Client Subnet 轉發與網路環境變數參考。
 sidebar:
   order: 2
 ---
 
-DNS Worker 作為客戶端與根遞迴解析器之間的智慧防護樞紐。本文件詳細剖析上游轉發流程、加密客戶端 Hello (ECH) 隱私加固、GeoIP 智慧路由以及相關網路環境變數。
+DNS Worker 負責在客戶端與遞迴上游解析器之間執行查詢轉發。本文件說明上游轉發流程、Encrypted Client Hello (ECH) 響應注入、EDNS Client Subnet (ECS) 轉發及相關網路環境變數。
 
 ---
 
@@ -15,17 +15,17 @@ DNS Worker 支援高併發的多協議遞迴查詢轉發：
 
 ```mermaid
 flowchart TD
-    CLIENT["客户端设备"]
+    CLIENT["客戶端裝置"]
     
     subgraph Engine["DNS Worker 解析引擎"]
         direction TB
-        E1["域名规则评估与本地黑白名单匹配"]
-        E2["缓存与 ECS 客户端子网注入"]
-        E3["上游传输协议分发器"]
+        E1["域名規則評估與本地黑白名單匹配"]
+        E2["快取與 ECS 客戶端子網注入"]
+        E3["上游傳輸協議分發器"]
         E1 --- E2 --- E3
     end
 
-    U_TCP["TCP DNS 上游<br/>(RFC 1035 - tcp:// / 裸 IP:端口)"]
+    U_TCP["TCP DNS 上游<br/>(RFC 1035 - tcp:// / 裸 IP:埠)"]
     U_DOH["DoH / HTTP 上游<br/>(RFC 8484 - https:// / http://)"]
     U_DOT["DoT / TLS 上游<br/>(RFC 7858 - tls:// / dot://)"]
 
@@ -60,16 +60,14 @@ flowchart TD
 
 ## 3. GeoIP 與 ECS 客戶端子網智慧分流
 
-為防止 CDN 因遞迴代理而將國內或特定地區使用者引導至異地邊緣節點，DNS Worker 支援智慧 EDNS Client Subnet (ECS) 轉發：
-- **子網精度裁剪**：僅向上遊傳遞經過脫敏截斷的 `/24` (IPv4) 或 `/48` (IPv6) 網段資訊，在保留 CDN 就近排程能力的同時保護使用者完整 IP 隱私。
-
----
+為保留 CDN 就近排程能力，DNS Worker 支援 EDNS Client Subnet (ECS) 轉發：
+- **子網精度裁剪**：僅向上游傳遞截斷後的 `/24` (IPv4) 或 `/48` (IPv6) 網段，避免暴露客戶端完整 IP 地址。
 
 ---
 
 ## 4. 網路配置差異對比：Serverless 與 Serverfull
 
-由於 Cloudflare Workers 執行在邊緣無伺服器環境，而 Serverfull 模式直接監聽宿主機作業系統網路堆疊，兩者的配置引數存在顯著架構差異：
+由於 Cloudflare Workers 執行在邊緣無伺服器環境，而 Serverfull 模式直接監聽宿主機作業系統網路堆疊，兩者的配置引數存在架構差異：
 
 | 網路引數 | Serverless (`wrangler.toml`) | Serverfull (`.env.serverfull`) | 架構差異與設計邏輯 |
 | :--- | :--- | :--- | :--- |

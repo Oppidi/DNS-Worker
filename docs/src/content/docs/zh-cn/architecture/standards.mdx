@@ -1,86 +1,99 @@
 ---
 title: 设计与编码规范
-description: "DNS Worker 设计与编码规范：架构分层原则、类型安全标准、统一时间戳模型、不可变数据库迁移、安全防御与自动化测试实践。"
+description: "DNS Worker 设计与编码规范：架构原则、命名与类型、数据与存储、安全与协议及测试验证。"
 sidebar:
   order: 3
 ---
 
 import { Badge } from '@astrojs/starlight/components';
 
-DNS Worker 作为兼顾 Cloudflare Workers 边缘计算（Serverless）与独立服务器/容器（VPS / Docker Serverfull）常驻守护进程的高可用混合架构项目，在代码工程、数据一致性、网络协议合规与隐私安全方面建立了清晰的设计与编码准则。
+DNS Worker 同时面向 Cloudflare Workers（Serverless）与独立主机/容器（Serverfull）两种运行时。本文档界定其架构分层、类型约束、数据模型、安全协议及测试基线。
 
 ---
 
 ## 规范等级说明
 
-为了在保持工程严谨性的同时赋予开发迭代必要的灵活性，本规范所有条目均标注了明确的等级标签：
-
-| 等级标签 | 适用范围与约束力 | 裁量原则 |
+| 等级 | 约束范围 | 裁量规则 |
 | :--- | :--- | :--- |
-| <Badge text="严格" variant="danger" /> | **核心底线规范**。<br/>直接关乎系统安全边界（如 SSRF、越权）、数据完整性（如破坏迁移版本哈希、存储文本时间造成解析歧义）、协议硬违规（如违反 RFC 8484）或编译期失效（如滥用 `any` 击穿全链路类型）。 | 聚焦关键底线并保持克制，代码合并时进行常规校验；如遇特殊场景确需例外，需经核心维护者评审确认。 |
-| <Badge text="推荐" variant="tip" /> | **团队核心工程标准与最佳实践**。<br/>涵盖架构分层隔离、模块化解耦、防御性重试、临时表迁移模式及自动化测试覆盖等。 | 绝大多数场景下必须遵守；若因极端性能优化或特定硬件底层限制需要突破，必须在 PR 中提供详尽的技术论证与评审记录。 |
-| <Badge text="参考" variant="note" /> | **工程风格统一与进阶调优建议**。<br/>涵盖命名惯例、人机协作标记（`TODO: [HUMAN]`）、高 QPS 场景下的内存与 GC 调优等。 | 引导代码呈现更高的自解释性与一致体验，鼓励在日常编码与评审中积极采纳。 |
+| <Badge text="严格" variant="danger" /> | 安全边界、数据完整性、协议合规与静态类型底线 | 例外须经核心维护者评审确认 |
+| <Badge text="推荐" variant="tip" /> | 分层解耦、容错设计、迁移模式与测试覆盖 | 偏离须在 PR 中给出技术依据 |
+| <Badge text="参考" variant="note" /> | 命名惯例、协作标记与性能调优 | 鼓励采纳以保持一致性 |
 
 ---
 
 ## 1. 架构与协同设计原则
 
-### 1.1 尊重现有架构分层 <Badge text="推荐" variant="tip" />
+### 1.1 单一事实来源 <Badge text="严格" variant="danger" />
 
-* **制定理由**：DNS Worker 需要无缝适配 Cloudflare Workers 无文件系统边缘环境与独立常驻 Node.js 守护进程两种截然不同的运行时，且前端具备 Local-First OPFS 离线与增量同步能力。如果跨层直接读写私有状态、或在 UI 表现层中侵入持久化 SQL 逻辑，将破坏运行时环境的解耦性，并导致数据流产生副作用。
+* **依据**：业务状态、配置常量、类型定义、错误码及校验规则应仅保留唯一权威定义。跨模块或前后端重复声明同一约束，易在迭代时因同步遗漏引发状态分歧或校验不一致。
+* **正例**：将共享枚举、常量与校验规则置于 `src/constants/` 或 `src/types.ts`，由前后端与测试统一导入。
+* **反例**：在后端路由与前端表单中分别硬编码密码长度、保留天数或角色枚举。
+
+### 1.2 尊重架构分层 <Badge text="推荐" variant="tip" />
+
+* **依据**：系统需兼容无文件系统的边缘运行时、常驻 Node.js/Bun 进程以及前端 Local-First（OPFS）同步层。跨层访问私有状态或在表现层嵌入 SQL 会破坏可移植性。
 * **正例**：
   ```typescript
-  // 表现层仅通过统一抽象的 Service 接口与后端或 Local-First 数据层交互
+  // 表现层经由抽象 Service 接口访问数据层
   import { keepProfileList } from '@/services/profiles';
   await keepProfileList(profileId, listId);
   ```
 * **反例**：
   ```typescript
-  // 反例：在 React 视图组件内部直接引入底层 Node.js 驱动或试图直接拼装执行 SQL
+  // 在 React 组件中直接调用底层 SQLite 驱动
   import { DatabaseSync } from 'node:sqlite';
   const db = new DatabaseSync('local.db');
   db.prepare('UPDATE lists SET is_system = 0 WHERE id = ?').run(listId);
   ```
 
-### 1.2 极简侵入式修改 <Badge text="推荐" variant="tip" />
-
-* **制定理由**：在多人协作与人机协同（AI 编程助手）开发中，严格控制每次变更的代码修改半径，能最大程度保护已有验证逻辑不受波及，极大减少非必要的大范围回归风险，并确保 `git blame` 历史追溯清晰可靠。
-* **正例**：在新增“下发规则撤回”特性时，仅在 `src/models/list/system.ts` 增补 `revokeSystemList` 并在对应 API 路由中添加分支，保持既有函数命名习惯与字段定义不变。
-* **反例**：在修复一个列表加载小缺陷时，顺手对整个视图组件的数百行无关联代码做重新缩进、变量重命名或重写样式，导致审查时无法快速定位关键改动。
-
 ### 1.3 模块化与单一职责 <Badge text="推荐" variant="tip" />
 
-* **制定理由**：高内聚、单一职责的纯函数更容易进行隔离的单元测试与性能画像，并且可以安全地在 Cloudflare Workers 和 Node.js 环境之间无缝共享复用。
+* **依据**：高内聚的纯函数便于隔离测试与性能分析，并可在不同运行时之间复用。
 * **正例**：
   ```typescript
-  // 将规则解析逻辑抽取为纯函数模块，不绑定任何特定网络或 HTTP 框架
+  // 规则解析逻辑独立于 HTTP 框架与网络层
   export function parseAdGuardLine(line: string): ParsedRule | null {
-    // 纯文本解析与规则提取逻辑...
+    // 文本解析与规则提取
   }
   ```
-* **反例**：在 API 请求 Handler 内部同时执行 HTTP Body 解析、规则文件外网下载、逐行正则匹配、Bloom 过滤器二进制位计算以及数据库多表事务更新。
+* **反例**：在单个请求处理器内混杂参数解析、远端下载、正则匹配、Bloom 位运算与多表事务写入。
 
-### 1.4 人机协作交接标记 <Badge text="参考" variant="note" />
+### 1.4 最小侵入修改 <Badge text="推荐" variant="tip" />
 
-* **制定理由**：在 AI 协同或多人协作交接时，对需要人工裁决的业务决策、私密凭据配置或生产发布事项进行显式规范化标注，避免自动化流程臆测或遗漏关键配置。
+* **依据**：限定变更半径有助于降低回归风险、提升评审效率，并维持 `git blame` 的可追溯性。
+* **正例**：新增「下发规则撤回」时，仅在 `src/models/list/system.ts` 增补 `revokeSystemList` 并接入路由，保留既有命名与结构。
+* **反例**：修复局部缺陷时连带重排无关代码、重命名变量或修改样式。
+
+### 1.5 人工介入标记 <Badge text="参考" variant="note" />
+
+* **依据**：涉及业务决策、敏感凭据或生产部署的待办项应显式标记，避免协作或自动化流程作出不当假设。
 * **正例**：
   ```typescript
-  // TODO: [HUMAN] 部署至生产前需在此配置专用的外部 OAuth Client Secret 环境变量
+  // TODO: [HUMAN] 部署前配置外部 OAuth Client Secret 环境变量
   ```
-
-### 1.5 单一事实来源 <Badge text="严格" variant="danger" />
-
-* **制定理由**：系统中的任何业务状态、配置常量、类型定义、错误码或校验规则只能存在唯一权威定义（Single Source of Truth）。严禁在多个模块、前后端或配置文件中复制粘贴同一份常量、枚举或校验逻辑，防止修改一处后因遗漏同步而导致状态分裂、校验不一致或隐性数据损坏。
-* **正例**：将共享枚举、错误码、Schema 校验规则或系统常量统一定义在共享模块（如 `src/constants/` 或 `src/types.ts`）中，前后端与测试统一导入引用。
-* **反例**：在后端 API 路由与前端表单组件中各自硬编码一份相同的密码长度限制、保留天数选项或权限角色列表，后续调整时只修改了其中一处。
 
 ---
 
-## 2. 编码与严格类型规范
+## 2. 命名与类型
 
-### 2.1 杜绝 `any` 逃逸与隐式类型绕过 <Badge text="严格" variant="danger" />
+### 2.1 命名约定 <Badge text="参考" variant="note" />
 
-* **制定理由**：TypeScript 编译期静态分析是保障 DNS 协议解析与海量加密日志安全的第一道防线。一旦在关键链路上使用 `any`，TypeScript 将彻底放弃静态推断，类型错误会穿透到运行时，在生产环境下引发不可挽回的 `TypeError: Cannot read properties of undefined`。
+* **依据**：一致的命名规则可显式传达标识符语义、作用范围与生命周期，降低阅读负担。
+* **正例**：
+  * 变量与函数：`camelCase`（如 `listFetcher`、`parseHttpDateToUnix`）。
+  * 类、接口、类型与 React 组件：`PascalCase`（如 `ListModel`、`ListsTable`、`SingleListSyncResult`）。
+  * 常量与枚举：`UPPER_SNAKE_CASE`（如 `DEFAULT_ACCESS_TOKEN_EXPIRATION_MINUTES`、`APP_VERSION`）。
+* **反例**：
+  ```typescript
+  const default_max_sync_domains = 100000;
+  class list_model {
+    async Get_List_By_Id(ID: number) { /* ... */ }
+  }
+  ```
+
+### 2.2 禁用 `any` 与隐式类型绕过 <Badge text="严格" variant="danger" />
+
+* **依据**：TypeScript 静态检查是 DNS 报文解析与加密逻辑的基础防线。使用 `any` 会关闭类型推断，使错误延迟至运行时暴露。
 * **正例**：
   ```typescript
   export interface RevokeFilterResult {
@@ -89,88 +102,55 @@ DNS Worker 作为兼顾 Cloudflare Workers 边缘计算（Serverless）与独立
     affectedProfileIds: string[];
     affectedUsernames: string[];
   }
-  
+
   export async function revokeSystemList(url: string): Promise<RevokeFilterResult> {
-    // 具备完整的输入与返回类型保障
+    // 输入与返回值均具备显式类型约束
   }
   ```
 * **反例**：
   ```typescript
-  // 反例：使用 any 偷懒，调用方无法获得代码提示，字段拼写错误在编译期无法被捕获
+  // 禁用 any：无法在编译期捕获属性缺失或拼写错误
   export async function revokeSystemList(url: any): Promise<any> {
-    // 隐患潜藏
+    // 类型安全失效
   }
   ```
 
-### 2.2 显式定义导出实体与函数签名 <Badge text="推荐" variant="tip" />
+### 2.3 显式导出签名 <Badge text="推荐" variant="tip" />
 
-* **制定理由**：公共模块导出的函数入参、返回值类型以及 React 组件 Props 均应显式声明 Interface 或 Type。显式声明形成了可靠的代码契约，避免因依赖编译器深层隐式推断而在依赖演进时引入破坏性变更。
+* **依据**：导出函数、类方法及 React 组件 Props 应显式声明类型与返回值，以固化模块契约。因前端构建启用 `erasableSyntaxOnly`，`web/` 目录下不得使用构造函数参数属性（`constructor(private readonly x: T)`）。
 * **正例**：
   ```typescript
   export interface DistributeFilterCardProps {
     toasterRef?: React.RefObject<OverlayToaster | null>;
     onSavingChange?: (saving: boolean) => void;
   }
-  
-  export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({ toasterRef, onSavingChange }) => { ... };
-  ```
 
-### 2.3 统一代码命名约定 <Badge text="参考" variant="note" />
-
-* **制定理由**：统一且符合行业惯例的命名法能够让协作者一眼识别标识符的语义、生命周期与作用范围，大幅降低上下文切换与阅读的心智成本。
-* **正例**：
-  * **变量与普通函数**：采用 `camelCase`（如 `listFetcher`、`parseHttpDateToUnix`）。
-  * **类、接口、类型、React 组件**：采用 `PascalCase`（如 `ListModel`、`ListsTable`、`SingleListSyncResult`）。
-  * **全局常量与枚举**：采用 `UPPER_SNAKE_CASE`（如 `DEFAULT_ACCESS_TOKEN_EXPIRATION_MINUTES`、`APP_VERSION`）。
-* **反例**：
-  ```typescript
-  const default_max_sync_domains = 100000;
-  class list_model {
-    async Get_List_By_Id(ID: number) { ... }
-  }
-  ```
-
-### 2.4 网络与外部输入防御性编程 <Badge text="推荐" variant="tip" />
-
-* **制定理由**：DNS 解析涉及不可信的上游响应、第三方网络列表与开放网络请求，存在网络闪断、格式畸形、超时与 5xx 异常。全链路必须具备完备的异常捕获、空边界防护与优雅退避，防止单个异常请求拖垮整个工作线程。
-* **正例**：
-  ```typescript
-  try {
-    const res = await fetchWithTimeout(url, { timeoutMs: 5000 });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json() as ExpectedPayload;
-    return data?.profile?.id ?? null;
-  } catch (err) {
-    logger.warn(`Failed to fetch from ${url}, fallback to cache:`, err);
-    return getCachedFallback();
-  }
-  ```
-* **反例**：
-  ```typescript
-  // 反例：假定外部上游永远可用且数据永远符合预期
-  const data = (await (await fetch(url)).json()).data.items.map(x => x.url);
+  export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({ toasterRef, onSavingChange }) => {
+    // ...
+  };
   ```
 
 ---
 
-## 3. 统一时间戳数据模型规范
+## 3. 数据与存储规范
 
-为了彻底根除时区偏差、国际化文本解析歧义及序列化开销，DNS Worker 确立了系统级的统一时间戳模型：
+### 3.1 统一秒级整型 Unix 时间戳 <Badge text="严格" variant="danger" />
 
 ```mermaid
 flowchart LR
-    A["外部协议接入<br/>(HTTP Last-Modified / RFC 7231)"] -->|"边界即刻解析<br/>parseHttpDateToUnix()"| B["内部数据模型与存储<br/>(Unix Timestamp: 秒级整数)"]
-    B -->|"条件请求出站<br/>toUTCString()"| C["外部协议出站<br/>(If-Modified-Since)"]
-    B -->|"只读传递给客户端<br/>JSON Number"| D["前端 UI 表现层"]
-    D -->|"本地化延迟格式化<br/>formatDateTime(ts * 1000)"| E["用户界面呈现<br/>(2026/11/07 17:30 UTC+8)"]
+    A["外部协议接入<br/>(HTTP Last-Modified / RFC 7231)"] -->|"边界解析<br/>parseHttpDateToUnix()"| B["内部模型与存储<br/>(Unix 秒级整数)"]
+    B -->|"出站序列化<br/>toUTCString()"| C["外部协议出站<br/>(If-Modified-Since)"]
+    B -->|"只读传输<br/>JSON Number"| D["前端表现层"]
+    D -->|"延迟格式化<br/>formatDateTime(ts * 1000)"| E["界面呈现<br/>(2026/11/07 17:30 UTC+8)"]
 ```
 
-### 3.1 数据库与领域模型全整型 Unix 时间戳 <Badge text="严格" variant="danger" />
-
-* **制定理由**：格式化文本（如 ISO-8601、RFC 2822 等）在底层数据库（SQLite / D1）中占用过多字节，且字符串排序与数值排序不等价，跨时区比较存在严重的解析歧义与时钟偏差。以秒级整型 Unix 时间戳（`Math.floor(Date.now() / 1000)` / SQLite `INTEGER`）作为唯一内部标准，保证了全局高效索引、范围检索零时差和极致轻量。
+* **依据**：文本日期（ISO-8601、RFC 2822、RFC 7231）在 SQLite/D1 中冗余度高，字典序与时间序不总是等价，且存在跨时区解析歧义。内部统一采用秒级整型 Unix 时间戳（`Math.floor(Date.now() / 1000)` / SQLite `INTEGER`），遵循「边界解析、内部整型、按需转换」原则。
+* **规范要求**：
+  1. **存储与领域模型**：数据库时间列、后端模型及内部 API 均采用秒级整型，禁止持久化文本日期。
+  2. **协议边界**：接入时解析 `Last-Modified` 等协议日期，出站时按需通过 `toUTCString()` 生成 `If-Modified-Since`。
+  3. **表现层**：后端 API 仅返回数值时间戳，本地化与时区转换（`user.timezone`）由前端延迟完成。
 * **正例**：
   ```sql
-  -- 数据表中所有时间字段统一为 INTEGER 秒级整型时间戳
   CREATE TABLE lists (
     id INTEGER PRIMARY KEY,
     last_synced_at INTEGER,
@@ -178,59 +158,40 @@ flowchart LR
   );
   ```
   ```typescript
-  const now = Math.floor(Date.now() / 1000);
-  await db.prepare("UPDATE lists SET last_synced_at = ? WHERE id = ?").bind(now, listId).run();
-  ```
-* **反例**：
-  ```sql
-  -- 反例：直接将格式化日期字符串存入数据表，导致范围查询和索引效率低下
-  CREATE TABLE lists (
-    id INTEGER PRIMARY KEY,
-    last_synced_at TEXT -- 例如 '2026-11-08T03:45:00.000Z'
-  );
-  ```
-
-### 3.2 外部协议边界即刻解析与动态序列化 <Badge text="推荐" variant="tip" />
-
-* **制定理由**：网络协议传输（如 HTTP `Last-Modified` / `If-Modified-Since` 采用 RFC 7231 日期）属于协议外在表现，不应污染系统内部领域模型。在数据进入系统的最外层即刻解析为秒级时间戳，并在对外发起请求时按需动态序列化，实现协议层与领域层的彻底解耦。
-* **正例**：
-  ```typescript
-  // 接入边界即刻解析
+  // 接入解析并写入秒级整数
   const lastModifiedHeader = response.headers.get("Last-Modified");
   const lastModifiedTs = lastModifiedHeader ? parseHttpDateToUnix(lastModifiedHeader) : null;
-  
-  // 出站条件请求动态转换
+  const now = Math.floor(Date.now() / 1000);
+  await db.prepare("UPDATE lists SET last_synced_at = ?, last_modified = ? WHERE id = ?")
+    .bind(now, lastModifiedTs, listId)
+    .run();
+
+  // 出站动态序列化
   if (list.last_modified) {
     headers["If-Modified-Since"] = new Date(list.last_modified * 1000).toUTCString();
   }
-  ```
-* **反例**：将 `res.headers.get("Last-Modified")` 原样存入数据库，业务后续在各处调用 `new Date(row.last_modified).getTime()` 重复解析。
 
-### 3.3 表现层延迟格式化 <Badge text="推荐" variant="tip" />
-
-* **制定理由**：人类可读的日期格式化、相对时间（“刚刚”、“5 分钟前”）与用户个性化时区偏好（`user.timezone`）完全是用户视图层的呈现逻辑。保持后端 API 只输出整型时间戳，能给前端多语言与客户端本地时间计算保留最大灵活性。
-* **正例**：
-  ```typescript
-  // 前端组件中利用工具函数按当前用户时区格式化
+  // 前端延迟格式化
   <span>{formatDateTime(list.last_synced_at * 1000, user.timezone)}</span>
   ```
-* **反例**：后端接口直接返回格式化好的中文文案 `"last_synced_desc": "2026年11月8日 11:45:00"`，导致海外语言用户界面出现不可翻译的中文字符。
+* **反例**：
+  ```sql
+  -- 以 TEXT 存储日期字符串或原样保存 HTTP 日期头
+  CREATE TABLE lists (
+    id INTEGER PRIMARY KEY,
+    last_synced_at TEXT
+  );
+  ```
 
----
+### 3.2 已部署迁移文件不可变 <Badge text="严格" variant="danger" />
 
-## 4. 数据库演进与增量迁移规范
+* **依据**：已合并或部署的迁移文件（`migrations/0000_init.sql` 起）构成生产版本基线。修改历史文件会破坏迁移记录一致性，引发结构漂移或运行时故障。
+* **正例**：变更 `lists` 表结构时，新增递增迁移文件（如 `migrations/0065_add_is_system_to_lists.sql`）。
+* **反例**：直接修改既有迁移文件中的 `CREATE TABLE` 语句。
 
-由于项目同时面向边缘 Serverless (Cloudflare D1) 与分布式独立服务器 (VPS SQLite / Turso)，数据库迁移采用增量不可变机制：
+### 3.3 SQLite 临时表重建模式 <Badge text="推荐" variant="tip" />
 
-### 4.1 历史已部署迁移文件绝对不可变 <Badge text="严格" variant="danger" />
-
-* **制定理由**：历史迁移文件（如 `migrations/0000_init.sql` 至当前已有版本）已被生产环境与各节点应用并记录了版本元数据。若篡改历史文件，将导致已上线实例迁移校验失败、本地与生产表结构产生不可逆漂移，甚至在运行时产生找不到列或数据破坏的严重故障。
-* **正例**：需要为 `lists` 表补充字段时，新建递增编号迁移文件 `migrations/0065_add_is_system_to_lists.sql`。
-* **反例**：直接回到 `0000_init.sql` 中修改 `CREATE TABLE lists (...)` 的字段声明，并期望已有数据库自动生效。
-
-### 4.2 SQLite 表结构变更采用临时表替换模式 <Badge text="推荐" variant="tip" />
-
-* **制定理由**：SQLite / Cloudflare D1 针对 `ALTER TABLE` 的原生支持有限（例如早期不支持直接变更列类型、移除主键或修改外键约束）。通过 SQLite 官方推荐的标准模式“创建目标新表 -> 数据清洗迁移 -> 删除旧表 -> 重命名新表”，能够保证结构变更可预期且跨引擎兼容。
+* **依据**：SQLite/D1 对 `ALTER TABLE` 的支持有限（如变更列类型或约束）。采用「建新表 → 迁数据 → 删旧表 → 重命名」流程可保证跨引擎行为一致。
 * **正例**：
   ```sql
   -- migrations/0066_standardize_last_modified_timestamp.sql
@@ -245,21 +206,20 @@ flowchart LR
   ALTER TABLE global_list_metadata_new RENAME TO global_list_metadata;
   ```
 
-### 4.3 迁移脚本自动同步嵌入式代码 <Badge text="推荐" variant="tip" />
+### 3.4 同步嵌入式迁移清单 <Badge text="推荐" variant="tip" />
 
-* **制定理由**：Cloudflare Workers 边缘运行时没有本地文件系统，无法在运行时动态读取 `.sql` 磁盘文件。每次新增迁移后必须同步生成 TypeScript 静态数组，以支持边缘环境启动时的自举应用。
-* **正例**：编写 SQL 迁移后，执行 `npm run db:generate-migrations`，自动更新 `src/lib/turso/embeddedMigrations.ts`。
+* **依据**：Cloudflare Workers 无本地文件系统，无法动态读取 `.sql` 文件，须将其同步为静态 TypeScript 模块供边缘端启动时执行。
+* **正例**：新增 SQL 迁移后运行 `npm run db:generate-migrations`，更新 `src/lib/turso/embeddedMigrations.ts`（`npm run build` 与 `npm run build:serverfull` 会自动触发该步骤）。
 
 ---
 
-## 5. 安全体系与防御性设计
+## 4. 安全与协议规范
 
-### 5.1 外部 URL 全量强制 SSRF 防护 <Badge text="严格" variant="danger" />
+### 4.1 强制 SSRF 防护 <Badge text="严格" variant="danger" />
 
-* **制定理由**：DNS 服务具备网络出站发起能力（拉取拦截规则、请求上游 DoH）。若允许请求私有网络 IP（RFC 1918）、Loopback 地址（`127.0.0.1`）或云厂商元数据接口（`169.254.169.254`），黑客可通过构造恶意 URL 探测内网、攻破 VPC 边界或窃取云平台 IAM 凭证。
+* **依据**：系统需对外部 URL 发起请求（规则同步、上游 DoH）。若未拦截私网（RFC 1918）、回环地址（`127.0.0.1`）或云元数据端点（`169.254.169.254`），可能导致内网探测或凭证泄露。
 * **正例**：
   ```typescript
-  // 所有外部 URL 在发起连接前严格校验域名解析结果与 IP 黑名单
   const safe = await isSafeUrlWithDnsCheck(targetUrl);
   if (!safe) {
     return new Response("Invalid or forbidden destination URL", { status: 400 });
@@ -267,61 +227,91 @@ flowchart LR
   ```
 * **反例**：
   ```typescript
-  // 反例：仅校验以 http 开头就盲目发起 fetch，导致内网元数据泄露
+  // 仅校验协议前缀即发起请求
   if (targetUrl.startsWith("http")) {
     await fetch(targetUrl);
   }
   ```
 
-### 5.2 DoH 协议引导 HTTP/3 与 HTTP/2，禁止静默降级 <Badge text="严格" variant="danger" />
+### 4.2 外部输入防御性处理 <Badge text="推荐" variant="tip" />
 
-* **制定理由**：
-  * **HTTP/3 引导支持**：基于 UDP/QUIC 的 HTTP/3（DoH3 / RFC 9114）可减少队头阻塞并适应弱网丢包；Cloudflare 边缘节点原生支持 HTTP/3，Serverfull 监听端通过 `Alt-Svc` 响应头向支持客户端声明 `h3` / `h2` 升级选项。
-  * **HTTP/2 为推荐的最低版本 (RFC 8484 §5.2)**：RFC 8484 第 5.2 节推荐 DoH 最低使用 HTTP/2，同时允许部分仅支持 HTTP/1.1 的路由器与嵌入式解析器继续接入。出站上游 DoH 请求（`src/pipeline/resolver/transport.ts`）则强制要求 HTTP/2+。
-  * **可配置下限、升级引导与禁止静默降级**：入站 DoH 版本下限由环境变量 `MIN_HTTP_VERSION`（默认 `1.1`，支持 `1.0`、`1.1`、`2`、`3`）控制；允许的 HTTP/1.x 响应同步附带 `Alt-Svc` 与 `Upgrade` 引导头，低于下限则返回 `HTTP 505` 并提示升级。上游 DoH 请求失败时须如实暴露错误状态码，禁止私自降级为明文 UDP。
+* **依据**：上游响应与第三方列表属于不可信边界，可能出现超时、畸形载荷或 `5xx` 错误。完善的异常捕获、超时控制与空值校验可避免单次异常中断服务。
 * **正例**：
   ```typescript
-  // 使用统一的 Web Fetch 响应头辅助函数 (`src/lib/httpVersion.ts`)
+  try {
+    const res = await fetchWithTimeout(url, { timeoutMs: 5000 });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json() as ExpectedPayload;
+    return data?.profile?.id ?? null;
+  } catch (err) {
+    logger.warn(`Failed to fetch from ${url}, fallback to cache:`, err);
+    return getCachedFallback();
+  }
+  ```
+* **反例**：
+  ```typescript
+  // 未做状态码、异常与空值校验
+  const data = (await (await fetch(url)).json()).data.items.map((x) => x.url);
+  ```
+
+### 4.3 DoH 协议引导与禁静默降级 <Badge text="严格" variant="danger" />
+
+* **依据**：
+  * **HTTP/3 引导**：HTTP/3（RFC 9114）基于 QUIC，可降低队头阻塞。Cloudflare 边缘原生支持 HTTP/3；Serverfull 经 `Alt-Svc` 声明 `h3`/`h2`。
+  * **HTTP/2 基线（RFC 8484 §5.2）**：入站兼容受控于 `MIN_HTTP_VERSION`（默认 `1.1`，可选 `1.0`/`1.1`/`2`/`3`）；出站上游 DoH（`src/pipeline/resolver/transport.ts`）要求 HTTP/2+。
+  * **透明错误处理**：低于下限返回 `HTTP 505`；允许的 HTTP/1.x 响应须附带 `Alt-Svc` 与 `Upgrade`；上游 DoH 失败时应透传错误，禁止静默降级为明文 UDP。
+* **正例**：
+  ```typescript
+  // 统一使用 src/lib/httpVersion.ts 辅助函数附加升级引导头
   const headers = new Headers({ "Content-Type": "application/dns-message" });
   applyHttpUpgradeGuidanceHeaders(headers, httpVersion, { isServerfull, httpsPort });
   return new Response(wireBytes, { status: 200, headers });
   ```
 * **反例**：
-  * 对 HTTP/1.x DoH 响应未附加 `Alt-Svc` 或 `Upgrade` 协议升级引导头；
-  * 在 DoH 解析遇到错误时，未回显失败原因而是私自静默降级为明文 UDP。
+  ```typescript
+  // 未附加引导头，或上游失败时私自回退至明文 UDP
+  try {
+    return await queryUpstreamDoh(url, queryWire);
+  } catch {
+    return await queryPlainUdp("1.1.1.1", queryWire);
+  }
+  ```
 
-### 5.3 零知识后量子密文日志隔离 <Badge text="推荐" variant="tip" />
+### 4.4 后量子密文日志隔离 <Badge text="推荐" variant="tip" />
 
-* **制定理由**：DNS 查询日志高度敏感（直接反映用户的网络行为）。利用 ML-KEM-1024 后量子密钥协商（HKDF-SHA384 + AES-256-GCM）加密，服务端仅存储密文，解密私钥仅存在于客户端 Passkey / 恢复密钥解包后的浏览器内存中。
-* **正例**：服务端在写入日志时使用用户激活的 ML-KEM-1024 公钥封装周期性 DEK（`E2EE_DEK_TTL_SEC`，默认 4 小时，密文以二进制 `BLOB` 登记至 `kem_keys.kem_ct`），并将加密后的日志载荷落库 `logs.encrypted_payload` 字段。
-* **反例**：在启用 E2EE 后仍将明文查询域名与客户端真实 IP 直接写入日志表。
+* **依据**：DNS 日志包含敏感访问记录。采用 ML-KEM-1024（HKDF-SHA384 + AES-256-GCM）信封加密后，服务端仅保存密文，解密私钥仅存于客户端解锁后的浏览器内存。
+* **正例**：使用激活的 ML-KEM-1024 公钥封装周期性 DEK（`E2EE_DEK_TTL_SEC`，默认 4 小时），密文以 `BLOB` 存入 `kem_keys.kem_ct`，日志密文存入 `logs.encrypted_payload`。
+* **反例**：启用 E2EE 后仍在日志表中写入明文域名或客户端 IP。
 
 ---
 
-## 6. 测试驱动与质量保证
+## 5. 测试与质量保证
 
-### 6.1 核心数据与安全变更必须配齐自动化测试 <Badge text="推荐" variant="tip" />
+### 5.1 核心变更配齐自动化测试 <Badge text="推荐" variant="tip" />
 
-* **制定理由**：DNS 递归解析、Bloom 过滤器合成、加解密逻辑以及管理员多租户隔离具有级联影响，纯手动验证耗时且易遗漏边界条件。每次引入新特性必须同步编写自动化单元/集成测试。
-* **正例**：新增“下发规则撤回与保留”功能时，在 `test/test_distribute_filter.ts` 中覆盖普通用户保留、管理员全局撤回及已保留规则不被误撤回等断言。
-* **反例**：新增跨表事务或权限边界后，仅靠人工打开网页点击一下就合并代码。
+* **依据**：解析管线、Bloom 合并、加密逻辑、日志留存及租户隔离耦合度高，依赖人工验证易遗漏边界条件。新增特性或修复关键缺陷须同步补充自动化测试。
+* **正例**：在 `test/test_distribute_filter.ts` 中覆盖用户保留、管理员撤回及防误删等断言。
+* **反例**：变更跨表事务或权限边界后未补充测试即合并。
 
-### 6.2 提测与发布前全量基线校验 <Badge text="推荐" variant="tip" />
+### 5.2 发布前基线校验 <Badge text="推荐" variant="tip" />
 
-* **制定理由**：防止局部代码改动在无意识中破坏了全局类型检查或静态打包过程。
-* **正例**：
-  在提交 PR 或合并代码前，确保本地执行并通过以下验证套件：
+* **依据**：确保变更未破坏类型安全、静态规范、关键回归用例及构建产物。
+* **正例**：提交 PR 或合并前执行以下校验：
   ```bash
-  npm test                               # 密钥兼容性与信封加密测试
-  npm run test:global-lists              # 全局列表去重与统一时间戳测试
-  npx tsx test/test_distribute_filter.ts # 管理员下发规则与多用户隔离测试
-  npm run test:serverfull                # 独立部署模式全链路集成测试
-  npx tsc --noEmit                       # 全工程 TypeScript 严格类型检查
-  npm run ui:build                       # 前端生产打包构建验证
-  npm run build:serverfull               # 服务端常驻程序打包构建验证
+  npm test                                           # 密钥兼容性与信封加密测试
+  npm run test:global-lists                          # 全局列表去重与时间戳测试
+  npm run test:dnssec                                # 经典 DNS DNSSEC 验证测试
+  npx tsx test/test_distribute_filter.ts             # 下发规则与多用户隔离测试
+  npx tsx test/test_log_retention_and_vacuum.ts      # 日志留存、淘汰与 WAL 截断测试
+  npm run test:serverfull                            # Serverfull 集成测试
+  npm run lint                                       # oxlint 静态检查
+  npx tsc --noEmit                                   # 后端类型检查
+  cd web && npx tsc -b --noEmit && cd ..             # 前端工程引用与 erasableSyntaxOnly 检查
+  npm run ui:build                                   # 前端生产构建
+  npm run build:serverfull                           # Serverfull 生产构建
   ```
 
-### 6.3 性能敏感路径压测与内存泄漏检测 <Badge text="参考" variant="note" />
+### 5.3 关键路径性能基准 <Badge text="参考" variant="note" />
 
-* **制定理由**：DNS 服务通常承受高 QPS 吞吐，内存泄漏或微小的时间开销放大都会导致常驻守护进程 OOM 或延迟飙升。
-* **正例**：在优化 Bloom 过滤器或 LRU 缓存时，运行并发基准测试（`npm run test:perf`），监控 GC 频次与内存占用。
+* **依据**：高 QPS 场景会放大微小的内存分配与 GC 开销，影响常驻进程稳定性。
+* **正例**：调整 Bloom 过滤器或 LRU 缓存时，运行 `npm run test:perf` 并核查内存与 GC 指标。

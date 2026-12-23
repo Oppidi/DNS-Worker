@@ -20,21 +20,21 @@ description: 在 Linux / macOS / Windows 物理机或 VPS 上使用 Node.js / Bu
 
 ## CLI 模式 (npm，推荐)
 
-通过 npm 独立运行 DNS Worker 直接运行在宿主机操作系统上，具备低内存占用与原生网络 I/O 能力，并自带跨平台系统服务管理器，可便捷完成守护进程注册、开机自启与配置管理。
+通过 npm 部署 DNS Worker 直接运行在宿主机操作系统上，内存占用低并支持原生网络 I/O；内置的跨平台服务管理器提供守护进程注册、开机自启与配置管理功能。
 
 ### 1. 全局安装与快速启动
 
 通过 npm 进行全局安装并启动：
 
 ```bash
-# 全局安装 CLI
+# 全局安装 CLI（系统目录报 EACCES 时加 sudo）
 npm install -g dns-worker
 
-# 生成标准默认 .env 配置文件模板
-dns-worker config init
+# 生成标准默认 .env 配置文件模板（Linux 下写入 /etc/dns-worker/.env）
+sudo dns-worker config init
 
-# 启动服务
-dns-worker
+# 启动服务（Linux/macOS 需 sudo 绑定 53/853 特权端口；Windows 使用管理员终端）
+sudo dns-worker
 ```
 
 或者无需全局安装，直接通过 `npx` 试用运行：
@@ -69,13 +69,13 @@ dns-worker --runtime auto --workers 2
 dns-worker reset
 ```
 
-### 3. 一键注册为常驻后台服务
+### 3. 注册为常驻后台服务
 
-为保证服务器开机自启并在崩溃时自动拉起重启，可一键注册为系统后台常驻服务：
+为保证开机自启并在崩溃后自动重启，可将其注册为系统后台服务：
 
 - **Linux (systemd)**：
   ```bash
-  # 一键安装为 systemd 守护进程
+  # 安装为 systemd 守护进程
   sudo dns-worker service install
 
   # 启动并查看状态
@@ -124,7 +124,7 @@ dns-worker config init
 
 ## 容器化部署 (Docker，Beta)
 
-DNS Worker 提供官方容器镜像构建流程，基于 **Bun LTS** (`oven/bun:1-slim`) 轻量基底镜像构建，镜像体积精简。
+DNS Worker 提供基于 **Bun LTS** (`oven/bun:1-slim`) 基础镜像的官方容器构建流程。
 
 ### Docker 运行示例
 
@@ -164,7 +164,7 @@ docker run -d \
 
 ## 端口与网络配置
 
-在 `.env` 中可自由指定监听的端口和绑定地址：
+在 `.env` 中指定监听端口和绑定地址：
 
 ```ini
 # 绑定主机地址（默认 0.0.0.0 监听所有接口，或设为 127.0.0.1 仅限本地访问）
@@ -207,14 +207,14 @@ DEMO_DOMAIN=dns.worker.domain
 
 ## 使用 Caddy 或 Nginx 反向代理 HTTP（10080 端口）
 
-在实际生产部署中，除了直接暴露 `10080` 端口或在 DNS Worker 内部配置证书监听 `10443`（HTTPS）外，**强烈推荐使用 Caddy 或 Nginx 等成熟的反向代理服务**置于 DNS Worker 前端。由反向代理统一监听标准 `443` 端口并处理自动化 SSL 证书申请与续期，随后将流量转发至内网 `http://127.0.0.1:10080`。
+在生产部署中，相比直接暴露 `10080` 端口或在 DNS Worker 内部监听 `10443`（HTTPS），**建议在 DNS Worker 前端部署 Caddy 或 Nginx 等反向代理**，由反向代理统一监听 `443` 端口并自动处理 TLS 证书签发与续期，再将流量转发至 `http://127.0.0.1:10080`。
 
 > [!TIP]
-> 启用反向代理后，可在 `.env` 中设置 `SERVERFULL_DISABLE_HTTPS=true` 停用内置的 10443 HTTPS 监听器以节省资源，亦可设置 `SERVERFULL_HOST=127.0.0.1` 仅允许本地内网访问 10080 端口以提升安全性。
+> 启用反向代理后，可在 `.env` 中设置 `SERVERFULL_DISABLE_HTTPS=true` 停用内置的 10443 HTTPS 监听器，也可设置 `SERVERFULL_HOST=127.0.0.1` 将 10080 端口限制为本地回环访问。
 
-### 方案 1：Caddy 反向代理配置 (推荐首选)
+### 方案 1：Caddy 反向代理配置 (推荐)
 
-Caddy 原生支持自动申请和续期 Let's Encrypt / ZeroSSL 证书，并在 UDP 443 端口开启 HTTP/3 (QUIC) 支持，同时兼容 HTTP/2。下面这份精简配置**同时支持直连与 Cloudflare Proxy（小黄云）+ Caddy 多级代理**，无需在配置中硬编码 CDN IP 段，编辑 `/etc/caddy/Caddyfile`：
+Caddy 自动申请和续期 Let's Encrypt / ZeroSSL 证书，并在 UDP 443 端口启用 HTTP/3 (QUIC)，同时兼容 HTTP/2。以下配置**同时支持直连与 Cloudflare Proxy + Caddy 多级代理**，无需硬编码 CDN IP 段。编辑 `/etc/caddy/Caddyfile`：
 
 ```caddy
 dns.example.com {
@@ -281,13 +281,13 @@ sudo nginx -t && sudo systemctl reload nginx
 ```
 
 > [!NOTE]
-> **透传客户端真实 IP**：务必在反向代理中正确传递 `X-Real-IP` 和 `X-Forwarded-For` 请求头，确保 DNS Worker 在查询日志审计、地理位置解析及速率限制中能够精准识别客户端真实 IP，而非反向代理的 `127.0.0.1`。
+> **透传客户端真实 IP**：在反向代理中正确传递 `X-Real-IP` 和 `X-Forwarded-For` 请求头，确保 DNS Worker 在查询日志审计、地理位置解析与速率限制中准确识别客户端真实 IP，而非反向代理的 `127.0.0.1`。
 
 ---
 
 ## 系统维护与出厂重置
 
-若需要将系统完全重置为初始状态，可使用 `reset` 命令：
+如需将系统重置为默认状态，可执行 `reset` 命令：
 
 ```bash
 # 交互式重置（需要终端二次输入 yes 确认）

@@ -5,13 +5,13 @@ sidebar:
   order: 2
 ---
 
-DNS Worker utilizes a shared core pipeline with a dual runtime engine architecture, supporting both Serverless deployment on Cloudflare Workers edge network and Serverfull daemon operation on standalone servers/VPS. The system covers universal DNS protocol resolution, partitioned bloom filter rule evaluation, post-quantum end-to-end encryption (PQC E2EE), and client-side local-first (Local-First OPFS) telemetry analysis.
+DNS Worker shares a unified core pipeline across two runtime engines: Serverless deployment on Cloudflare Workers and Serverfull daemon execution on standalone hosts/VPS. It integrates multi-protocol DNS resolution, partitioned Bloom filter evaluation, post-quantum end-to-end encryption (PQC E2EE), and client-side Local-First (OPFS) telemetry analysis.
 
 ---
 
 ## Architecture Topology
 
-Through an adaptive runtime abstraction layer, the same resolution pipeline runs across both edge serverless environments and dedicated host environments.
+An adaptive runtime abstraction layer runs the same resolution pipeline across edge serverless and dedicated host environments.
 
 ### Dual-Engine Unified Topology
 
@@ -160,10 +160,10 @@ Arbitrates whether a domain query is permitted, rewritten, or blocked:
 
 - **Five-Tier Cascade Hybrid Pipeline**:
   1. **Tier 1: Local Custom Rules**: Evaluates user-defined `ALLOW`, `REDIRECT`, and `BLOCK` rules with configurable exact-domain or subdomain matching (`src/lib/filtering.ts`).
-  2. **Tier 2: External List Exceptions (`@@`)**: Evaluates exceptions in memory via $O(1)$ hash sets with hierarchical parent-walk fallback so allowlisted external rules bypass blocks safely.
+  2. **Tier 2: External List Exceptions (`@@`)**: Evaluates exceptions in memory via $O(1)$ hash sets with hierarchical parent-walk fallback so allowlisted external rules bypass blocks.
   3. **Tier 3: External List DNS Rewrites (`$dnsrewrite`)**: Evaluates synthetic DNS rewrite responses (`A`, `AAAA`, `CNAME`, `TXT`, etc.) for targeted domain overrides, or routes blocking rewrites through the active block handler.
   4. **Tier 4: Dual-State Prefix-Encoded Bloom Filter**: Evaluates compiled external blocklists in microseconds, distinguishing exact domain entries from wildcard domain entries with the `||` prefix to avoid unintended subdomain blocking.
-  5. **Tier 5: Regex & Complex Pattern Pool**: Evaluates complex wildcards and regular expressions (`/regex/`) using an apex-domain index to avoid linear scanning penalties, bounded by `MAX_REGEX_RULES=1000`.
+  5. **Tier 5: Regex & Complex Pattern Pool**: Evaluates complex wildcards and regular expressions (`/regex/`) using an apex-domain index to avoid linear scans, bounded by `MAX_REGEX_RULES=1000`.
 - **Rule Sync Pipeline (`src/utils/sync/`)**: Downloads blocklist sources, cleans syntax, performs Punycode conversion, deduplicates, and compiles dual-state Bloom bitsets and AdGuard payload rules into the database. Supports global periodic sync with cooperative event-loop yielding (`10ms` slices) and manual single-list or full-profile synchronization.
 
 ### 3. Core Resolver & Upstream Router Layer

@@ -1,17 +1,17 @@
 ---
 title: Upstreams & Network Architecture
-description: Upstream DNS resolution engines, ECH privacy fronting, GeoIP split-routing, and complete network environment variables reference.
+description: Upstream DNS resolution transports, ECH response injection, EDNS Client Subnet forwarding, and network environment variables.
 sidebar:
   order: 2
 ---
 
-DNS Worker acts as an intelligent intermediary and privacy shield between client devices and recursive root nameservers. This document details the upstream resolution pipeline, Encrypted Client Hello (ECH) protection, GeoIP intelligence, and network-related configuration variables.
+DNS Worker forwards client queries to upstream recursive resolvers over DoH, DoT, or TCP. This document describes the upstream resolution pipeline, Encrypted Client Hello (ECH) response injection, EDNS Client Subnet (ECS) forwarding, and network configuration variables.
 
 ---
 
 ## 1. Upstream Resolution Engine
 
-DNS Worker supports high-concurrency recursive query forwarding over multiple modern transport protocols:
+DNS Worker supports concurrent recursive query forwarding across multiple transport protocols:
 
 ```mermaid
 flowchart TD
@@ -60,16 +60,14 @@ For client devices querying **HTTPS (Type 65)** or **SVCB (Type 64)** records on
 
 ## 3. GeoIP & EDNS Client Subnet (ECS)
 
-To prevent Content Delivery Networks (CDNs) from routing users to distant edge nodes, DNS Worker supports intelligent EDNS Client Subnet (ECS) forwarding:
-- **Subnet Precision**: Forwards truncated `/24` (IPv4) or `/48` (IPv6) client subnets to authoritative nameservers, preserving geographical routing accuracy without exposing user IP addresses.
-
----
+To preserve geographic CDN routing, DNS Worker supports EDNS Client Subnet (ECS) forwarding:
+- **Subnet Precision**: Forwards truncated `/24` (IPv4) or `/48` (IPv6) client subnets to upstream resolvers without exposing full client IP addresses.
 
 ---
 
 ## 4. Network Configuration: Serverless vs Serverfull
 
-Because Cloudflare Workers runs on an edge serverless runtime while Serverfull mode runs directly on a host operating system, network parameters differ significantly between `wrangler.toml` and `.env.serverfull`.
+Because Cloudflare Workers runs on a serverless edge runtime while Serverfull mode binds host OS sockets directly, network parameters differ between `wrangler.toml` and `.env.serverfull`.
 
 | Network Parameter | Serverless (`wrangler.toml`) | Serverfull (`.env.serverfull`) | Architectural Difference |
 | :--- | :--- | :--- | :--- |

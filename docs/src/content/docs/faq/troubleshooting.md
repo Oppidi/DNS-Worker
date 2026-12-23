@@ -68,7 +68,7 @@ Under `systemd`, the generated unit uses `EnvironmentFile=-/etc/dns-worker/.env`
 DNS resolution succeeds on the client using its DoH URL or DoT hostname, yet custom block rules do not trigger and no queries appear under **Logs**.
 
 ### Root Cause
-Access Points are decoupled from Profiles. If an Access Point is in the **Unbound** (`profile_id = null`) state—for example after creating an unbound device or deleting its previously bound Profile—queries deliberately fall back to `FAIL_OPEN_UPSTREAM` with zero filtering and zero logging to prevent network outages.
+Access Points are decoupled from Profiles. If an Access Point is in the **Unbound** (`profile_id = null`) state—for example after creating an unbound device or deleting its previously bound Profile—queries fall back to `FAIL_OPEN_UPSTREAM` without filtering or logging to prevent network outages.
 
 ### Solution
 Open **Access Points > Manage** (`/access-points/manage`), locate the device card, and select a target Profile from the **Bound Profile** dropdown.

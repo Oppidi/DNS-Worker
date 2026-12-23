@@ -20,24 +20,24 @@ description: 在 Linux / macOS / Windows 物理機或 VPS 上使用 Node.js / Bu
 
 ## CLI 模式 (npm，推薦)
 
-通過 npm 獨立執行 DNS Worker 直接執行在宿主機作業系統上，具備低記憶體佔用與原生網路 I/O 能力，並自帶跨平臺系統服務管理器，可便捷完成守護程序註冊、開機自啟與配置管理。
+通過 npm 部署 DNS Worker 直接執行在宿主機作業系統上，記憶體佔用低並支援原生網路 I/O；內建的跨平台服務管理器提供守護程序註冊、開機自啟與配置管理功能。
 
-### 1. 全域性安裝與快速啟動
+### 1. 全域安裝與快速啟動
 
-通過 npm 進行全域性安裝並啟動：
+通過 npm 進行全域安裝並啟動：
 
 ```bash
-# 全局安装 CLI
+# 全域安裝 CLI（系統目錄報 EACCES 時加 sudo）
 npm install -g dns-worker
 
-# 生成标准默认 .env 配置文件模板
-dns-worker config init
+# 產生標準預設 .env 設定檔範本（Linux 下寫入 /etc/dns-worker/.env）
+sudo dns-worker config init
 
-# 启动服务
-dns-worker
+# 啟動服務（Linux/macOS 需 sudo 繫結 53/853 特權埠；Windows 使用管理員終端）
+sudo dns-worker
 ```
 
-或者無需全域性安裝，直接通過 `npx` 試用執行：
+或者無需全域安裝，直接通過 `npx` 試用執行：
 
 ```bash
 npx dns-worker
@@ -50,41 +50,41 @@ npx dns-worker
 DNS Worker CLI 內建了常用運維管理指令：
 
 ```bash
-# 查看服务运行时状态与数据库健康度
+# 檢視服務執行時狀態與資料庫健康度
 dns-worker status
 
-# 查看、初始化、编辑器打开或补全同步配置文件
+# 檢視、初始化、編輯器開啟或補全同步設定檔
 dns-worker config show
 dns-worker config init
 dns-worker config edit
 dns-worker config sync
 
-# 查看当前活跃的 ECH 密钥配置与外层 SNI 域名
+# 檢視目前活躍的 ECH 金鑰配置與外層 SNI 網域
 dns-worker ech
 
-# 选择运行时引擎或多 Worker 并发进程数
+# 選擇執行時引擎或多 Worker 併發程序數
 dns-worker --runtime auto --workers 2
 
-# 恢复默认 .env 配置并清空数据库（出厂重置）
+# 恢復預設 .env 配置並清空資料庫（出廠重置）
 dns-worker reset
 ```
 
-### 3. 一鍵註冊為常駐後臺服務
+### 3. 註冊為常駐後臺服務
 
-為保證伺服器開機自啟並在崩潰時自動拉起重啟，可一鍵註冊為系統後臺常駐服務：
+為保證開機自啟並在崩潰後自動重啟，可將其註冊為系統後臺服務：
 
 - **Linux (systemd)**：
   ```bash
-  # 一键安装为 systemd 守护进程
+  # 安裝為 systemd 守護程序
   sudo dns-worker service install
 
-  # 启动并查看状态
+  # 啟動並檢視狀態
   sudo dns-worker service start
   sudo dns-worker service status
   ```
 - **Windows (計劃任務)**：
   ```powershell
-  # 以管理员身份安装计划任务服务
+  # 以系統管理員身分安裝排程工作服務
   dns-worker service install
   dns-worker service status
   ```
@@ -98,25 +98,25 @@ dns-worker reset
 DNS Worker 在獨立執行時自動維護標準持久化儲存目錄：
 
 - **Linux**：
-  - 配置目錄：`/etc/dns-worker/.env`（非 root 使用者無寫許可權時自動回退至 `~/.config/dns-worker/.env`）
-  - 資料目錄：`/var/lib/dns-worker/dns_worker.sqlite`（非 root 使用者無寫許可權時自動回退至 `~/.local/share/dns-worker/dns_worker.sqlite`）
+  - 配置目錄：`/etc/dns-worker/.env`（非 root 使用者無寫入權限時自動回退至 `~/.config/dns-worker/.env`）
+  - 資料目錄：`/var/lib/dns-worker/dns_worker.sqlite`（非 root 使用者無寫入權限時自動回退至 `~/.local/share/dns-worker/dns_worker.sqlite`）
 - **macOS**：
   - 配置與資料目錄：`~/Library/Application Support/DNS-Worker/`（`.env` 與 `dns_worker.sqlite`）
 - **Windows**：
   - 配置與資料目錄：`%ProgramData%\DNS-Worker\`（如 `C:\ProgramData\DNS-Worker\.env`）
 
-啟動時，DNS Worker 僅載入**唯一一個最高優先順序生效的 `.env` 檔案**（按 `--db` 同級 `.env` -> 當前工作目錄 `./.env` -> 平臺預設路徑順序匹配），並在版本升級後自動按配置塊補全缺失的新模板欄位，不會覆蓋現有配置值。您可以通過 CLI 管理配置：
+啟動時，DNS Worker 僅載入**唯一一個最高優先順序生效的 `.env` 檔案**（按 `--db` 同級 `.env` -> 當前工作目錄 `./.env` -> 平台預設路徑順序匹配），並在版本升級後自動按配置塊補全缺失的新範本欄位，不會覆蓋現有配置值。您可以通過 CLI 管理配置：
 ```bash
-# 查看当前生效的配置路径与 Loaded Config Files 摘要
+# 檢視目前生效的配置路徑與 Loaded Config Files 摘要
 dns-worker config show
 
-# 使用系统默认编辑器（$VISUAL / $EDITOR / nano / vi / notepad）打开生效配置文件
+# 使用系統預設編輯器（$VISUAL / $EDITOR / nano / vi / notepad）開啟生效設定檔
 dns-worker config edit
 
-# 手动补全缺失配置块，或使用 --dry-run 预览待追加项
+# 手動補全缺失配置區塊，或使用 --dry-run 預覽待追加項
 dns-worker config sync --dry-run
 
-# 生成标准默认 .env 模板
+# 產生標準預設 .env 範本
 dns-worker config init
 ```
 
@@ -124,11 +124,11 @@ dns-worker config init
 
 ## 容器化部署 (Docker，Beta)
 
-DNS Worker 提供官方容器映象構建流程，基於 **Bun LTS** (`oven/bun:1-slim`) 輕量基底映象構建，映象體積精簡。
+DNS Worker 提供基於 **Bun LTS** (`oven/bun:1-slim`) 基礎映像的官方容器建置流程。
 
 ### Docker 執行示例
 
-以後臺分離模式執行容器，對映埠並掛載持久化資料、配置與 TLS 證書卷：
+以後臺分離模式執行容器，映射埠並掛載持久化資料、配置與 TLS 證書卷：
 
 ```bash
 docker run -d \
@@ -148,7 +148,7 @@ docker run -d \
 > [!TIP]
 > **HTTPS 自動重定向與證書目錄提示**：生產環境中不建議直接通過純 HTTP 埠訪問。當將 `fullchain.pem` 與 `privkey.pem` 直接掛載到 `/etc/ssl/dns-worker`（或若掛載整個 `/etc/letsencrypt` 目錄時，通過 `SERVERFULL_TLS_CERT_PATH` 與 `SERVERFULL_TLS_KEY_PATH` 顯式指向 `live/<domain>/` 下的檔案）後，DNS Worker 將自動啟用 443 埠的 HTTPS 服務，並將 80 埠 HTTP 請求重定向至 HTTPS（`301`/`307`）。由於 Certbot 的 `live/<domain>/privkey.pem` 通常是指向 `archive/` 的符號連結，若掛載整棵目錄請改為 `-v /etc/letsencrypt:/etc/letsencrypt:ro` 並顯式配置 `SERVERFULL_TLS_*_PATH`。
 
-### 埠與資料卷對映規範
+### 埠與資料卷映射規範
 
 - **網路埠**：
   - `53:53/udp` 與 `53:53/tcp`：經典 DNS（RFC 1035）
@@ -164,19 +164,19 @@ docker run -d \
 
 ## 埠與網路配置
 
-在 `.env` 中可自由指定監聽的埠和繫結地址：
+在 `.env` 中指定監聽埠與綁定地址：
 
 ```ini
-# 绑定主机地址（默认 0.0.0.0 监听所有接口，或设为 127.0.0.1 仅限本地访问）
+# 綁定主機位址（預設 0.0.0.0 監聽所有介面，或設為 127.0.0.1 僅限本地存取）
 SERVERFULL_HOST=0.0.0.0
 
-# 端口配置
+# 連接埠配置
 SERVERFULL_UDP_PORT=53
 SERVERFULL_DOT_PORT=853
 SERVERFULL_HTTP_PORT=10080
 SERVERFULL_HTTPS_PORT=10443
 
-# 是否禁用特定服务
+# 是否停用特定服務
 SERVERFULL_DISABLE_HTTPS=false
 ```
 
@@ -187,18 +187,18 @@ SERVERFULL_DISABLE_HTTPS=false
 除監聽埠與 TLS 證書路徑外，`.env` 還支援解析兜底、配額保留及可選演示開關等配置：
 
 ```ini
-# 未绑定接入点（profile_id = null）或紧急降级时使用的兜底上游解析器
+# 未綁定接入點（profile_id = null）或緊急降級時使用的兜底上游解析器
 FAIL_OPEN_UPSTREAM=tls://no-ads-malware-typo.freedns.controld.com
 
-# 配额、保留策略与内存 DNS 缓存上限
+# 配額、保留策略與記憶體 DNS 快取上限
 MAX_PROFILES_PER_USER=10
 MAX_ACCESS_POINTS_PER_PROFILE=100
 MAX_LOG_RETENTION_DAYS=360
 DNS_CACHE_SIZE=20000
 
-# 演示模式开关（环境变量名须保持全大写）
-# 开启后页眉切换为演示状态标签、屏蔽真实网络遥测、统一替换域名为 DEMO_DOMAIN，
-# 并自动填充多设备接入点、规则、外部列表、示例日志以及全时间窗口统计数据。
+# 演示模式開關（環境變數名須保持全大寫）
+# 開啟後頁首切換為演示狀態標籤、遮蔽真實網路遙測、統一替換網域為 DEMO_DOMAIN，
+# 並自動填充多裝置接入點、規則、外部列表、示例日誌以及全時間視窗統計資料。
 DEMO_MODE=false
 DEMO_DOMAIN=dns.worker.domain
 ```
@@ -207,14 +207,14 @@ DEMO_DOMAIN=dns.worker.domain
 
 ## 使用 Caddy 或 Nginx 反向代理 HTTP（10080 埠）
 
-在實際生產部署中，除了直接暴露 `10080` 埠或在 DNS Worker 內部配置證書監聽 `10443`（HTTPS）外，**強烈推薦使用 Caddy 或 Nginx 等成熟的反向代理服務**置於 DNS Worker 前端。由反向代理統一監聽標準 `443` 埠並處理自動化 SSL 證書申請與續期，隨後將流量轉發至內網 `http://127.0.0.1:10080`。
+在生產部署中，相比直接暴露 `10080` 埠或在 DNS Worker 內部監聽 `10443`（HTTPS），**建議在 DNS Worker 前端部署 Caddy 或 Nginx 等反向代理**，由反向代理統一監聽 `443` 埠並自動處理 TLS 證書簽發與續期，再將流量轉發至 `http://127.0.0.1:10080`。
 
 > [!TIP]
-> 啟用反向代理後，可在 `.env` 中設定 `SERVERFULL_DISABLE_HTTPS=true` 停用內建的 10443 HTTPS 監聽器以節省資源，亦可設定 `SERVERFULL_HOST=127.0.0.1` 僅允許本地內網訪問 10080 埠以提升安全性。
+> 啟用反向代理後，可在 `.env` 中設定 `SERVERFULL_DISABLE_HTTPS=true` 停用內建的 10443 HTTPS 監聽器，亦可設定 `SERVERFULL_HOST=127.0.0.1` 將 10080 埠限制為本地回環存取。
 
-### 方案 1：Caddy 反向代理配置 (推薦首選)
+### 方案 1：Caddy 反向代理配置 (推薦)
 
-Caddy 原生支援自動申請和續期 Let's Encrypt / ZeroSSL 證書，並在 UDP 443 埠開啟 HTTP/3 (QUIC) 支援，同時相容 HTTP/2。下面這份精簡配置**同時支援直連與 Cloudflare Proxy（小黃雲）+ Caddy 多級代理**，無需在配置中硬編碼 CDN IP 段，編輯 `/etc/caddy/Caddyfile`：
+Caddy 自動申請和續期 Let's Encrypt / ZeroSSL 證書，並在 UDP 443 埠啟用 HTTP/3 (QUIC)，同時相容 HTTP/2。以下配置**同時支援直連與 Cloudflare Proxy + Caddy 多級代理**，無需硬編碼 CDN IP 段。編輯 `/etc/caddy/Caddyfile`：
 
 ```caddy
 dns.example.com {
@@ -257,7 +257,7 @@ server {
     ssl_certificate /etc/letsencrypt/live/dns.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/dns.example.com/privkey.pem;
 
-    # DoH 与 Web 控制面板反向代理
+    # DoH 與 Web 控制面板反向代理
     location / {
         proxy_pass http://127.0.0.1:10080;
         proxy_http_version 1.1;
@@ -268,7 +268,7 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Http-Version $server_protocol;
 
-        # WebSocket 支持（管理面板实时通信）
+        # WebSocket 支援（管理面板即時通訊）
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
     }
@@ -281,19 +281,19 @@ sudo nginx -t && sudo systemctl reload nginx
 ```
 
 > [!NOTE]
-> **透傳客戶端真實 IP**：務必在反向代理中正確傳遞 `X-Real-IP` 和 `X-Forwarded-For` 請求頭，確保 DNS Worker 在查詢日誌審計、地理位置解析及速率限制中能夠精準識別客戶端真實 IP，而非反向代理的 `127.0.0.1`。
+> **透傳客戶端真實 IP**：在反向代理中正確傳遞 `X-Real-IP` 和 `X-Forwarded-For` 請求頭，確保 DNS Worker 在查詢日誌審計、地理位置解析與速率限制中準確識別客戶端真實 IP，而非反向代理的 `127.0.0.1`。
 
 ---
 
 ## 系統維護與出廠重置
 
-若需要將系統完全重置為初始狀態，可使用 `reset` 命令：
+如需將系統重置為預設狀態，可執行 `reset` 命令：
 
 ```bash
-# 交互式重置（需要终端二次输入 yes 确认）
+# 互動式重置（需要終端再次輸入 yes 確認）
 dns-worker reset
 
-# 自动化/脚本强制重置（跳过确认）
+# 自動化/腳本強制重置（跳過確認）
 dns-worker reset --force
 ```
 

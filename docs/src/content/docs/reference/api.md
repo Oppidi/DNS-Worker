@@ -205,7 +205,7 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 | `POST` | `/api/account/e2ee/wrap` | Bearer + CSRF | Stores an additional Passkey PRF-wrapped key copy. |
 | `POST` | `/api/account/e2ee/wrap-recovery` | Bearer + CSRF | Stores a recovery-key-wrapped key copy. |
 | `POST` | `/api/account/e2ee/enable` | Bearer + CSRF | Activates E2EE enforcement on the account. |
-| `DELETE` | `/api/account/e2ee` | Bearer + CSRF | Disables account E2EE (`?purge=true` purges key rows; `DELETE /api/account/e2ee/keys` works as an alias). |
+| `DELETE` | `/api/account/e2ee` | Bearer + CSRF | Disables account E2EE (`?purge=true` deletes key rows; `DELETE /api/account/e2ee/keys` works as an alias). |
 
 ---
 

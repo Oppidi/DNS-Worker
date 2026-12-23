@@ -5,55 +5,55 @@ sidebar:
   order: 2
 ---
 
-DNS Worker 採用統一業務核心與雙執行時引擎架構，支援在 Cloudflare Workers 邊緣網路以 Serverless 模式執行，或在獨立伺服器/VPS 以 Serverfull 守護程序模式執行。系統覆蓋 DNS 全協議棧解析、分塊布隆規則過濾、後量子端到端加密（PQC E2EE）以及前端本地優先（Local-First OPFS）資料分析。
+DNS Worker 採用統一業務核心與雙執行時期引擎架構，支援在 Cloudflare Workers 邊緣網路以 Serverless 模式執行，或在獨立伺服器/VPS 以 Serverfull 守護程序模式執行。系統覆蓋多協議 DNS 解析、分塊布隆規則過濾、後量子端到端加密（PQC E2EE）以及前端本地優先（Local-First OPFS）資料分析。
 
 ---
 
 ## 架構拓撲
 
-系統通過執行時環境適配層，將同一套核心解析管道部署於邊緣無伺服器計算環境與獨立主機環境。
+執行時期環境適配層使同一套核心解析管道可部署於邊緣無伺服器環境與獨立主機環境。
 
 ### 雙引擎統一拓撲
 
 ```mermaid
 flowchart TD
-    subgraph Clients["客户端接入层"]
-        C1["传统网络设备 (UDP 53)"]
+    subgraph Clients["客戶端接入層"]
+        C1["傳統網路裝置 (UDP 53)"]
         C2["Android 私密 DNS (DoT 853)"]
-        C3["现代浏览器与操作系统 (DoH 443)"]
+        C3["現代瀏覽器與作業系統 (DoH 443)"]
     end
 
-    subgraph DualEngine["双引擎运行时网关"]
-        subgraph Serverfull["Serverfull 独立主机 (Node.js / Bun)"]
-            SF_UDP["UDP / TCP 53 Socket 服务"]
-            SF_DOT["DoT 853 TLS 服务 (SNI 动态分流)"]
+    subgraph DualEngine["雙引擎執行時期閘道"]
+        subgraph Serverfull["Serverfull 獨立主機 (Node.js / Bun)"]
+            SF_UDP["UDP / TCP 53 Socket 服務"]
+            SF_DOT["DoT 853 TLS 服務 (SNI 動態分流)"]
             SF_HTTP["嵌入式 HTTP/1.1 & HTTP/2 (DoH & 管理面板)"]
         end
 
-        subgraph Serverless["Cloudflare Workers 边缘网络"]
+        subgraph Serverless["Cloudflare Workers 邊緣網路"]
             CF_FETCH["Worker Fetch Ingress (DoH & REST API)"]
-            CF_CRON["Cron Trigger (规则同步与维护)"]
+            CF_CRON["Cron Trigger (規則同步與維護)"]
         end
     end
 
-    subgraph Pipeline["统一核心业务管道"]
-        CACHE["响应缓存 (PASS TTL Cache)"]
-        FILTER["规则引擎 (精确匹配 / 通配符 / 分块布隆)"]
-        ECS["ECS 智能注入与隐私脱敏 (/24 & /48)"]
-        RESOLVER["上游解析调度器 (DoH / DoT / TCP / Stamped)"]
+    subgraph Pipeline["統一核心業務管道"]
+        CACHE["回應快取 (PASS TTL Cache)"]
+        FILTER["規則引擎 (精確匹配 / 萬用字元 / 分塊布隆)"]
+        ECS["ECS 注入與脫敏 (/24 & /48)"]
+        RESOLVER["上游解析排程器 (DoH / DoT / TCP / Stamped)"]
     end
 
-    subgraph Storage["持久化与安全存储层"]
-        DB["数据库抽象层 (Cloudflare D1 / Turso libSQL / 原生 SQLite)"]
-        SECU["双层信封加密体系 (System KEK)"]
-        PQC_STORE["后量子零知识加密存储 (ML-KEM-1024 密文)"]
+    subgraph Storage["持久化與安全儲存層"]
+        DB["資料庫抽象層 (Cloudflare D1 / Turso libSQL / 原生 SQLite)"]
+        SECU["雙層信封加密體系 (System KEK)"]
+        PQC_STORE["後量子零知識加密儲存 (ML-KEM-1024 密文)"]
     end
 
-    subgraph Frontend["前端本地优先分析架构"]
-        WORKER["后台独立线程 (Web Worker)"]
-        WASM_DB["WebAssembly 编译版 SQLite 数据库"]
-        OPFS["原生 OPFS 私有文件系统"]
-        DECRYPT["客户端 ML-KEM-1024 零知识解密核心 (WebAuthn 授权)"]
+    subgraph Frontend["前端本地優先分析架構"]
+        WORKER["背景獨立執行緒 (Web Worker)"]
+        WASM_DB["WebAssembly 編譯版 SQLite 資料庫"]
+        OPFS["原生 OPFS 私有檔案系統"]
+        DECRYPT["客戶端 ML-KEM-1024 零知識解密核心 (WebAuthn 授權)"]
     end
 
     C1 --> SF_UDP
@@ -71,8 +71,8 @@ flowchart TD
     FILTER --> ECS
     ECS --> RESOLVER
 
-    Pipeline -->|"异步缓冲写入"| Storage
-    Storage -->|"增量日志拉取"| Frontend
+    Pipeline -->|"非同步緩衝寫入"| Storage
+    Storage -->|"增量日誌拉取"| Frontend
 
     WORKER --- WASM_DB
     WASM_DB --- OPFS
@@ -83,106 +83,106 @@ flowchart TD
 
 ### 程式碼工程結構
 
-專案程式碼按職責劃分為核心執行時、前端互動介面、資料庫版本遷移與自動化測試套件：
+專案程式碼按職責劃分為核心執行時期、前端互動介面、資料庫版本遷移與自動化測試套件：
 
 ```text
 DNS-Worker/
-├── src/                               # 核心后端逻辑（Serverless 与 Serverfull 共享）
-│   ├── index.ts                       # Cloudflare Workers 入口与计划任务调度
-│   ├── router/                        # HTTP 请求路由层（API 鉴权门控、静态资源/HTML 配置注入、运行时就绪检查）
-│   ├── api/                           # RESTful 与 WebSocket API 路由分层
-│   │   ├── accessPoints.ts            # 用户级接入点管理与动态 Profile 绑定切换接口
-│   │   ├── auth/                      # 认证子模块（Turnstile 验证、锁定屏、密码找回）
-│   │   ├── account/                   # 账户管理（个人资料、安全凭据、WebAuthn、E2EE 设置）
-│   │   ├── profiles/                  # 策略配置级接口（规则集配置、审计日志、实时 WebSocket 流及兼容接入点查询）
-│   │   ├── doh.ts                     # RFC 8484 DoH 标准请求处理器
-│   │   └── system.ts                  # 系统设置与状态端点
-│   ├── pipeline/                      # DNS 解析管线核心（缓存、过滤判定、ECS 注入、上游调度）
-│   ├── models/                        # 数据访问层与实体模型（Profile、Rule、List、KEM Key、Session 等）
-│   ├── lib/                           # 核心安全与数据库适配库
-│   │   ├── turso/                     # Turso / libSQL Hrana v2 协议适配层
-│   │   ├── crypto/                    # 密码学套件与可配置周期 KEM DEK 动态轮换管理
-│   │   └── webauthn/                  # FIDO2 / WebAuthn 挑战与验签
-│   ├── serverfull/                    # 独立服务器守护进程（UDP 53、DoT 853、嵌入式 HTTP、CLI 与系统服务）
-│   └── utils/                         # 工具库（DNS 编解码、ECH 编解码、规则拉取清洗、布隆编译器等）
+├── src/                               # 核心後端邏輯（Serverless 與 Serverfull 共享）
+│   ├── index.ts                       # Cloudflare Workers 入口與排程任務
+│   ├── router/                        # HTTP 請求路由層（API 鑑權閘控、靜態資源/HTML 設定注入、執行時期就緒檢查）
+│   ├── api/                           # RESTful 與 WebSocket API 路由分層
+│   │   ├── accessPoints.ts            # 使用者級接入點管理與動態 Profile 繫結切換介面
+│   │   ├── auth/                      # 認證子模組（Turnstile 驗證、鎖定畫面、密碼找回）
+│   │   ├── account/                   # 帳號管理（個人資料、安全憑證、WebAuthn、E2EE 設定）
+│   │   ├── profiles/                  # 策略配置級介面（規則集設定、審計日誌、即時 WebSocket 流及相容接入點查詢）
+│   │   ├── doh.ts                     # RFC 8484 DoH 標準請求處理器
+│   │   └── system.ts                  # 系統設定與狀態端點
+│   ├── pipeline/                      # DNS 解析管線核心（快取、過濾判定、ECS 注入、上游排程）
+│   ├── models/                        # 資料存取層與實體模型（Profile、Rule、List、KEM Key、Session 等）
+│   ├── lib/                           # 核心安全與資料庫適配庫
+│   │   ├── turso/                     # Turso / libSQL Hrana v2 協議適配層
+│   │   ├── crypto/                    # 密碼學套件與可設定週期 KEM DEK 動態輪換管理
+│   │   └── webauthn/                  # FIDO2 / WebAuthn 挑戰與驗簽
+│   ├── serverfull/                    # 獨立伺服器守護程序（UDP 53、DoT 853、嵌入式 HTTP、CLI 與系統服務）
+│   └── utils/                         # 工具庫（DNS 編解碼、ECH 編解碼、規則拉取清洗、布隆編譯器等）
 │
-├── web/                               # 本地优先前端单页面应用 (React + TypeScript + Vite)
-│   └── src/                           # 前端源码目录
-│       ├── components/                # 通用 UI 与业务组件（登录、注册向导、部署模式、锁屏等）
-│       ├── config/                    # 前端运行时配置与常量定义
-│       ├── hooks/                     # 全局复用 React Hooks（认证态、E2EE、Turnstile 等）
-│       ├── i18n/                      # 国际化配置与多语言词条（locales/）
-│       ├── layouts/                   # 页面布局骨架（侧边栏、移动端导航与响应式容器）
-│       ├── routes/                    # 前端路由定义与权限守卫
-│       ├── services/                  # 前端核心领域服务层
-│       │   ├── e2ee/                  # 浏览器端 CNSA 2.0 ML-KEM-1024 / 历史密钥与解密服务
-│       │   └── localDb/               # 本地优先 SQLite 领域服务（Worker 通信、增量同步、分析查询、存储维护）
-│       ├── types/                     # 前端 TypeScript 类型与接口定义
-│       ├── utils/                     # 前端通用工具函数
-│       ├── views/                     # 页面级业务视图目录
-│       │   ├── AccessPointsManageView/ # 用户级接入点管理（创建、重命名、密钥轮换、Profile 绑定切换）
-│       │   ├── AccountView/           # 账户安全、会话管理、WebAuthn/TOTP 与 E2EE 设置
-│       │   ├── AnalyticsView/         # 多维统计图表、Top 域名与流量趋势分析
-│       │   ├── DashboardHomeView/     # Profiles Collections 集合页（创建、导入、重命名与切换）
-│       │   ├── DeploymentGuideView/   # 接入与部署指引页面
-│       │   ├── FilteringView/         # 外部订阅过滤列表管理与同步状态
-│       │   ├── LogsView/              # 实时/本地查询日志流、检索、导出与解密展示
-│       │   ├── RulesView/             # 自定义过滤与 DNS 重写规则管理
-│       │   ├── SettingsView/          # Profile 策略参数、隐私与危险操作设置
-│       │   ├── SetupView/             # 默认首页与客户端接入向导（DoH / DoT / Apple 描述文件 / 路由器配置）
-│       │   ├── SystemView/            # 系统级配置与管理员控制台
-│       │   └── NotFoundView/          # 404 兜底页面
-│       ├── service-worker/            # PWA Service Worker（静态资源与受控缓存策略）
-│       ├── webmcp/                    # 浏览器 WebMCP 工具桥接、安全门禁与业务工具组
-│       └── web-worker/                # 后台 Web Worker（sqlite/ OPFS + e2eeCrypto.worker.ts）
+├── web/                               # 本地優先前端單頁面應用 (React + TypeScript + Vite)
+│   └── src/                           # 前端原始碼目錄
+│       ├── components/                # 通用 UI 與業務元件（登入、註冊精靈、部署模式、鎖定畫面等）
+│       ├── config/                    # 前端執行時期設定與常數定義
+│       ├── hooks/                     # 全域複用 React Hooks（認證態、E2EE、Turnstile 等）
+│       ├── i18n/                      # 國際化設定與多語言詞條（locales/）
+│       ├── layouts/                   # 頁面佈局骨架（側邊欄、行動端導覽與響應式容器）
+│       ├── routes/                    # 前端路由定義與權限守衛
+│       ├── services/                  # 前端核心領域服務層
+│       │   ├── e2ee/                  # 瀏覽器端 CNSA 2.0 ML-KEM-1024 / 歷史金鑰與解密服務
+│       │   └── localDb/               # 本地優先 SQLite 領域服務（Worker 通訊、增量同步、分析查詢、儲存維護）
+│       ├── types/                     # 前端 TypeScript 型別與介面定義
+│       ├── utils/                     # 前端通用工具函式
+│       ├── views/                     # 頁面級業務檢視目錄
+│       │   ├── AccessPointsManageView/ # 使用者級接入點管理（建立、重新命名、金鑰輪換、Profile 繫結切換）
+│       │   ├── AccountView/           # 帳號安全、工作階段管理、WebAuthn/TOTP 與 E2EE 設定
+│       │   ├── AnalyticsView/         # 多維統計圖表、Top 域名與流量趨勢分析
+│       │   ├── DashboardHomeView/     # Profiles Collections 集合頁（建立、匯入、重新命名與切換）
+│       │   ├── DeploymentGuideView/   # 接入與部署指引頁面
+│       │   ├── FilteringView/         # 外部訂閱過濾列表管理與同步狀態
+│       │   ├── LogsView/              # 即時/本地查詢日誌流、檢索、匯出與解密展示
+│       │   ├── RulesView/             # 自訂過濾與 DNS 重寫規則管理
+│       │   ├── SettingsView/          # Profile 策略參數、隱私與危險操作設定
+│       │   ├── SetupView/             # 預設首頁與客戶端接入精靈（DoH / DoT / Apple 描述檔 / 路由器設定）
+│       │   ├── SystemView/            # 系統級設定與管理員控制台
+│       │   └── NotFoundView/          # 404 兜底頁面
+│       ├── service-worker/            # PWA Service Worker（靜態資源與受控快取策略）
+│       ├── webmcp/                    # 瀏覽器 WebMCP 工具橋接、安全閘禁與業務工具組
+│       └── web-worker/                # 背景 Web Worker（sqlite/ OPFS + e2eeCrypto.worker.ts）
 │
-├── migrations/                        # 版本化 SQL 数据库结构迁移脚本
-└── test/                              # 自动化测试矩阵（Turnstile 门控、Turso 协议、Serverfull 守护进程集成测试）
+├── migrations/                        # 版本化 SQL 資料庫結構遷移指令碼
+└── test/                              # 自動化測試套件（Turnstile 閘控、Turso 協議、Serverfull 守護程序整合測試）
 ```
 
 ---
 
 ## 系統分層與元件設計
 
-DNS Worker 在邏輯架構上解構為五大垂直層級：
+DNS Worker 在邏輯架構上劃分為五個垂直層級：
 
 ### 1. 多協議網路接入層
 
-負責將異構傳輸協議的輸入報文統一標準化為二進位制 DNS 報文（DNS Message）：
+負責將異構傳輸協議的輸入報文統一標準化為二進位 DNS 報文（DNS Message）：
 
 - **UDP 與 TCP 53 接入元件 (`src/serverfull/udp.ts`、`src/serverfull/tcp.ts`)**：基於 Node.js 原生 `dgram` 與 `net` 繫結 `53` 埠，內建按源 IP 滑動視窗限流與連線數上限，防禦 DNS 放大攻擊與套接字耗盡。
-- **DoT 853 接入元件 (`src/serverfull/dot.ts`)**：基於原生 `tls` 模組監聽 `853` 埠，處理 RFC 7858 兩位元組長度字首分包，並在 TLS 握手階段提取 SNI 路由標識（`<profileKey>.dns.example.com`）接入 Android 原生私密 DNS（強制要求萬用字元證書，缺少 SNI key 的裸域名連線將被關閉）。
-- **DoH / HTTP 接入元件 (`src/api/doh.ts`、`src/serverfull/http.ts`)**：實現 RFC 8484 規範（支援 `GET` Base64URL 與 `POST` 二進位制載荷），相容 HTTP/1.1 與 HTTP/2，並依據 `MIN_HTTP_VERSION` 下發 `Alt-Svc` 與 `Upgrade` 升級引導頭。
+- **DoT 853 接入元件 (`src/serverfull/dot.ts`)**：基於原生 `tls` 模組監聽 `853` 埠，處理 RFC 7858 兩位元組長度字首分包，並在 TLS 握手階段提取 SNI 路由標識（`<profileKey>.dns.example.com`）接入 Android 原生私密 DNS（要求萬用字元證書，缺少 SNI key 的裸域名連線將被關閉）。
+- **DoH / HTTP 接入元件 (`src/api/doh.ts`、`src/serverfull/http.ts`)**：實現 RFC 8484 規範（支援 `GET` Base64URL 與 `POST` 二進位載荷），相容 HTTP/1.1 與 HTTP/2，並依據 `MIN_HTTP_VERSION` 下發 `Alt-Svc` 與 `Upgrade` 升級引導頭。
 
 ### 2. 規則引擎與分層混合過濾層
 
 負責對解析請求進行合規審計、DNS 重寫與攔截判定：
 
 - **五級級聯混合過濾流水線**：
-  1. **階段 1：本地自定義規則**：匹配使用者配置的放行（`ALLOW`）、重寫（`REDIRECT`）與攔截規則（`BLOCK`），支援精確域名或子域名匹配（`src/lib/filtering.ts`）。
-  2. **階段 2：外部列表白名單例外 (`@@`)**：基於記憶體散列表（Hash Set）進行 $O(1)$ 直查與父級域名逐級回溯，命中即放行。
-  3. **階段 3：外部列表 DNS 重寫 (`$dnsrewrite`)**：針對命中規則生成合成應答（`A`、`AAAA`、`CNAME`、`TXT` 等），或將阻斷重寫統一交由 Profile 攔截處理器裁決。
-  4. **階段 4：雙態字首布隆過濾器**：對編譯後的海量外部規則集，通過字首區分單域名攔截與 `||` 泛子域攔截，在微秒級完成查詢同時避免單域名誤傷子域。
-  5. **階段 5：正則與複雜萬用字元池**：對 `/regex/` 規則建立頂級域名倒排索引收窄比對範圍，並通過 `MAX_REGEX_RULES=1000` 上限控制開銷。
-- **規則同步與編譯管道 (`src/utils/sync/`)**：拉取外部訂閱後執行清洗、Punycode 轉換與去重，編譯雙態布隆點陣圖與 AdGuard 規則載荷入庫；全量更新採用基於事件迴圈讓步（`10ms` 切片）的協作式排程，並支援單列表按需手動同步。
+  1. **階段 1：本地自訂規則**：匹配使用者配置的放行（`ALLOW`）、重寫（`REDIRECT`）與攔截規則（`BLOCK`），支援精確域名或子域名匹配（`src/lib/filtering.ts`）。
+  2. **階段 2：外部列表白名單例外 (`@@`)**：基於記憶體雜湊表（Hash Set）進行 $O(1)$ 直查與父級域名逐級回溯，命中即放行。
+  3. **階段 3：外部列表 DNS 重寫 (`$dnsrewrite`)**：針對命中規則生成合成應答（`A`、`AAAA`、`CNAME`、`TXT` 等），或將阻斷重寫交由 Profile 攔截處理器裁決。
+  4. **階段 4：雙態字首布隆過濾器**：對編譯後的外部規則集，透過字首區分單域名攔截與 `||` 泛子域攔截，在微秒級完成查詢並避免單域名規則誤配子域。
+  5. **階段 5：正則與複雜萬用字元池**：對 `/regex/` 規則建立頂級域名倒排索引收窄比對範圍，並透過 `MAX_REGEX_RULES=1000` 上限控制開銷。
+- **規則同步與編譯管道 (`src/utils/sync/`)**：拉取外部訂閱後執行清洗、Punycode 轉換與去重，編譯雙態布隆點陣圖與 AdGuard 規則載荷入庫；全量同步採用基於事件迴圈讓步（`10ms` 切片）的協作式排程，並支援單列表按需手動同步。
 
 ### 3. 核心解析與上游排程層
 
-負責在域名合規放行後，向上遊解析器獲取權威結果：
+負責在域名合規放行後，向上游解析器獲取權威結果：
 
 - **解析管線排程器 (`src/pipeline/index.ts`)**：
-  - **響應快取 (`src/pipeline/cache.ts`)**：在記憶體中快取放行（`PASS`）應答與對應 TTL；攔截與重寫應答不寫入 `dnsCache`（其中 `NXDOMAIN` / `NODATA` 預設返回 `3600` 秒 SOA 負快取 TTL）。
-  - **ECS 注入與脫敏 (`src/pipeline/resolver/ecs.ts`)**：通過 `injectEcsIntoQuery` 將客戶端 IP 截斷為 `/24`（IPv4）或 `/48`（IPv6）網段，保護精確地址隱私。
-  - **ECH 與 DDR 處理 (`src/pipeline/resolver/ech.ts`)**：改寫 Cloudflare 代理域名的 `HTTPS`/`SVCB`（`TYPE65`/`TYPE64`）ECH 引數併合成 RFC 9460 DDR 發現記錄。
-- **上游請求分發 (`src/pipeline/resolver/transport.ts`)**：向當前生效的首選上游（`settings.upstream[0]`，未配置或故障時回退至 `FAIL_OPEN_UPSTREAM`）發起解析，支援 DoH（`https://`，強制 HTTP/2+）、DoT（`tls://`，同時承載 `quic://`/`doq://` 對映）、DNS Stamps（`sdns://`）及 TCP（含 `udp://` 對映）。
+  - **回應快取 (`src/pipeline/cache.ts`)**：在記憶體中快取放行（`PASS`）應答與對應 TTL；攔截與重寫應答不寫入 `dnsCache`（其中 `NXDOMAIN` / `NODATA` 預設返回 `3600` 秒 SOA 負快取 TTL）。
+  - **ECS 注入與脫敏 (`src/pipeline/resolver/ecs.ts`)**：透過 `injectEcsIntoQuery` 將客戶端 IP 截斷為 `/24`（IPv4）或 `/48`（IPv6）網段，保護精確地址隱私。
+  - **ECH 與 DDR 處理 (`src/pipeline/resolver/ech.ts`)**：改寫 Cloudflare 代理域名的 `HTTPS`/`SVCB`（`TYPE65`/`TYPE64`）ECH 參數並合成 RFC 9460 DDR 發現記錄。
+- **上游請求分發 (`src/pipeline/resolver/transport.ts`)**：向目前生效的首選上游（`settings.upstream[0]`，未配置或故障時回退至 `FAIL_OPEN_UPSTREAM`）發起解析，支援 DoH（`https://`，強制 HTTP/2+）、DoT（`tls://`，同時承載 `quic://`/`doq://` 對映）、DNS Stamps（`sdns://`）及 TCP（含 `udp://` 對映）。
 
 ### 4. 資料持久化與儲存抽象層
 
-負責提供跨平臺統一的資料存取介面與敏感資料保護：
+負責提供跨平台統一的資料存取介面與敏感資料保護：
 
-- **統一資料庫驅動抽象**：為 Cloudflare D1、Turso / libSQL（通過 Hrana v2 HTTP Pipeline 批次執行與短讀快取）以及本地 `node:sqlite` 提供一致的 `D1Database` 契約。
+- **統一資料庫驅動抽象**：為 Cloudflare D1、Turso / libSQL（透過 Hrana v2 HTTP Pipeline 批次執行與短讀快取）以及本地 `node:sqlite` 提供一致的 `D1Database` 契約。
 - **系統信封加密 (`src/utils/envelope.ts`)**：使用版本化主金鑰 `KEK_v1` / `KEK_v<N>`（相容舊版 `JWT_SECRET` 回退），在入庫前對 MFA `totp_secret` 與 `totp_recovery_keys` 執行 AES-256-GCM 加密。
-- **非同步日誌緩衝聚合器 (`src/pipeline/logBatcher.ts`)**：DNS 解析完成後將日誌事件寫入記憶體佇列，通過 Cloudflare Workers `ctx.waitUntil()` 或 Node.js 非同步迴圈在後臺微批次落庫，不阻塞 DNS 應答。
+- **非同步日誌緩衝聚合器 (`src/pipeline/logBatcher.ts`)**：DNS 解析完成後將日誌事件寫入記憶體佇列，透過 Cloudflare Workers `ctx.waitUntil()` 或 Node.js 非同步迴圈在背景微批次落庫，不阻塞 DNS 應答。
 
 ### 5. 前端互動與本地優先層
 
@@ -190,7 +190,7 @@ DNS Worker 在邏輯架構上解構為五大垂直層級：
 
 - **WASM SQLite + OPFS 本地儲存**：前端在獨立的 Web Worker 執行緒中執行 WebAssembly SQLite 資料庫，並持久化到 Origin Private File System (OPFS)。
 - **本地多維分析**：日誌檢索、客戶端篩選與地理分佈統計均在瀏覽器 Worker 執行緒本地執行，無需重複消耗雲端資料庫讀配額。
-- **客戶端後量子零知識解密 (`web/src/services/e2ee/`、`web/src/web-worker/e2eeCrypto.worker.ts`)**：啟用 E2EE 後服務端僅存密文；瀏覽器通過 WebAuthn Passkey PRF（或恢復金鑰）派生解包 KEK，在記憶體中解出 ML-KEM-1024 主私鑰種子並完成日誌本地解密。
+- **客戶端後量子零知識解密 (`web/src/services/e2ee/`、`web/src/web-worker/e2eeCrypto.worker.ts`)**：啟用 E2EE 後伺服器端僅存密文；瀏覽器透過 WebAuthn Passkey PRF（或恢復金鑰）派生解包 KEK，在記憶體中解出 ML-KEM-1024 主私鑰種子並完成日誌本地解密。
 
 ---
 
@@ -201,35 +201,35 @@ DNS Worker 在邏輯架構上解構為五大垂直層級：
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Client as 客户端
-    participant Ingress as 接入层 (UDP/DoT/DoH)
-    participant Pipeline as 业务管线
-    participant Filter as 过滤引擎 (Bloom/Rules)
-    participant Upstream as 递归上游 (DoH/DoT/TCP)
-    participant Batcher as 异步日志缓冲器
+    participant Client as 客戶端
+    participant Ingress as 接入層 (UDP/DoT/DoH)
+    participant Pipeline as 業務管線
+    participant Filter as 過濾引擎 (Bloom/Rules)
+    participant Upstream as 遞迴上游 (DoH/DoT/TCP)
+    participant Batcher as 非同步日誌緩衝器
 
-    Client->>Ingress: 发送 DNS 查询报文
-    Ingress->>Pipeline: 标准化二进制报文
-    Pipeline->>Pipeline: 检索本地响应缓存 (TTL Cache)
-    alt 缓存命中
-        Pipeline-->>Ingress: 返回已缓存 DNS Answer
-        Ingress-->>Client: 交付响应结果
-    else 缓存未命中
-        Pipeline->>Filter: 提交域名合规判定
-        Filter->>Filter: 校验白名单、黑名单与分块布隆过滤器
-        alt 判定拦截
-            Filter-->>Pipeline: 阻断判定 (NULL_IP / NXDOMAIN / NODATA / CUSTOM_IP)
+    Client->>Ingress: 傳送 DNS 查詢報文
+    Ingress->>Pipeline: 標準化二進位報文
+    Pipeline->>Pipeline: 檢索本地回應快取 (TTL Cache)
+    alt 快取命中
+        Pipeline-->>Ingress: 返回已快取 DNS Answer
+        Ingress-->>Client: 交付回應結果
+    else 快取未命中
+        Pipeline->>Filter: 提交域名合規判定
+        Filter->>Filter: 校驗白名單、黑名單與分塊布隆過濾器
+        alt 判定攔截
+            Filter-->>Pipeline: 阻斷判定 (NULL_IP / NXDOMAIN / NODATA / CUSTOM_IP)
         else 判定放行
             Filter-->>Pipeline: 放行判定
-            Pipeline->>Pipeline: 注入脱敏客户端子网 (ECS)
-            Pipeline->>Upstream: 向当前配置首选上游发起解析
-            Upstream-->>Pipeline: 返回权威解析记录
-            Pipeline->>Pipeline: 更新本地 PASS 响应缓存
+            Pipeline->>Pipeline: 注入脫敏客戶端子網 (ECS)
+            Pipeline->>Upstream: 向目前配置首選上游發起解析
+            Upstream-->>Pipeline: 返回權威解析記錄
+            Pipeline->>Pipeline: 更新本地 PASS 回應快取
         end
-        Pipeline-->>Ingress: 交付最终解析报文
-        Ingress-->>Client: 返回 DNS 响应给客户端
-        Pipeline-)Batcher: [异步解耦] 投递日志事件 (ctx.waitUntil)
-        Batcher->>Batcher: 微批次聚合与加密写入数据库
+        Pipeline-->>Ingress: 交付最終解析報文
+        Ingress-->>Client: 返回 DNS 回應給客戶端
+        Pipeline-)Batcher: [非同步解耦] 投遞日誌事件 (ctx.waitUntil)
+        Batcher->>Batcher: 微批次聚合與加密寫入資料庫
     end
 ```
 
@@ -239,15 +239,15 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    CRON["定时调度任务 (Cron Trigger / 管理员手动触发)"] --> SYNC["规则同步拉取器 (src/utils/sync)"]
-    SYNC --> FETCH["并发获取远程规则源 (AdGuard, EasyList, 自定义 URL)"]
-    FETCH --> CLEAN["域名清洗、格式标准化与 Punycode 转换"]
-    CLEAN --> DEDUP["全局域名去重与内存排序"]
-    DEDUP --> COMPILE["编译分块布隆过滤器 (MurmurHash3 压缩)"]
-    COMPILE --> TX["开启数据库写入事务"]
-    TX --> CHUNKS["持久化存储至 profile_blooms / global_list_blooms"]
-    CHUNKS --> INVALIDATE["广播运行时内存缓存失效信号"]
-    INVALIDATE --> RELOAD["工作线程按需拉取并重建内存位图"]
+    CRON["定時排程任務 (Cron Trigger / 管理員手動觸發)"] --> SYNC["規則同步拉取器 (src/utils/sync)"]
+    SYNC --> FETCH["併發獲取遠端規則源 (AdGuard, EasyList, 自訂 URL)"]
+    FETCH --> CLEAN["域名清洗、格式標準化與 Punycode 轉換"]
+    CLEAN --> DEDUP["全域域名去重與記憶體排序"]
+    DEDUP --> COMPILE["編譯分塊布隆過濾器 (MurmurHash3 壓縮)"]
+    COMPILE --> TX["開啟資料庫寫入交易"]
+    TX --> CHUNKS["持久化儲存至 profile_blooms / global_list_blooms"]
+    CHUNKS --> INVALIDATE["廣播執行時期記憶體快取失效訊號"]
+    INVALIDATE --> RELOAD["工作執行緒按需拉取並重建記憶體點陣圖"]
 ```
 
 ---
@@ -257,34 +257,34 @@ flowchart TD
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Admin as 管理员/用户设备
-    participant WebUI as 浏览器前端 (Local-First)
-    participant Passkey as 硬件通行密钥 (WebAuthn)
-    participant Server as 服务端 API / Worker
-    participant DEK as DEK 管理器 (默认 4h)
-    participant DB as 数据库持久层
+    actor Admin as 管理員/使用者裝置
+    participant WebUI as 瀏覽器前端 (Local-First)
+    participant Passkey as 硬體通行金鑰 (WebAuthn)
+    participant Server as 伺服器端 API / Worker
+    participant DEK as DEK 管理器 (預設 4h)
+    participant DB as 資料庫持久層
 
-    Note over Server,DB: 服务端加密采集阶段 (入库时不持有私钥)
-    Server->>DEK: 申请当前小时有效数据加密密钥 (DEK)
-    alt DEK 已过期或不存在
-        DEK->>DEK: 生成 256 位随机对称密钥 DEK
-        DEK->>Server: 读取用户公开的 ML-KEM-1024 公钥
-        DEK->>DEK: 执行 KEM 封装: encapsulate(PubKey) -> (SharedSecret, kem_ct)
-        DEK->>DB: 登记二进制密文 kem_ct (BLOB) 至 kem_keys 表
+    Note over Server,DB: 伺服器端加密採集階段 (入庫時不持有私鑰)
+    Server->>DEK: 申請當前小時有效資料加密金鑰 (DEK)
+    alt DEK 已過期或不存在
+        DEK->>DEK: 生成 256 位元隨機對稱金鑰 DEK
+        DEK->>Server: 讀取使用者公開的 ML-KEM-1024 公鑰
+        DEK->>DEK: 執行 KEM 封裝: encapsulate(PubKey) -> (SharedSecret, kem_ct)
+        DEK->>DB: 登記二進位密文 kem_ct (BLOB) 至 kem_keys 表
     end
-    Server->>Server: 采用 AES-256-GCM (独立随机 IV) 加密日志敏感字段
-    Server->>DB: 持久化存储密文日志行
+    Server->>Server: 採用 AES-256-GCM (獨立隨機 IV) 加密日誌敏感欄位
+    Server->>DB: 持久化儲存密文日誌列
 
-    Note over Admin,DB: 客户端零知识解密阶段 (纯本地计算)
-    Admin->>WebUI: 访问日志审计流或统计页面
-    WebUI->>Server: 拉取加密日志批次与对应的 kem_ct
-    Server-->>WebUI: 返回加密数据包
-    WebUI->>Passkey: 发起 WebAuthn PRF 断言请求以解包 KEK
-    Passkey-->>WebUI: 在内存解封加密的 ML-KEM-1024 主私钥种子
-    WebUI->>WebUI: 本地内存执行 ML-KEM-1024 解封装: decapsulate(PrivKey, kem_ct)
-    WebUI->>WebUI: 还原当前窗口对称 DEK
-    WebUI->>WebUI: 批量解密 AES-256-GCM 密文并写入本地 OPFS SQLite
-    WebUI-->>Admin: 本地呈透明文分析视图
+    Note over Admin,DB: 客戶端零知識解密階段 (純本地計算)
+    Admin->>WebUI: 訪問日誌審計流或統計頁面
+    WebUI->>Server: 拉取加密日誌批次與對應的 kem_ct
+    Server-->>WebUI: 返回加密資料包
+    WebUI->>Passkey: 發起 WebAuthn PRF 斷言請求以解包 KEK
+    Passkey-->>WebUI: 在記憶體解封加密的 ML-KEM-1024 主私鑰種子
+    WebUI->>WebUI: 本地記憶體執行 ML-KEM-1024 解封裝: decapsulate(PrivKey, kem_ct)
+    WebUI->>WebUI: 還原當前視窗對稱 DEK
+    WebUI->>WebUI: 批次解密 AES-256-GCM 密文並寫入本地 OPFS SQLite
+    WebUI-->>Admin: 本地呈現明文分析檢視
 ```
 
 ---
@@ -294,26 +294,26 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     autonumber
-    actor User as 用户界面 (React UI)
-    participant Bridge as LocalDb 桥接层
+    actor User as 使用者介面 (React UI)
+    participant Bridge as LocalDb 橋接層
     participant Engine as 增量同步引擎 (SyncEngine)
     participant OPFS as 本地 SQLite WASM (OPFS)
-    participant Remote as 远程 API (D1 / Turso)
+    participant Remote as 遠端 API (D1 / Turso)
 
-    User->>Bridge: 挂载视图并监听数据变更
-    Bridge->>Engine: 触发增量同步检查
-    Engine->>OPFS: 读取本地日志最小与最大 ID 水位线 (min_id, max_id)
-    OPFS-->>Engine: 返回当前边界水位
-    Engine->>Remote: 发送前向增量同步请求 (after_id = max_id)
+    User->>Bridge: 掛載檢視並監聽資料變更
+    Bridge->>Engine: 觸發增量同步檢查
+    Engine->>OPFS: 讀取本地日誌最小與最大 ID 水位線 (min_id, max_id)
+    OPFS-->>Engine: 返回當前邊界水位
+    Engine->>Remote: 傳送前向增量同步請求 (after_id = max_id)
     Remote-->>Engine: 返回最新增量密文批次
-    opt 存在历史时间空隙
-        Engine->>Remote: 请求回填缺失时间区间的日志
+    opt 存在歷史時間空隙
+        Engine->>Remote: 請求回填缺失時間區間的日誌
         Remote-->>Engine: 返回回填密文批次
     end
-    Engine->>OPFS: 执行事务批量插入本地 SQLite
-    OPFS-->>Engine: 落盘完成确认
+    Engine->>OPFS: 執行交易批次插入本地 SQLite
+    OPFS-->>Engine: 落盤完成確認
     Engine-->>Bridge: 同步完成通知
-    Bridge-->>User: 触发状态响应更新
-    User->>OPFS: 发起复杂多维聚合查询 (按时间/ISP/国家/拦截原因)
-    OPFS-->>User: 本地 Worker 完成聚合计算并返回结果
+    Bridge-->>User: 觸發狀態響應更新
+    User->>OPFS: 發起複雜多維聚合查詢 (按時間/ISP/國家/攔截原因)
+    OPFS-->>User: 本地 Worker 完成聚合計算並返回結果
 ```

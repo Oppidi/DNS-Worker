@@ -50,7 +50,7 @@ sudo dns-worker service disable
 # 停止服务
 sudo dns-worker service stop
 
-# 彻底卸载服务
+# 卸载服务
 sudo dns-worker service uninstall
 ```
 

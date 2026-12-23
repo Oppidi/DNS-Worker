@@ -27,7 +27,7 @@ Certbot 預設生成的私鑰檔案許可權為 `0600 (root:root)`（實際檔�
 而 DNS Worker 的後臺守護程序預設以普通使用者（如 `hugo`）執行以降低安全風險，直接訪問會導致作業系統拒絕訪問。
 
 :::caution[警惕安全隱患]
-**絕不推薦將私鑰設定為全域性可讀（如 `chmod 644`）**！這樣會讓主機上的其他程序或指令碼都能竊取 TLS 私鑰。
+**不要將私鑰設定為全域可讀（如 `chmod 644`）。** 此類許可權會讓主機上的其他程序或指令碼讀取 TLS 私鑰。
 :::
 
 ### 推薦方案 1：使用標準 `ssl-cert` 使用者組授權（推薦）
@@ -35,28 +35,28 @@ Certbot 預設生成的私鑰檔案許可權為 `0600 (root:root)`（實際檔�
 Debian / Ubuntu 原生提供了專用的 `ssl-cert` 組，可在不提升至 root 的前提下安全授權私鑰：
 
 ```bash
-# 1. 确保系统存在 ssl-cert 用户组
+# 1. 確保系統存在 ssl-cert 使用者組
 sudo groupadd -f ssl-cert
 
-# 2. 将运行服务的普通用户加入该组
+# 2. 將執行服務的普通使用者加入該組
 sudo usermod -a -G ssl-cert <username>
 
-# 3. 将证书私钥属组设为 ssl-cert，并严格限制为组只读 (0640)
-#    （会穿透符号链接作用到 archive/；证书续期后需通过 Certbot deploy-hook 重新同步权限）
+# 3. 將證書私鑰屬組設為 ssl-cert，並限制為組唯讀 (0640)
+#    （會穿透符號連結作用到 archive/；證書續期後需透過 Certbot deploy-hook 重新同步許可權）
 sudo chgrp ssl-cert /etc/letsencrypt/live/<your-domain>/privkey.pem
 sudo chmod 640 /etc/letsencrypt/live/<your-domain>/privkey.pem
 
-# 4. 允许 ssl-cert 组进入 live 和 archive 目录检索
+# 4. 允許 ssl-cert 組進入 live 與 archive 目錄檢索
 sudo chgrp ssl-cert /etc/letsencrypt/live /etc/letsencrypt/archive
 sudo chmod 750 /etc/letsencrypt/live /etc/letsencrypt/archive
 
-# 5. 重启服务生效
+# 5. 重啟服務生效
 sudo dns-worker service restart
 ```
 
 ### 推薦方案 2：專有目錄隔離 + Certbot Hook（強隔離性）
 
-將證書部署到專用目錄 `/etc/dns-worker/certs/`，屬主直接設為該執行使用者並將許可權嚴格鎖定為 `0600`。並通過 Certbot 鉤子自動化同步：
+將證書部署到專用目錄 `/etc/dns-worker/certs/`，屬主設為該執行使用者並將許可權限制為 `0600`，並透過 Certbot 鉤子自動化同步：
 
 ```bash
 sudo mkdir -p /etc/dns-worker/certs
@@ -71,7 +71,7 @@ sudo chmod 600 /etc/dns-worker/certs/privkey.pem
 
 ### 備選方案 3：獨立單機 VPS 直接以 root 執行
 
-如果該伺服器是專門執行 DNS Worker 的單機環境（無多使用者共享風險），可在安裝時直接以 root 執行：
+如果該伺服器是專門執行 DNS Worker 的單機環境（無多使用者共享風險），可在安裝時以 root 執行：
 
 ```bash
 sudo dns-worker service install --user root

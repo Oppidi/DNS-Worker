@@ -1,6 +1,6 @@
 ---
 title: CLI Reference
-description: Complete command and flag reference for the dns-worker CLI covering foreground flags (ports 53, 853, 10080, 10443), status diagnostics, config templates, factory reset, and systemd/Windows service lifecycle.
+description: Command and flag reference for the dns-worker CLI covering foreground flags (ports 53, 853, 10080, 10443), status diagnostics, config templates, factory reset, and systemd/Windows service lifecycle.
 ---
 
 The **DNS Worker CLI (`dns-worker`)** starts standalone DNS/HTTP/DoT listeners, manages `/etc/dns-worker/.env` configuration files, inspects runtime health, and registers OS background services. Install globally with `npm install -g dns-worker` (or `bun install -g dns-worker`). Configuration precedence follows **CLI flags > environment / `.env` > built-in defaults**.
@@ -11,7 +11,7 @@ The **DNS Worker CLI (`dns-worker`)** starts standalone DNS/HTTP/DoT listeners, 
 | `dns-worker status` | Check listeners, TLS certs, and SQLite health | Diagnose UDP/TCP 53 / DoT 853 readiness |
 | `dns-worker ech [options]` | Display active ECH config, outer SNI, and RR records | Inspect ECH & DDR signaling parameters |
 | `dns-worker config <subcommand>` | Inspect, edit, sync, initialize, or print `.env` | Configure Serverfull environment files |
-| `dns-worker reset [--force\|-y]` | Restore default config and re-apply migrations | Wipe local state cleanly |
+| `dns-worker reset [--force\|-y]` | Restore default config and re-apply migrations | Reset local state |
 | `sudo dns-worker service <action>` | Manage Linux `systemd` or Windows Task Scheduler | Production daemon & boot autostart |
 | `dns-worker help` | Display help message and available flags | Print CLI command and env var reference |
 
@@ -135,6 +135,6 @@ sudo dns-worker service disable
 sudo dns-worker service status
 sudo dns-worker service logs
 
-# Completely remove service
+# Remove system service
 sudo dns-worker service uninstall
 ```

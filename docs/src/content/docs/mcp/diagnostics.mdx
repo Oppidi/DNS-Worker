@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-**DNS Worker** provides **`diagnostics`** (domain-blocking trace & network probes) and **`analytics_logs`** (local OPFS SQLite queries & traffic summaries) as two read-only WebMCP capability modules exposing **7 side-effect-free tools** (`readOnlyHint: true`) built on non-redirecting API calls (`redirectOn404: false`).
+**DNS Worker** provides **`diagnostics`** (domain-blocking trace & network probes) and **`analytics_logs`** (local OPFS SQLite queries & traffic summaries) as two read-only WebMCP modules exposing **7 side-effect-free tools** (`readOnlyHint: true`) backed by non-redirecting API calls (`redirectOn404: false`).
 
 > **Default Profile Resolution**: Any tool accepting an optional `profileId` falls back automatically to the currently selected dashboard `activeProfileId`. Call `dnsworker_list_profiles_summary` first if no Profile is currently selected.
 

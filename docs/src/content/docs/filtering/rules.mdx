@@ -1,6 +1,6 @@
 ---
 title: Domain Filtering & Threat Blocklists
-description: Comprehensive protective DNS filtering engine, ad & malware blocking, subscription management, custom rules, Bloom filter acceleration, and filtering environment variables.
+description: Protective DNS filtering engine, blocklist subscriptions, custom rules, Bloom filter architecture, and filtering environment variables.
 sidebar:
   order: 1
 ---
@@ -11,20 +11,20 @@ import rulesImg from '../../../../screenshots/dns_worker-rules.webp';
 import logImg from '../../../../screenshots/dns_worker-log.webp';
 import logDetailImg from '../../../../screenshots/dns_worker-log_detail.webp';
 
-DNS Worker includes a protective domain filtering engine capable of evaluating hundreds of thousands of blocking rules in memory. It shields your network and client devices against intrusive advertisements, telemetry trackers, malware, phishing sites, cryptojacking, and malicious command-and-control (C2) domains.
+DNS Worker evaluates domain filtering rules in memory to block advertisements, telemetry trackers, malware, phishing sites, cryptojacking, and command-and-control (C2) domains.
 
 ---
 
 ## 1. Threat Defense & Protection Capabilities
 
-DNS Worker intercepts cyber threats at the foundational DNS layer—preventing connections before TCP handshakes or TLS negotiations even occur.
+DNS Worker filters requests at the DNS layer, rejecting disallowed domains prior to TCP handshakes or TLS negotiations.
 
 ### Protected Threat Categories
-- **Malicious Domains & Malware**: Blocks command-and-control (C2) servers, trojan distribution endpoints, botnets, and ransomware callback domains.
-- **Phishing & Fraud**: Neutralizes fraudulent financial portals, credential harvesting pages, and impersonation domains.
-- **Intrusive Advertising & Trackers**: Silently terminates banner ads, popups, video ad servers, and cross-site telemetry beacons across all mobile apps and websites.
-- **Operating System & Device Telemetry**: Stops aggressive diagnostic data collection from Windows, macOS, Android, smart TVs, and IoT appliances.
-- **Cryptominers**: Blocks in-browser and background cryptocurrency mining scripts.
+- **Malicious Domains & Malware**: Blocks C2 servers, trojan distribution endpoints, botnets, and ransomware callback domains.
+- **Phishing & Fraud**: Blocks fraudulent financial portals, credential harvesting pages, and impersonation domains.
+- **Advertising & Trackers**: Blocks banner ads, popups, video ad servers, and cross-site telemetry beacons across applications and websites.
+- **Operating System & Device Telemetry**: Blocks diagnostic data collection endpoints for Windows, macOS, Android, smart TVs, and IoT devices.
+- **Cryptominers**: Blocks browser and background cryptocurrency mining domains.
 
 ---
 
@@ -69,9 +69,9 @@ To balance **centralized administrative governance** with **granular per-device 
 | **System-Level** | `/system` (System Filter Lists - Admin) | Distributed globally to all users and all profiles | **System** (Blue Tag) | Supported (Profile override) | Admin revocation only |
 
 #### 1. Core Architecture Tiers
-- **Profile-Level Lists**: Dedicated to a single profile. Added, synced, toggled, and deleted directly within `/filter`. Ideal for isolated policies (e.g. strict parental control lists on kids' devices, or minimal lightweight rules for server endpoints).
-- **User-Level Lists**: Shared across a user account. Managed once on the `/account` page and automatically inherited by every profile under that user. Eliminates the need to duplicate common personal blocklists across multiple endpoints.
-- **System-Level Lists**: Organization or platform security baselines. Distributed by administrators from `/system` to all user accounts to enforce global threat intelligence (such as malware, phishing, and ransomware blocklists). Administrators can revoke distributed rules at any time, which purges the system-tagged list without affecting users' custom lists.
+- **Profile-Level Lists**: Scoped to a single profile. Added, synced, toggled, and deleted directly within `/filter` for isolated policies (e.g., parental control lists on children's devices or minimal rules for servers).
+- **User-Level Lists**: Shared across a user account. Managed on `/account` and inherited by every profile owned by that user, avoiding duplicate subscription entries across endpoints.
+- **System-Level Lists**: Instance-wide security baselines distributed by administrators from `/system` to all user accounts (e.g., malware, phishing, and ransomware blocklists). Revoking a system-level list removes only the system-tagged entries without affecting user-defined lists.
 
 #### 2. `/filter` Multi-Tier Layout & Controls
 Within each profile's `/filter` view, lists are organized in a split layout:
@@ -146,7 +146,7 @@ DNS Worker provides visibility into intercepted threats and permitted resolution
 
 ## 4. Match Engine Architecture: Tiered Hybrid Architecture
 
-To maintain high throughput on lightweight environments (such as VPS instances with 512MB RAM or Cloudflare Workers edge nodes with 128MB memory caps) while natively supporting full AdGuard Home filtering rules, DNS Worker uses a **high-performance tiered hybrid architecture**:
+To support constrained runtimes (such as VPS instances with 512MB RAM or Cloudflare Workers isolates with 128MB memory limits) while preserving AdGuard Home rule syntax compatibility, DNS Worker uses a **tiered hybrid matching architecture**:
 
 ```mermaid
 flowchart TD
@@ -179,10 +179,10 @@ flowchart TD
 
 1. **Short-Circuit Cascade Evaluation**:
    - **Tier 1: Local Custom Rules**: Highest priority. Evaluates user-defined rules with configurable exact-domain or subdomain matching.
-   - **Tier 2: External List Exceptions (`@@`)**: Maintained as an in-memory hash set (`Set<string>`) with $O(1)$ direct lookup followed by parent-domain label traversal. Matches short-circuit directly to `PASS`, entirely eliminating false-positive risks from downstream Bloom filters.
+   - **Tier 2: External List Exceptions (`@@`)**: Maintained as an in-memory hash set (`Set<string>`) with $O(1)$ direct lookup followed by parent-domain label traversal. Matches short-circuit directly to `PASS`, preventing false positives from downstream Bloom filters.
    - **Tier 3: External List DNS Rewrites (`$dnsrewrite`)**: Synthesizes custom DNS answers (A, AAAA, CNAME) or custom status codes (NXDOMAIN, REFUSED).
-   - **Tier 4: Dual-State Prefix-Encoded Bloom Filter**: The primary defense line for millions of static blocklist entries. Distinguishes exact domain entries from wildcard domain entries with the `||` prefix, executing in microseconds and preventing single-domain rules from incorrectly intercepting subdomains.
-   - **Tier 5: Regex & Complex Pattern Pool**: Evaluates `/regex/` and complex wildcards with inverted apex-domain indices, narrowing regex evaluation scope. Bounded by a default cap of 1,000 patterns per profile.
+   - **Tier 4: Dual-State Prefix-Encoded Bloom Filter**: Stores static blocklist entries. Distinguishes exact domain entries from wildcard domain entries with the `||` prefix, preventing single-domain rules from matching subdomains.
+   - **Tier 5: Regex & Complex Pattern Pool**: Evaluates `/regex/` and complex wildcards with inverted apex-domain indices to narrow evaluation scope. Bounded by a default cap of 1,000 patterns per profile.
 
 ---
 
@@ -205,12 +205,12 @@ Configure these variables in `.env` (Serverfull) or `wrangler.toml` (Cloudflare 
 - **Supported in**: Serverless & Serverfull
 - **Default (`wrangler.toml`)**: `0.0001` (1 in 10,000)
 - **Default (`.env.serverfull`)**: `0.0001`
-- **Description**: Configures bitset size calculation for Bloom filters (`5M` domains at `0.0001` ≈ `11.98 MB`, `k = 13`), eliminating saturated false positives across large NRD + adblock merges.
+- **Description**: Configures bitset size calculation for Bloom filters (`5M` domains at `0.0001` ≈ `11.98 MB`, `k = 13`), limiting false positives across large NRD and adblock merges.
 
 ### `MAX_SYNC_DOMAINS`, `MAX_LIST_DOMAINS` & `MAX_LIST_BYTES`
 - **Supported in**: Serverless & Serverfull
 - **Defaults**: `MAX_SYNC_DOMAINS=5000000` (5 million total), `MAX_LIST_DOMAINS=5000000` (5 million per list), & `MAX_LIST_BYTES=67108864` (64 MB per list).
-- **Description**: Safety boundaries to prevent unbounded memory allocation and excessive network downloads during external filter fetching. Accommodates full `7d` NRD feeds (~3.57M domains) alongside merged blocklists; lists exceeding either `MAX_LIST_BYTES` or `MAX_LIST_DOMAINS` are parsed safely up to the limit and report the exact truncation reason in sync status.
+- **Description**: Safety boundaries preventing unbounded memory allocation and downloads during external filter fetching. Accommodates full `7d` NRD feeds (~3.57M domains) alongside merged blocklists; lists exceeding either `MAX_LIST_BYTES` or `MAX_LIST_DOMAINS` are truncated at the limit and report the truncation reason in sync status.
 
 ### `SYNC_SEGMENT_BYTES`, `SYNC_MAX_DOMAINS_PER_RUN` & `SYNC_MAX_BYTES_PER_RUN`
 - **Supported in**: Serverless & Serverfull

@@ -10,7 +10,7 @@ import { Aside } from '@astrojs/starlight/components';
 import loginImg from '../../../../../screenshots/dns_worker-login.webp';
 import mfaImg from '../../../../../screenshots/dns_worker-mfa.webp';
 
-DNS Worker 在後臺解析管道與 Web 控制面板中全面踐行零信任深度防禦安全標準。本篇全面解析身份鑑權協議、信封金鑰輪換機制以及核心安全環境變數。
+DNS Worker 在後臺解析管道與 Web 控制面板中採用零信任縱深防禦架構。本篇說明身份鑑權協議、信封金鑰輪換機制與核心安全環境變數。
 
 ---
 
@@ -23,26 +23,26 @@ Web 管理面板採用零信任身份認證與令牌輪換架構：
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Browser as 浏览器客户端
-    participant Server as DNS Worker 服务端
+    participant Browser as 瀏覽器用戶端
+    participant Server as DNS Worker 服務端
 
-    Browser->>Server: POST /api/auth/prelogin (用户名)
-    Server-->>Browser: 返回 serverSalt 与防重放 Challenge Nonce
-    Browser->>Server: POST /api/auth/login (PBKDF2 / HMAC-SHA256 挑战响应 + Nonce)
-    Note over Server: 服务端校验 HMAC 挑战 (v2) 或 100k PBKDF2 (v1)
-    Server-->>Browser: Access Token (内存) + Refresh Token (Cookie)
-    Browser->>Server: 授权 API 调用 (Authorization: Bearer)
-    Browser->>Server: POST /api/auth/refresh (RTR 宽限窗口)
-    Note over Server: 签发全新令牌对
-    Server-->>Browser: 轮换后的 Access Token + 轮换后的 Refresh Token
+    Browser->>Server: POST /api/auth/prelogin (使用者名稱)
+    Server-->>Browser: 回傳 serverSalt 與防重放 Challenge Nonce
+    Browser->>Server: POST /api/auth/login (PBKDF2 / HMAC-SHA256 挑戰響應 + Nonce)
+    Note over Server: 服務端校驗 HMAC 挑戰 (v2) 或 100k PBKDF2 (v1)
+    Server-->>Browser: Access Token (記憶體) + Refresh Token (Cookie)
+    Browser->>Server: 授權 API 呼叫 (Authorization: Bearer)
+    Browser->>Server: POST /api/auth/refresh (RTR 寬限視窗)
+    Note over Server: 簽發新令牌對
+    Server-->>Browser: 輪換後的 Access Token + 輪換後的 Refresh Token
 ```
 
 ### 核心安全防線
-- **硬體通行金鑰 (WebAuthn)**：支援 Touch ID、Face ID、Windows Hello 及 YubiKey 生物認證，徹底阻斷撞庫與釣魚攻擊。
-- **隨機數防重放**：所有敏感操作均包含加密隨機數，杜絕重放攻擊。
-- **非可匯出 Web Crypto 金鑰與 E2EE 零明文落盤**：前端私鑰運算（如後量子 ML-KEM、AES-GCM 日誌解密）在獨立 Web Worker 中使用不可匯出的 Web Crypto API 原生物件執行；開啟 E2EE 後本地 SQLite WASM 強制執行在純記憶體瞬態模式（不向 OPFS 寫入明文），並在鎖定、逾時或 `pagehide` 時自動清空本地資料與快取。
-- **客戶端直連圖示與嚴格 CSP 防護**：站點圖示直接由瀏覽器向 `https://icons.duckduckgo.com/ip3/` 請求（由 Service Worker 配合 `credentials: "omit"` 與 `no-referrer` 在本地快取），並嚴格過濾內網域名、IP 與 `.arpa` 記錄，徹底消除向後端洩漏解密域名明文的風險；同時回應標頭 `Content-Security-Policy` 強制執行 `script-src-attr 'none'`、`object-src 'none'` 與 `base-uri 'self'`。
-- **單次重新整理令牌輪換 (RTR)**：Refresh Token 具備一次性屬性，每次換髮新 Token 時舊 Token 立即吊銷。
+- **硬體通行金鑰 (WebAuthn)**：支援 Touch ID、Face ID、Windows Hello 及 YubiKey 生物認證，抵禦憑據填充與網路釣魚攻擊。
+- **隨機數防重放**：所有敏感操作均包含加密隨機數，防止重放攻擊。
+- **非可匯出 Web Crypto 金鑰與 E2EE 零明文落盤**：前端私鑰運算（如後量子 ML-KEM、AES-GCM 日誌解密）在獨立 Web Worker 中使用不可匯出的 Web Crypto API 原生物件執行；開啟 E2EE 後本地 SQLite WASM 執行於純記憶體瞬態模式（不向 OPFS 寫入明文），並在鎖定、逾時或 `pagehide` 時清空本地資料與快取。
+- **客戶端直連圖示與嚴格 CSP 防護**：站點圖示直接由瀏覽器向 `https://icons.duckduckgo.com/ip3/` 請求（由 Service Worker 配合 `credentials: "omit"` 與 `no-referrer` 在本地快取），並過濾內網域名、IP 與 `.arpa` 記錄，避免向後端回傳已解密域名明文；同時回應標頭 `Content-Security-Policy` 強制執行 `script-src-attr 'none'`、`object-src 'none'` 與 `base-uri 'self'`。
+- **單次重新整理令牌輪換 (RTR)**：Refresh Token 具備一次性屬性，每次換發新 Token 時舊 Token 立即吊銷。
 - **併發寬限視窗**：在多瀏覽器標籤頁併發請求時，通過原子 15 秒寬限期（`ROTATION_GRACE_PERIOD_SECONDS = 15`）避免誤判登出。
 
 ---
@@ -60,18 +60,18 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    KEK["密钥加密密钥 (KEK_v1 / KEK_v2)<br/>(HKDF-SHA256 派生，保存在环境变量或 Secrets 中)"]
-    DEK["单记录数据加密密钥 (DEK)<br/>(256-bit CSPRNG 随机生成，AES-256-GCM 包裹)"]
-    PAYLOAD["MFA TOTP 密钥与恢复码<br/>(AES-256-GCM + AAD 绑定加密)"]
+    KEK["金鑰加密金鑰 (KEK_v1 / KEK_v2)<br/>(HKDF-SHA256 派生，儲存於環境變數或 Secrets 中)"]
+    DEK["單記錄資料加密金鑰 (DEK)<br/>(256-bit CSPRNG 隨機生成，AES-256-GCM 包裹)"]
+    PAYLOAD["MFA TOTP 金鑰與恢復碼<br/>(AES-256-GCM + AAD 繫結加密)"]
 
-    KEK -->|"封装 / 解封"| DEK
+    KEK -->|"封裝 / 解封"| DEK
     DEK -->|"加密 / 解密"| PAYLOAD
 ```
 
-### 無感平滑金鑰輪換
-1. 服務端自動載入最高版本的金鑰（如 `KEK_v2`）加密所有新寫入的 MFA 憑據欄位。
-2. 歷史老資料仍可使用舊版 `KEK_v1` 或 `JWT_SECRET`（`v0` 相容回退）正常解密。
-3. 當讀取或輪換憑據時，記錄會自動使用當前活躍版本的 KEK 重加密包裹 DEK 並寫回，無需停機遷移。
+### 零停機金鑰輪換
+1. 服務端載入最高版本的金鑰（如 `KEK_v2`）加密新寫入的 MFA 憑據欄位。
+2. 歷史資料仍可使用舊版 `KEK_v1` 或 `JWT_SECRET`（`v0` 相容回退）解密。
+3. 讀取或輪換憑據時，記錄使用當前活躍版本的 KEK 重加密包裹 DEK 並寫回，無需停機遷移。
 
 ---
 
@@ -97,7 +97,7 @@ flowchart TD
 | **WebAuthn / Passkey** | **ES256**（COSE `-7`：ECDSA P-256 + SHA-256，支援 DER 轉 IEEE P1363）<br />**RS256**（COSE `-257`：RSASSA-PKCS1-v1_5 + SHA-256）<br />RP ID / ClientData 摘要：**SHA-256** | 校驗 `rpIdHash`、`challenge`、`origin`、HTTPS、UP/UV 標誌與單調遞增 `signCount`，並啟用 **PRF 擴充套件**用於客戶端 E2EE 金鑰解封 |
 | **JWT 訪問令牌** | 金鑰派生：**SHA-256**（`${JWT_SECRET}:DNS_WORKER_JWT_KEY_SALT_v1` → 256-bit）<br />簽名演算法：**HMAC-SHA512（HS512）** | 拒絕預設佔位金鑰與空金鑰，驗證簽名及 `exp` 過期時間 |
 | **會話審計脫敏雜湊** | **加鹽 SHA-256**（`dns-worker-session-v2:${userId}:${sessionId}`） | 生成域隔離加鹽 `sessionHash` 用於活動日誌去標識化關聯，避免日誌直接記錄明文 Session ID |
-| **隨機憑據與路由分片** | Access Key：`crypto.getRandomValues` 無偏取樣 **z-base-32** 字元集<br />Session ID / Nonce / CSRF：Web Crypto CSPRNG<br />DO 分片路由：32-bit **FNV-1a**（非密碼學雜湊） | z-base-32 掩碼 `0x1f` 消除取模偏差；`AccessKeyRegistry` Durable Object 通過 FNV-1a 均勻分片至 16 個例項 |
+| **隨機憑據與路由分片** | Access Key：`crypto.getRandomValues` 無偏取樣 **z-base-32** 字元集<br />Session ID / Nonce / CSRF：Web Crypto CSPRNG<br />DO 分片路由：32-bit **FNV-1a**（非密碼學雜湊） | z-base-32 掩碼 `0x1f` 消除取模偏差；`AccessKeyRegistry` Durable Object 通過 FNV-1a 確定性分片至 16 個例項 |
 
 ### 3.3 日誌端到端加密（E2EE）與傳輸保護
 
@@ -117,7 +117,7 @@ flowchart TD
 ### `JWT_SECRET`
 - **型別**：`string`（至少 32 字元）
 - **職責**：簽發與驗證活躍 Access Token JWT 的核心金鑰，並在未配置 `KEK_v1+` 時充當 `v0` 信封加密相容回退金鑰。
-- **安全要求**：必須使用高強度密碼學偽隨機數生成，嚴禁使用弱口令。
+- **安全要求**：須使用密碼學安全偽隨機數生成，避免使用可預測字串。
 - **生成方式**：
   ```bash
   openssl rand -base64 32
@@ -143,7 +143,7 @@ flowchart TD
 
 ### `SESSION_ABSOLUTE_MAX_MINUTES` / `OPTIONAL_SESSION_ABSOLUTE_MAX_DAYS`
 - **型別**：`number`（預設：`1440` 分鐘 / `7` 天）
-- **職責**：分別限制標準會話（`s_`）與 Keep Logged In 持久會話（`k_`）自 `created_at` 起的不可逾越絕對有效期上限，確保即便持續活躍也需定期重新認證。
+- **職責**：分別限制標準會話（`s_`）與 Keep Logged In 持久會話（`k_`）自 `created_at` 起的不可延長絕對有效期上限，即便持續活躍也需定期重新認證。
 
 ---
 

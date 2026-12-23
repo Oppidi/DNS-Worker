@@ -64,7 +64,7 @@ flowchart LR
 
 | 编号 | 主体 | 可控输入 | 信任范围 |
 | :--- | :--- | :--- | :--- |
-| **P1** | **匿名公网客户端** | HTTP 请求、请求头、查询参数、DoH/DNS 报文、登录与找回载荷 | **完全不信任** |
+| **P1** | **匿名公网客户端** | HTTP 请求、请求头、查询参数、DoH/DNS 报文、登录与找回载荷 | **不信任** |
 | **P2** | **Access Point 客户端** | DNS 查询报文、EDNS/ECS 字段、携带访问令牌的 DoH 请求或 DoT SNI | 仅限在其绑定配置集（Profile）下执行 DNS 解析 |
 | **P3** | **已认证普通用户** | 自有配置集、接入点、过滤规则、自定义列表、E2EE 公钥、个人 MFA 配置 | 仅限访问 `profile.owner_id === user.id` 归属资源 |
 | **P4** | **已认证管理员** | 用户生命周期、邀请码、全局设置、规则分发、SQLite 快照管理 | 系统控制面管理权限（仍受 `RBAC.canAccessProfile` 限制，不可越权读取他人业务配置与日志） |
@@ -88,10 +88,10 @@ flowchart LR
 | 攻击面 | 涵盖模块 | 核心安全不变量 |
 | :--- | :--- | :--- |
 | **S1 Web、DoH 与经典 DNS 入口** | `src/router/`、`src/api/doh.ts`、`src/serverfull/{udp,tcp,dot,http}.ts` | 仅受信任代理 Socket 可提供转发 IP 与协议头（`isTrustedProxySocket`）；全部 HTTP 响应强制附加 CSP 与 `X-Frame-Options: DENY`（`applySecurityHeaders`）；启用 `FORCE_PQC=true` 时拒绝明文监听及非 ML-KEM 握手。 |
-| **S2 认证、会话、MFA 与恢复** | `src/api/auth/`、`src/lib/{auth,jwt,preauth,session,totp,middleware}.ts`、`src/lib/webauthn/`、`src/api/account/security/` | 非公开 `/api/*` 接口强制校验证书有效且未锁定的 JWT 与 CSRF 双重提交令牌（`handleApiRouter`）；WebSocket 票据与快照下载凭据具备短期、单次及身份绑定约束；恢复助记词采用 128-bit BIP39 熵加盐摘要与校验和，预认证与令牌轮换具备原子锁防护。 |
-| **S3 多租户策略、日志、E2EE 与管理面** | `src/api/profiles/`、`src/api/accessPoints.ts`、`src/api/account/`、`src/lib/rbac.ts`、`src/utils/envelope.ts`、`src/lib/crypto/` | 严格校验所有权（`RBAC.canAccessProfile` 要求 `owner_id === user.id`，越权统一返回 404），`/api/admin/*` 强制校验 `RBAC.isAdmin`；MFA 字段采用 HKDF-SHA256 + AES-256-GCM 配合 `${userId}:...` AAD 绑定加密；日志 E2EE 强制 1,568 字节 `ML-KEM-1024` 公钥并在入队前擦除敏感明文（`logBatcher.ts`）。 |
+| **S2 认证、会话、MFA 与恢复** | `src/api/auth/`、`src/lib/{auth,jwt,preauth,session,totp,middleware}.ts`、`src/lib/webauthn/`、`src/api/account/security/` | 非公开 `/api/*` 接口强制校验活跃且未暂停的 JWT 与 CSRF 双重提交令牌（`handleApiRouter`）；WebSocket 票据与快照下载凭据具备短期、单次及身份绑定约束；恢复助记词采用 128-bit BIP39 熵加盐摘要与校验和，预认证与令牌轮换具备原子锁防护。 |
+| **S3 多租户策略、日志、E2EE 与管理面** | `src/api/profiles/`、`src/api/accessPoints.ts`、`src/api/account/`、`src/lib/rbac.ts`、`src/utils/envelope.ts`、`src/lib/crypto/` | 校验所有权（`RBAC.canAccessProfile` 要求 `owner_id === user.id`，越权统一返回 404），`/api/admin/*` 校验 `RBAC.isAdmin`；MFA 字段采用 HKDF-SHA256 + AES-256-GCM 配合 `${userId}:...` AAD 绑定加密；日志 E2EE 强制 1,568 字节 `ML-KEM-1024` 公钥并在入队前擦除敏感明文（`logBatcher.ts`）。 |
 | **S4 DNS 解析管道与列表同步** | `src/pipeline/`、`src/utils/{http2Client,http3Client,validator,listFetcher,tlsConfig}.ts`、`src/utils/sync/` | 所有出站上游连接与订阅列表拉取必须经 `safeNodeDnsLookup` / `isSafeUrlWithDnsCheck` 实时解析并屏蔽回环、私网、ULA、链路本地与 CGNAT 地址，防止 SSRF 与 DNS 重绑定；限制重定向跳数（`MAX_REDIRECTS = 5`）与规则/字节上限。 |
-| **S5 Serverfull 守护进程、CLI 与快照** | `src/serverfull/`、`src/lib/turso/` | 快照管理与下载严格校验文件名防路径穿越，并要求管理员 JWT 与活跃会话；子进程调用与服务配置生成严防路径与命令注入。 |
+| **S5 Serverfull 守护进程、CLI 与快照** | `src/serverfull/`、`src/lib/turso/` | 快照管理与下载校验文件名防路径穿越，并要求管理员 JWT 与活跃会话；子进程调用与服务配置生成防止路径与命令注入。 |
 
 ---
 

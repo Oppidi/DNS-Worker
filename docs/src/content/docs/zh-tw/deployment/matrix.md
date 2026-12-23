@@ -7,10 +7,10 @@ description: 對比 DNS Worker 的 Cloudflare Workers 邊緣無伺服器模式�
 
 ## 部署模式對比矩陣
 
-| 特性維度 | ☁️ Cloudflare Workers 邊緣模式 (預設推薦) | 🖥️ 獨立伺服器 / VPS (Serverfull 自建模式) |
+| 特性維度 | Cloudflare Workers 邊緣模式 (預設推薦) | 獨立伺服器 / VPS (Serverfull 自建模式) |
 |---|---|---|
 | **適用特點** | **免主機維護，依託 Cloudflare Anycast 網路接入** | 本地資料自主可控，原生支援路由器 UDP/TCP 53 與安卓 DoT |
-| **執行平臺** | Cloudflare 全球邊緣節點 | Linux / VPS / macOS / Windows (`Node.js >= 22.5` / `Bun >= 1.4`) |
+| **執行平台** | Cloudflare 全球邊緣節點 | Linux / VPS / macOS / Windows (`Node.js >= 22.5` / `Bun >= 1.4`) |
 | **儲存後端** | Cloudflare D1（或 Turso / libSQL） | 原生內建 SQLite (`node:sqlite`) 或 Turso / libSQL |
 | **支援協議** | **DoH** (RFC 8484，相容 HTTP/1.1+、HTTP/2 與 HTTP/3) | **UDP/TCP 53** (RFC 1035) + **DoT 853** (RFC 7858) + **DoH** (HTTP/1.1+ / HTTP/2 / 經反代支援 HTTP/3) |
 | **運維開銷** | 無需管理主機系統、防火牆或守護程序 | 需自行維護宿主機系統、TLS 證書與 `systemd` 服務 |
@@ -22,14 +22,14 @@ description: 對比 DNS Worker 的 Cloudflare Workers 邊緣無伺服器模式�
 
 ---
 
-## 我該如何選擇？
+## 部署選型建議
 
-### ☁️ 選擇 Cloudflare Workers 邊緣模式 (首選推薦)
-- 追求**免主機運維**，無需自行處理系統升級、守護程序保活或證書續簽；
-- 跨地域移動頻繁，需要依託 Anycast 網路就近接入並降低解析延遲；
-- 可在 Cloudflare 免費額度範圍內穩定執行，無需額外購買獨立伺服器。
+### 選擇 Cloudflare Workers 邊緣模式 (預設推薦)
+- 無需主機運維（系統升級、守護程序保活、證書續簽）；
+- 跨地域移動場景需要依託 Anycast 網路就近接入；
+- 可在 Cloudflare 免費額度範圍內執行，無需獨立伺服器。
 
-### 🖥️ 選擇獨立伺服器 / VPS 模式 (Serverfull 自建方案)
-- 需要為家庭區域網、智慧電視或傳統 IoT 路由器提供原生 UDP/TCP 53 攔截能力；
-- 希望在 Android 系統設定中直接填入“私密 DNS”域名（853 埠）且不依賴第三方 App；
-- 堅持將 DNS 查詢歷史與 SQLite 資料庫檔案儲存在自有本地磁碟中。
+### 選擇獨立伺服器 / VPS 模式 (Serverfull 自建方案)
+- 需要為家庭區域網、智慧電視或傳統 IoT 路由器提供原生 UDP/TCP 53 攔截；
+- 需要在 Android 系統設定中直接使用「私密 DNS」（853 埠）且不依賴第三方應用；
+- 需要將 DNS 查詢歷史與 SQLite 資料庫儲存在本地磁碟。

@@ -7,7 +7,7 @@ description: 对比 DNS Worker 的 Cloudflare Workers 边缘无服务器模式�
 
 ## 部署模式对比矩阵
 
-| 特性维度 | ☁️ Cloudflare Workers 边缘模式 (默认推荐) | 🖥️ 独立服务器 / VPS (Serverfull 自建模式) |
+| 特性维度 | Cloudflare Workers 边缘模式 (默认推荐) | 独立服务器 / VPS (Serverfull 自建模式) |
 |---|---|---|
 | **适用特点** | **免主机维护，依托 Cloudflare Anycast 网络接入** | 本地数据自主可控，原生支持路由器 UDP/TCP 53 与安卓 DoT |
 | **运行平台** | Cloudflare 全球边缘节点 | Linux / VPS / macOS / Windows (`Node.js >= 22.5` / `Bun >= 1.4`) |
@@ -22,14 +22,14 @@ description: 对比 DNS Worker 的 Cloudflare Workers 边缘无服务器模式�
 
 ---
 
-## 我该如何选择？
+## 部署选型建议
 
-### ☁️ 选择 Cloudflare Workers 边缘模式 (首选推荐)
-- 追求**免主机运维**，无需自行处理系统升级、守护进程保活或证书续签；
-- 跨地域移动频繁，需要依托 Anycast 网络就近接入并降低解析延迟；
-- 可在 Cloudflare 免费额度范围内稳定运行，无需额外购买独立服务器。
+### 选择 Cloudflare Workers 边缘模式 (默认推荐)
+- 无需主机运维（系统升级、守护进程保活、证书续签）；
+- 跨地域移动场景需要依托 Anycast 网络就近接入；
+- 可在 Cloudflare 免费额度范围内运行，无需独立服务器。
 
-### 🖥️ 选择独立服务器 / VPS 模式 (Serverfull 自建方案)
-- 需要为家庭局域网、智能电视或传统 IoT 路由器提供原生 UDP/TCP 53 拦截能力；
-- 希望在 Android 系统设置中直接填入“私密 DNS”域名（853 端口）且不依赖第三方 App；
-- 坚持将 DNS 查询历史与 SQLite 数据库文件保存在自有本地磁盘中。
+### 选择独立服务器 / VPS 模式 (Serverfull 自建方案)
+- 需要为家庭局域网、智能电视或传统 IoT 路由器提供原生 UDP/TCP 53 拦截；
+- 需要在 Android 系统设置中直接使用“私密 DNS”（853 端口）且不依赖第三方应用；
+- 需要将 DNS 查询历史与 SQLite 数据库保存在本地磁盘。

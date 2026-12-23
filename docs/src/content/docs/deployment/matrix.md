@@ -7,7 +7,7 @@ description: Feature comparison between DNS Worker's Cloudflare Workers Edge (Se
 
 ## Deployment Mode Comparison Matrix
 
-| Feature / Dimension | ☁️ Cloudflare Workers Edge (Recommended) | 🖥️ Standalone Server / VPS (Serverfull) |
+| Feature / Dimension | Cloudflare Workers Edge (Recommended) | Standalone Server / VPS (Serverfull) |
 |---|---|---|
 | **Primary Advantage** | **No host management** via Cloudflare Anycast | Full local data control, native UDP/TCP 53 & Android DoT 853 |
 | **Runtime Platform** | Cloudflare Global Edge Network | Linux / VPS / macOS / Windows (`Node.js >= 22.5` / `Bun >= 1.4`) |
@@ -24,13 +24,13 @@ description: Feature comparison between DNS Worker's Cloudflare Workers Edge (Se
 
 ## Which One Should You Choose?
 
-### ☁️ Choose Cloudflare Workers Edge (Primary / Recommended)
+### Choose Cloudflare Workers Edge (Primary / Recommended)
 - You want a protective DNS resolver without managing OS updates or host daemons;
 - You travel frequently or need low-latency anycast routing from Cloudflare's edge network;
 - You prefer not to manage Linux server daemons, firewalls, or SSL renewals manually;
 - You want deployment within Cloudflare free tier quotas.
 
-### 🖥️ Choose Standalone Server / VPS (Serverfull Alternative)
+### Choose Standalone Server / VPS (Serverfull Alternative)
 - You want to configure network-wide ad blocking for routers and smart TVs via classic UDP/TCP 53;
 - You want to use Android's built-in "Private DNS" setting on port 853 without third-party apps;
 - You prefer keeping query logs and SQLite files on your private storage.

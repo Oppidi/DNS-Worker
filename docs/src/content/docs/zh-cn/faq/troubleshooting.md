@@ -3,7 +3,7 @@ title: 常见问题与排错指引
 description: DNS Worker 常见问题排查手册：涵盖 Linux TLS 证书 EACCES 权限错误、DoT 通配符证书暂停、systemd .env 路径未生效、接入点未绑定 Fail-Open 回退与本地开发地图缓存问题。
 ---
 
-本页汇总 **DNS Worker** 在 Serverfull 独立部署、TLS/DoT 接入与 Cloudflare Workers 开发调试过程中的高频问题，提供症状定位、根本原因与可直接执行的排查命令。
+本页汇总 **DNS Worker** 在 Serverfull 独立部署、TLS/DoT 接入与 Cloudflare Workers 开发调试过程中的常见问题，提供症状定位、根本原因与排查命令。
 
 | 症状关键词 | 根本原因 | 关键路径 / 命令 |
 | :--- | :--- | :--- |
@@ -71,7 +71,7 @@ certbot certonly -d *.your.domain -d your.domain --manual --preferred-challenges
 接入点与配置文件采用解耦设计。当某个接入点处于 **未绑定** 状态（例如新建时未绑定，或原本绑定的配置文件被删除导致 `profile_id` 置空）时，系统为保障不断网会将其路由至 `FAIL_OPEN_UPSTREAM` 应急上游，跳过规则过滤且不写入日志。
 
 ### 解决方法
-进入左侧 **接入点 > 管理**（`/access-points/manage`），找到对应设备卡片，在 **绑定配置** 下拉框中重新绑定目标配置文件即可立即生效。
+进入左侧 **接入点 > 管理**（`/access-points/manage`），找到对应设备卡片，在 **绑定配置** 下拉框中重新绑定目标配置文件即可生效。
 
 ---
 

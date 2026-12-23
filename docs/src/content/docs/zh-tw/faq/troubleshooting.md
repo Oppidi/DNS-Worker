@@ -1,13 +1,13 @@
 ---
 title: 常見問題與排錯指引
-description: DNS Worker 常見問題排查手冊：涵蓋 Linux TLS 證書 EACCES 許可權錯誤、DoT 萬用字元證書暫停、systemd .env 路徑未生效、接入點未繫結 Fail-Open 回退與本地開發地圖快取問題。
+description: DNS Worker 常見問題排查手冊：涵蓋 Linux TLS 證書 EACCES 權限錯誤、DoT 萬用字元證書暫停、systemd .env 路徑未生效、接入點未繫結 Fail-Open 回退與本地開發地圖快取問題。
 ---
 
-本頁彙總 **DNS Worker** 在 Serverfull 獨立部署、TLS/DoT 接入與 Cloudflare Workers 開發除錯過程中的高頻問題，提供症狀定位、根本原因與可直接執行的排查命令。
+本頁彙總 **DNS Worker** 在 Serverfull 獨立部署、TLS/DoT 接入與 Cloudflare Workers 開發除錯過程中的常見問題，提供症狀定位、根本原因與排查命令。
 
 | 症狀關鍵詞 | 根本原因 | 關鍵路徑 / 命令 |
 | :--- | :--- | :--- |
-| `Permission denied (EACCES)` | 非 root 服務賬號無權讀取 `0600` 私鑰 | `ssl-cert` 使用者組授權或專用證書目錄 |
+| `Permission denied (EACCES)` | 非 root 服務帳號無權讀取 `0600` 私鑰 | `ssl-cert` 使用者組授權或專用證書目錄 |
 | `DoT Paused (Requires Wildcard)` | DoT SNI 分流需要 `*.domain` 萬用字元證書 | `certbot certonly -d *.your.domain -d your.domain` |
 | 修改 `.env` 重啟未生效 | `systemd` 服務讀取 `/etc/dns-worker/.env` | 用 `dns-worker config path` 確認並通過 `sudo dns-worker config edit` 編輯 |
 | 接入成功但規則與日誌未生效 | 接入點處於 `profile_id = null` 未繫結狀態 | 在 **接入點 > 管理** 重新繫結 Profile |
@@ -20,7 +20,7 @@ description: DNS Worker 常見問題排查手冊：涵蓋 Linux TLS 證書 EACCE
 `• DoT (TLS DNS) : Disabled (Files Inaccessible: Permission denied (EACCES))`
 
 ### 原因
-後臺服務預設以普通使用者（非 root）降權執行，無法直接讀取 Certbot 生成在 `/etc/letsencrypt/` 下預設許可權為 `0600 (root:root)` 的私鑰。
+後臺服務預設以普通使用者（非 root）降權執行，無法直接讀取 Certbot 生成在 `/etc/letsencrypt/` 下預設權限為 `0600 (root:root)` 的私鑰。
 
 ### 解決方法
 推薦使用系統 `ssl-cert` 使用者組授權（無需提升至 root，安全規範）：
@@ -71,7 +71,7 @@ certbot certonly -d *.your.domain -d your.domain --manual --preferred-challenges
 接入點與配置檔案採用解耦設計。當某個接入點處於 **未繫結** 狀態（例如新建時未繫結，或原本繫結的配置檔案被刪除導致 `profile_id` 置空）時，系統為保障不斷網會將其路由至 `FAIL_OPEN_UPSTREAM` 應急上游，跳過規則過濾且不寫入日誌。
 
 ### 解決方法
-進入左側 **接入點 > 管理**（`/access-points/manage`），找到對應裝置卡片，在 **繫結配置** 下拉框中重新繫結目標配置檔案即可立即生效。
+進入左側 **接入點 > 管理**（`/access-points/manage`），找到對應裝置卡片，在 **繫結配置** 下拉框中重新繫結目標配置檔案即可生效。
 
 ---
 

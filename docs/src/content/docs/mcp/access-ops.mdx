@@ -28,7 +28,7 @@ sidebar:
 | Tool Name | Access | Purpose |
 | :--- | :--- | :--- |
 | `dnsworker_get_profile_settings` | Read | Reads Profile strategy settings (`upstream`, `default_policy`, `block_mode`, ECS, Best-Effort ECH, `log_retention_days`, and `pause_filtering`) while stripping `profile_key`. |
-| `dnsworker_update_profile_settings` | Write (HITL) | Safely merge-patches Profile settings and optional display name; enforces IP target requirements when switching `block_mode` to `CUSTOM_IP`. |
+| `dnsworker_update_profile_settings` | Write (HITL) | Merge-patches Profile settings and optional display name; requires at least one IP target when switching `block_mode` to `CUSTOM_IP`. |
 | `dnsworker_toggle_pause_filtering` | Write (HITL) | Temporarily pauses or immediately resumes DNS filtering on a Profile (`60–86400` seconds, defaults to `300`) with a Unix-second expiration timestamp (`expires_at`). |
 
 ---

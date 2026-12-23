@@ -9,24 +9,24 @@ import statsDestImg from '../../../../screenshots/dns_worker-stats_dest.webp';
 import mobileStatsImg from '../../../../screenshots/dns_worker-mobile_stats.webp';
 import mobileLogImg from '../../../../screenshots/dns_worker-mobile_log.webp';
 
-**DNS Worker** is a privacy-focused Protective DNS (domain-blocking system). This overview introduces its domain-filtering engine, protocol coverage, privacy design, and deployment models.
+This overview introduces the domain-filtering engine, protocol coverage, privacy design, and deployment models of **DNS Worker**.
 
 ## What is DNS Worker?
 
 **DNS Worker** is a privacy-focused **Protective DNS (domain-blocking system)**. Operating at the DNS resolution layer before a TCP handshake or TLS negotiation begins, it blocks advertisements, trackers, phishing domains, malware distribution hosts, cryptominers, and botnet C2 domains.
 
-It supports subscribing to public filter lists alongside local custom rules, separating policies per device or use case via Profiles, and providing encrypted DNS transport, browser-local query analysis, and post-quantum end-to-end encrypted audit logs.
+It combines public filter list subscriptions with local custom rules, isolates policies per device or use case via Profiles, and provides encrypted DNS transport, browser-local query analysis, and post-quantum end-to-end encrypted audit logs.
 
 ---
 
 ## Interactive Web Dashboard & Threat Intelligence
 
-DNS Worker comes with a built-in modern Web Dashboard that provides real-time visualization of query traffic, latency distribution, and security metrics:
+The built-in Web Dashboard visualizes query traffic, latency distribution, and security metrics:
 
 <Image src={statsImg} alt="DNS Worker Web Dashboard Analytics" format="webp" />
 
-- **Comprehensive Security Metrics**: Track total requests, intercepted ads & malicious queries, average latency, and 24-hour traffic trends.
-- **Top Blocked & Permitted Domains**: Identify high-frequency tracker beacons and rogue domains at a glance.
+- **Security Metrics**: Tracks total requests, intercepted ads and malicious queries, average latency, and 24-hour traffic trends.
+- **Top Blocked & Permitted Domains**: Surfaces high-frequency tracker beacons and rogue domains.
 
 ---
 
@@ -34,7 +34,7 @@ DNS Worker comes with a built-in modern Web Dashboard that provides real-time vi
 
 <Image src={statsDestImg} alt="Geographic Resolution Destinations Map" format="webp" />
 
-DNS Worker automatically maps DNS resolution destinations and upstream recursive servers geographically, enabling you to inspect where your traffic is routed across the globe in real time.
+DNS Worker maps DNS resolution destinations and upstream recursive servers geographically for real-time routing inspection.
 
 ---
 
@@ -47,17 +47,17 @@ DNS Worker automatically maps DNS resolution destinations and upstream recursive
 * **ECH & DDR (RFC 9460)**: Rewrites Cloudflare-proxied `HTTPS`/`SVCB` ECH parameters and synthesizes Discovery of Designated Resolvers (DDR) records (including `doq`/`dot` ALPN hints; Serverfull maps outbound `quic://`/`doq://` endpoints onto DoT over TLS/TCP).
 
 ### 2. Domain Blocking & Filtering Engine
-DNS Worker blocks advertisements, trackers, phishing domains, malware hosts, cryptominers, OS telemetry, and botnet C2 domains at the DNS resolution layer before TCP or TLS connections are established ([Filtering & Blocklists](/DNS-Worker/filtering/rules/)):
+Resolution-layer blocking covers ads, trackers, OS telemetry, and threat domains prior to TCP/TLS establishment ([Filtering & Blocklists](/DNS-Worker/filtering/rules/)):
 * **Tiered Hybrid Match Engine**: Combines a **Dual-State Prefix-Encoded Bloom Filter** (distinguishing exact domains from `||` subdomain wildcards at a `0.001` target false-positive rate), an in-memory Hash Set for `@@` allowlist exceptions with parent-label walk fallback, `$dnsrewrite` rules, and a TLD-indexed wildcard/regex pool (`MAX_REGEX_RULES` bounded)—handling up to millions of rules within tight edge memory budgets.
 * **Multi-Format Syntax & Custom Rules**: Parses Adblock Plus rules (`||domain^`, `@@||`, `$dnsrewrite`, `/regex/`), Hosts files, and plain domain lists; includes preset public blocklists with deduplicated compilation and conditional HTTP `304` incremental sync, alongside per-profile local `ALLOW`, `BLOCK`, and `REDIRECT` rules.
 * **Three-Tier Governance & Deterministic Arbitration**: Organizes subscriptions into **Profile-level**, **User-level**, and **System-level** tiers with per-profile disable overrides and linked duplicate-URL toggling. Precedence is deterministic: local rules (`ALLOW > REDIRECT > BLOCK`) override external lists (`Allow (@@) > Rewrite ($dnsrewrite) > Block`).
-* **Configurable Block Actions & Domain Testing**: Supports per-profile `NULL_IP` (`0.0.0.0` / `::`), `NXDOMAIN`, `NODATA`, or custom block IP responses, together with single-domain testing against compiled filters, one-click allow exceptions, and query-log rule inspection.
+* **Configurable Block Actions & Domain Testing**: Supports per-profile `NULL_IP` (`0.0.0.0` / `::`), `NXDOMAIN`, `NODATA`, or custom block IP responses, together with single-domain testing against compiled filters, direct allow-exception creation, and query-log rule inspection.
 
 ### 3. Local-First Architecture
 Using embedded in-browser SQLite (WebAssembly + Origin Private File System), query log filtering and multi-dimensional analytics execute locally in the browser after sync without consuming server database read quotas on every filter change.
 
 ### 4. Post-Quantum Zero-Knowledge E2EE
-Implements CNSA 2.0 / NIST FIPS 203 **ML-KEM-1024** pure lattice cryptography (`HKDF-SHA384` + `AES-256-GCM`), protected by hardware Passkeys (WebAuthn). Persistent storage holds only irreversible ciphertexts; decryption takes place strictly on authorized user devices.
+Implements CNSA 2.0 / NIST FIPS 203 **ML-KEM-1024** pure lattice cryptography (`HKDF-SHA384` + `AES-256-GCM`), protected by hardware Passkeys (WebAuthn). Persistent storage holds only irreversible ciphertexts; decryption takes place only on authorized user devices.
 
 ---
 
@@ -65,10 +65,10 @@ Implements CNSA 2.0 / NIST FIPS 203 **ML-KEM-1024** pure lattice cryptography (`
 
 The same domain-filtering and resolution core runs across two deployment runtimes ([Explore System Architecture](/DNS-Worker/architecture/overview/)):
 
-1. **☁️ Edge Serverless Mode (Primary / Recommended)**:
-   Deploy across 300+ global edge locations on Cloudflare Workers and Cloudflare D1 distributed SQL database, benefiting from managed serverless hosting without host OS maintenance and Anycast edge routing.
-2. **🖥️ Standalone Server Mode (Serverfull Self-Hosted)**:
-   Run independently of Cloudflare on your own VPS, home server, or bare-metal Linux/Windows host. Powered by Node.js / Bun built-in `node:sqlite`, it natively serves classic UDP/TCP 53, DoT 853 (with TLS SNI profile routing), and Web Dashboard / DoH (HTTP 10080 & HTTPS 10443).
+1. **Edge Serverless Mode (Primary / Recommended)**:
+   Deploy across 300+ global edge locations on Cloudflare Workers and Cloudflare D1 distributed SQL database, with managed serverless hosting (no host OS maintenance) and Anycast edge routing.
+2. **Standalone Server Mode (Serverfull Self-Hosted)**:
+   Deploy independently of Cloudflare on a VPS, home server, or bare-metal Linux/Windows host. Powered by Node.js / Bun built-in `node:sqlite`, it natively serves classic UDP/TCP 53, DoT 853 (with TLS SNI profile routing), and Web Dashboard / DoH (HTTP 10080 & HTTPS 10443).
 
 ---
 

@@ -1,6 +1,6 @@
 ---
 title: CLI 命令手册
-description: dns-worker 命令行完整参考手册，涵盖前台守护进程参数（UDP 53、DoT 853、HTTP 10080、HTTPS 10443）、status 诊断、config 配置管理、reset 出厂重置与 service 后台服务管理。
+description: dns-worker 命令行参考手册，涵盖前台守护进程参数（UDP 53、DoT 853、HTTP 10080、HTTPS 10443）、status 诊断、config 配置管理、reset 出厂重置与 service 后台服务管理。
 ---
 
 **DNS Worker CLI（`dns-worker`）** 用于独立部署模式下启动解析服务、管理 `/etc/dns-worker/.env` 配置、执行运行状态诊断与注册系统级后台服务。通过 `npm install -g dns-worker`（或 `bun install -g dns-worker`）安装后即可使用；配置优先级遵循 **命令行参数 > 环境变量 / `.env` > 内置默认值**。
@@ -108,11 +108,11 @@ dns-worker reset --force
 dns-worker reset -y
 ```
 
-将系统完全恢复至初始安装状态：
-- **恢复默认配置**：将标准路径下的 `.env` 配置文件强制覆盖恢复为内置默认模板。
-- **清空数据库**：安全清空并清理 SQLite 数据库文件（`*.sqlite`、`*-wal`、`*-shm`）。
-- **重构全新架构**：从第 1 项迁移起重新完整执行所有数据库 Schema 迁移，生成立即可用的全新空白数据库。
-- **二次防误触确认**：在终端交互环境下会要求输入 `yes`（或 `y`）二次确认，防止生产环境误操作导致数据丢失。
+将系统恢复至初始安装状态：
+- **恢复默认配置**：将标准路径下的 `.env` 配置文件覆盖为内置默认模板。
+- **清空数据库**：删除 SQLite 数据库文件（`*.sqlite`、`*-wal`、`*-shm`）。
+- **重新执行迁移**：从第 1 项迁移起重新执行全部数据库 Schema 迁移，生成空数据库。
+- **二次确认**：交互模式下要求输入 `yes`（或 `y`）确认，防止生产环境误操作导致数据丢失。
 
 ---
 
@@ -135,6 +135,6 @@ sudo dns-worker service disable
 sudo dns-worker service status
 sudo dns-worker service logs
 
-# 完全卸载系统服务
+# 卸载系统服务
 sudo dns-worker service uninstall
 ```

@@ -27,7 +27,7 @@ Certbot generates private keys with `0600 (root:root)` (stored in `archive/` and
 Because DNS Worker's background service runs as an unprivileged user (e.g., `hugo`) by default, file reads are denied by the kernel.
 
 :::caution[Avoid Insecure Permissions]
-**Never make private keys world-readable (`chmod 644`)**! Doing so exposes the private key to any compromised script or local user on the machine.
+**Do not make private keys world-readable (`chmod 644`).** Doing so exposes the private key to any compromised script or local user on the machine.
 :::
 
 ### Best Practice 1: Group Delegation via `ssl-cert` (Recommended)
@@ -56,7 +56,7 @@ sudo dns-worker service restart
 
 ### Option 2: Dedicated Certificate Directory + Renewal Hook
 
-Copy renewed certificates into `/etc/dns-worker/certs/`, assign ownership to the service user, and lock private key permissions strictly to `0600`. Automate renewal synchronization via Certbot's `renewal-hooks/deploy/` directory:
+Copy renewed certificates into `/etc/dns-worker/certs/`, assign ownership to the service user, and restrict private key permissions to `0600`. Automate renewal synchronization via Certbot's `renewal-hooks/deploy/` directory:
 
 ```bash
 sudo mkdir -p /etc/dns-worker/certs
@@ -71,7 +71,7 @@ sudo chmod 600 /etc/dns-worker/certs/privkey.pem
 
 ### Option 3: Dedicated Standalone VPS Running as `root`
 
-For single-purpose machines dedicated exclusively to DNS Worker with no multi-user sharing, installing as root is directly supported:
+For single-purpose machines dedicated exclusively to DNS Worker with no multi-user sharing, installing as root is supported:
 
 ```bash
 sudo dns-worker service install --user root
@@ -82,7 +82,7 @@ sudo dns-worker service install --user root
 ## Wildcard Certificate Requirement for DoT
 
 DoT routes queries to specific profiles via TLS Server Name Indication (`<profileKey>.dns.example.com`).
-- A **wildcard certificate covering both `*.your.domain` and `your.domain` is strictly required**.
+- A **wildcard certificate covering both `*.your.domain` and `your.domain` is required**.
 - With a single-domain certificate, HTTPS Web Dashboard will operate normally, while DoT will remain paused (`[Paused - Requires Wildcard Certificate (*.domain)]`).
 
 ### Obtain Wildcard Certificate via Certbot DNS Challenge

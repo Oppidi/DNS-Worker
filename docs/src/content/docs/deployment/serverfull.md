@@ -24,20 +24,20 @@ Running DNS Worker via npm on physical servers, VPS instances, and local worksta
 
 ### 1. Global Installation & Launch
 
-Install globally via npm and start immediately:
+Install globally via npm and start:
 
 ```bash
-# Install CLI globally
+# Install CLI globally (prefix with `sudo` if you encounter EACCES on a system-wide npm prefix)
 npm install -g dns-worker
 
-# Initialize standard default .env configuration file
-dns-worker config init
+# Initialize standard default .env configuration file (/etc/dns-worker/.env on Linux)
+sudo dns-worker config init
 
-# Start the resolver daemon
-dns-worker
+# Start the resolver daemon (use `sudo` on Linux/macOS to bind privileged ports 53/853; Administrator terminal on Windows)
+sudo dns-worker
 ```
 
-Or run on-demand with zero permanent installation via `npx`:
+Or run on demand without global installation via `npx`:
 
 ```bash
 npx dns-worker
@@ -69,7 +69,7 @@ dns-worker --runtime auto --workers 2
 dns-worker reset
 ```
 
-### 3. One-Click Background Service Setup
+### 3. Background Service Setup
 
 To keep DNS Worker running in the background across system reboots with automatic crash recovery, register it as a system daemon:
 
@@ -207,14 +207,14 @@ DEMO_DOMAIN=dns.worker.domain
 
 ## Reverse Proxy with Caddy or Nginx (Port 10080)
 
-In production setups, in addition to binding port `10080` directly or using built-in HTTPS on port `10443`, **we strongly recommend placing a modern reverse proxy like Caddy or Nginx in front of DNS Worker**. The reverse proxy handles automated SSL certificate issuance and renewal on standard port `443` while forwarding requests to `http://127.0.0.1:10080`.
+In production setups, rather than exposing port `10080` directly or terminating TLS on built-in port `10443`, **place a reverse proxy such as Caddy or Nginx in front of DNS Worker**. The reverse proxy handles TLS certificate issuance and renewal on standard port `443` while forwarding traffic to `http://127.0.0.1:10080`.
 
 > [!TIP]
-> When using a reverse proxy, set `SERVERFULL_DISABLE_HTTPS=true` to save resources, and optionally set `SERVERFULL_HOST=127.0.0.1` to restrict access strictly to the local loopback.
+> When using a reverse proxy, set `SERVERFULL_DISABLE_HTTPS=true` to disable the built-in port `10443` listener, and optionally set `SERVERFULL_HOST=127.0.0.1` to bind port `10080` to local loopback only.
 
 ### Option 1: Caddy Reverse Proxy (Recommended)
 
-Caddy natively provisions and renews Let's Encrypt / ZeroSSL certificates automatically, enabling preferred HTTP/3 (QUIC) on UDP port 443 by default while maintaining seamless HTTP/2 compatibility. The minimal configuration below works cleanly for **both direct access and Cloudflare Proxy + Caddy** without hardcoding CDN IP lists—edit `/etc/caddy/Caddyfile`:
+Caddy provisions and renews Let's Encrypt / ZeroSSL certificates automatically and enables HTTP/3 (QUIC) on UDP port 443 alongside HTTP/2 compatibility. The minimal configuration below supports **both direct access and Cloudflare Proxy + Caddy** without hardcoding CDN IP lists. Edit `/etc/caddy/Caddyfile`:
 
 ```caddy
 dns.example.com {
@@ -226,7 +226,7 @@ dns.example.com {
 ```
 
 > [!WARNING]
-> **Never override `CF-Connecting-IP` or `X-Forwarded-For` with `{remote_host}`**: When Cloudflare Proxy sits in front of Caddy, `{remote_host}` is Cloudflare's edge IP (`104.22.x.x`, `172.70.x.x`, etc.). Leaving `CF-Connecting-IP` untouched lets Caddy pass Cloudflare's genuine client IP straight through to DNS Worker, while direct requests without Cloudflare fall back cleanly to `X-Real-IP` / `X-Forwarded-For`.
+> **Never override `CF-Connecting-IP` or `X-Forwarded-For` with `{remote_host}`**: When Cloudflare Proxy sits in front of Caddy, `{remote_host}` is Cloudflare's edge IP (`104.22.x.x`, `172.70.x.x`, etc.). Leaving `CF-Connecting-IP` untouched lets Caddy pass Cloudflare's genuine client IP straight through to DNS Worker, while direct requests without Cloudflare fall back to `X-Real-IP` / `X-Forwarded-For`.
 
 > [!NOTE]
 > - **Preventing header spoofing**: Behind Cloudflare, restrict origin ports `80/443` via your firewall / Cloudflare Tunnel / Authenticated Origin Pulls (or use `caddy-cloudflare-ip` / Caddy `trusted_proxies` if port `443` must remain open globally without origin filtering). If you deploy Caddy directly without any CDN in front, add `header_up -CF-Connecting-IP` and `header_up -True-Client-IP` inside `reverse_proxy` to strip forged headers.
@@ -287,7 +287,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ## Maintenance & Factory Reset
 
-To restore the system to its initial pristine state, use the `reset` command:
+To restore the system to its default state, run:
 
 ```bash
 # Interactive reset (prompts for confirmation)

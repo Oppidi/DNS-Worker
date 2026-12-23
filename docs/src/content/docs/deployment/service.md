@@ -50,7 +50,7 @@ sudo dns-worker service disable
 # Stop service
 sudo dns-worker service stop
 
-# Completely remove service
+# Remove service
 sudo dns-worker service uninstall
 ```
 

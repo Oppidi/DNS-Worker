@@ -1,9 +1,9 @@
 ---
 title: 数据库部署指南与引擎选型
-description: 详解 DNS Worker 支持的三种数据库存储模式（Cloudflare D1、Turso / libSQL、本地文件 SQLite）的架构特性、配置方法与适用场景。
+description: 说明 DNS Worker 支持的三种数据库存储模式（Cloudflare D1、Turso / libSQL、本地文件 SQLite）的架构特性、配置方法与适用场景。
 ---
 
-DNS Worker 采用统一的数据抽象层设计，支持 **三种不同的数据库存储引擎**，能够无缝覆盖从 Cloudflare 全球边缘节点到私有物理 VPS 乃至混合部署的各种场景。
+DNS Worker 采用统一的数据抽象层设计，支持 **三种数据库存储引擎**，覆盖 Cloudflare 边缘节点、自建 VPS 及混合多节点部署场景。
 
 ```mermaid
 flowchart TD
@@ -21,7 +21,7 @@ flowchart TD
 
 ## 1. 三种存储模式特性对比
 
-| 维度 / 模式 | ☁️ 模式一：Cloudflare D1 | 🌐 模式二：Turso / libSQL | 🖥️ 模式三：本地文件 SQLite |
+| 维度 / 模式 | 模式一：Cloudflare D1 | 模式二：Turso / libSQL | 模式三：本地文件 SQLite |
 |---|---|---|---|
 | **环境变量标识** | `DATABASE_SERVICE="D1"` | `DATABASE_SERVICE="Turso"` | `DATABASE_SERVICE="File"` |
 | **首选运行环境** | Cloudflare Workers 边缘 | **全平台通用**（Workers + VPS） | Linux / VPS / Docker / Windows |
@@ -29,8 +29,8 @@ flowchart TD
 | **网络协议** | Cloudflare 内部上下文绑定 | HTTPS / WebSocket (Hrana 协议) | 本地 VFS 文件 I/O (`node:sqlite`) |
 | **多节点数据同步** | Cloudflare 托管内部复制 | **强实时一致**（所有 Worker 与 VPS 共享同一库） | 独立单机（单节点独占） |
 | **外部网络请求** | 无（内存级绑定） | 有（发起 outbound HTTPS 查询） | 无（零网络请求） |
-| **结构自动迁移** | 需执行 `wrangler d1 migrations` | **启动/请求时全自动幂等应用** | **启动时全自动幂等建表升级** |
-| **运维复杂度** | 零运维 | 极低（注册即可用） | 极低（无需外部服务） |
+| **结构自动迁移** | 需执行 `wrangler d1 migrations` | **启动/请求时自动幂等应用** | **启动时自动幂等建表升级** |
+| **运维复杂度** | 低（托管服务） | 低（托管云数据库） | 低（无外部服务依赖） |
 
 ---
 
@@ -40,7 +40,7 @@ Cloudflare D1 是 Cloudflare Workers 原生集成的无服务器分布式 SQL �
 
 ### 适用场景
 * 完全基于 Cloudflare 基础设施部署 Serverless DoH 服务；
-* 追求零基础设施维护、开箱即用的高可用性；
+* 无需基础设施维护的托管部署；
 * 单一 Cloudflare 账号下的标准化部署。
 
 ### 部署与配置步骤
@@ -88,13 +88,13 @@ DATABASE_SERVICE = "D1"
 
 ## 3. 模式二：Turso / libSQL 云原生数据库
 
-Turso 是基于开源 **libSQL**（SQLite 的现代进化分支）打造的分布式边缘数据库，通过轻量级 Hrana 协议提供高速 HTTP/WebSocket 查询接口。
+Turso 是基于开源 **libSQL**（SQLite 分支）构建的分布式数据库，通过 Hrana 协议提供 HTTP/WebSocket 查询接口。
 
-### 核心价值：跨节点混合多活统一存储
-如果您同时部署了 **Cloudflare Workers 边缘节点** 与 **一台或多台自建 VPS (Serverfull) 节点**：
-* 传统 D1 仅能被 Cloudflare Worker 访问，无法直接接入物理 VPS；
-* 本地 SQLite 文件仅在当前 VPS 物理磁盘有效，无法在多台服务器或边缘节点间共享；
-* **Turso 完美打通了这一断层**：无论是欧洲 VPS、亚太 VPS 还是全球 Cloudflare Workers，均可统一指向同一个 Turso 数据库，实现**全局统一账号、实时同步的自定义拦截规则、统一的接入点配额与集中化查询日志**。
+### 跨节点混合多活统一存储
+同时部署 **Cloudflare Workers 边缘节点** 与 **自建 VPS (Serverfull) 节点** 时：
+* D1 仅能被 Cloudflare Worker 访问，无法直接接入物理 VPS；
+* 本地 SQLite 文件局限于单个 VPS 磁盘，无法跨服务器或边缘节点共享；
+* **Turso 可统一跨运行时数据层**：欧洲 VPS、亚太 VPS 与 Cloudflare Workers 均指向同一 Turso 数据库，实现**统一账号、同步自定义拦截规则、统一接入点配额与集中化查询日志**。
 
 ### 部署与配置步骤
 
@@ -128,7 +128,7 @@ TURSO_DATABASE_URL = "https://dns-worker-db-yourorg.turso.io"
 ```
 
 :::note[无需关联 D1 数据库]
-当 `DATABASE_SERVICE = "Turso"` 时，`wrangler.toml` 中的 `[[d1_databases]]` 配置块**不再强制关联**，可安全注释或完全删除，避免未开通 D1 的 Cloudflare 账号在部署时遭遇静态数据库校验失败。本地与生产迁移脚本（`npm run db:migrate:dev` / `npm run db:migrate:prod`）亦会自动感知并跳过 D1 流程。
+当 `DATABASE_SERVICE = "Turso"` 时，`wrangler.toml` 中的 `[[d1_databases]]` 配置块**非必需**，可注释或删除，避免未开通 D1 的 Cloudflare 账号在部署时出现静态数据库校验失败。本地与生产迁移脚本（`npm run db:migrate:dev` / `npm run db:migrate:prod`）会自动检测并跳过 D1 流程。
 :::
 
 将 Auth Token 注入为加密密钥：
@@ -152,8 +152,8 @@ sudo systemctl restart dns-worker
 dns-worker
 ```
 
-:::tip[全自动数据迁移与单一事实来源 (SSOT)]
-项目以 `migrations/*.sql` 作为唯一的数据库表结构事实来源（SSOT）。在独立主机（Node.js / VPS）环境下，迁移引擎直接动态读取磁盘上的 SQL 迁移脚本；在 Cloudflare Workers 边缘环境下，构建与开发生命周期脚本会自动将 SQL 编译为内嵌迁移模块。无论是 VPS 启动还是边缘节点首次处理请求，系统均会自动检测并幂等应用最新的数据库表结构升级。
+:::tip[自动数据迁移与单一事实来源 (SSOT)]
+项目以 `migrations/*.sql` 作为唯一的数据库表结构事实来源（SSOT）。在独立主机（Node.js / VPS）环境下，迁移引擎动态读取磁盘上的 SQL 迁移脚本；在 Cloudflare Workers 边缘环境下，构建与开发脚本将 SQL 编译为内嵌迁移模块。VPS 启动或边缘节点首次处理请求时，系统均自动检测并幂等应用最新表结构升级。
 :::
 
 #### 4. 私有化部署自建 sqld 方案
@@ -166,18 +166,18 @@ docker run -d \
   -e SQLD_AUTH_JWT_KEY="your_public_key" \
   tursodatabase/sqld:latest
 ```
-此时将 `TURSO_DATABASE_URL` 设为 `http://your-sqld-host:8080` 即可完全私有化闭环。
+此时将 `TURSO_DATABASE_URL` 设为 `http://your-sqld-host:8080` 即可在私有网络内独立运行。
 
 ---
 
 ## 4. 模式三：本地物理文件 SQLite 数据库
 
-针对追求 100% 数据自主、不依赖任何云端外部 API 的单机部署场景，DNS Worker 提供了基于宿主环境原生运行的本地 SQLite 引擎。
+面向需要本地数据自主、不依赖云端外部 API 的单机部署场景，DNS Worker 提供基于宿主环境的本地 SQLite 存储引擎。
 
 ### 架构特性
-* **本地 SQLite 引擎**：直接调用 Node.js 原生标准库模块 `node:sqlite`（Node.js >= 22.5 或 Bun >= 1.4 内置支持）；
-* **WAL 磁盘 I/O**：默认配置 `PRAGMA journal_mode = WAL;` 与 `PRAGMA synchronous = NORMAL;`，具备并发读写能力与崩溃恢复保障；
-* **物理私有**：所有 DNS 查询日志与账户凭据完整保存在本地单个 `.sqlite` 文件中，断网环境下依然正常运作。
+* **本地 SQLite 引擎**：调用 Node.js 标准库模块 `node:sqlite`（Node.js >= 22.5 或 Bun >= 1.4 内置支持）；
+* **WAL 磁盘 I/O**：默认配置 `PRAGMA journal_mode = WAL;` 与 `PRAGMA synchronous = NORMAL;`，支持并发读写与崩溃恢复；
+* **本地隔离**：DNS 查询日志与账户凭据保存在本地单个 `.sqlite` 文件中，离线环境仍可运行。
 
 ### 默认持久化路径
 * **Linux / systemd**：`/var/lib/dns-worker/dns_worker.sqlite`
@@ -211,7 +211,7 @@ docker run -d \
 ```
 
 #### 3. 数据备份与灾难恢复
-本地 SQLite 文件的数据备份极为简单：
+可通过在线热备份或停机复制备份本地 SQLite 文件：
 ```bash
 # 在线安全热备份（利用 sqlite3 命令行）
 sqlite3 /var/lib/dns-worker/dns_worker.sqlite ".backup /backup/dns_worker_$(date +%Y%m%d).sqlite"
@@ -254,7 +254,7 @@ DNS Worker 在启动时通过 `getDatabaseService(env, isServerfull)` 函数解�
   ```
 
 ### 3. 查看当前服务激活的数据库状态
-在 VPS 终端执行状态指令，即可一目了然确认当前数据库状态与文件尺寸：
+在 VPS 终端执行以下命令查看当前数据库状态与文件大小：
 ```bash
 dns-worker status
 ```

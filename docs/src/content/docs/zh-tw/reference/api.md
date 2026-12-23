@@ -12,7 +12,7 @@ DNS Worker 在與控制台 / Worker 相同的域名下同時提供 **根路徑 `
 | 路徑 / 傳輸方式 | 方法 / 協議 | 引數與格式要求 | 說明 |
 | --- | --- | --- | --- |
 | `/:key` | `GET`、`POST`、`OPTIONS`（HTTPS / HTTP/1.1+，推薦 HTTP/2+） | `key` 匹配 `^[a-zA-Z0-9]{5,12}$`；`GET ?dns=<base64url>` 或攜帶 `Accept: application/dns-message`；`POST` 請求體為原始 DNS 二進位制報文（`application/dns-message`，Serverfull 模式上限 `65,535` 位元組） | **DoH 接入端點（RFC 8484）**。優先匹配使用者級 `access_points.token`（用於裝置歸因與動態 Profile 繫結路由），其次匹配 `profiles.profile_key` 或 `profiles.id`。若匹配的接入點處於未繫結狀態（`profile_id IS NULL`），將直接回退至 `FAIL_OPEN_UPSTREAM` 解析（不匹配 `profile_key`，也不返回 `404` 且不記日誌）；系統刻意不開放無金鑰的 `/dns-query` 路徑。響應返回 `application/dns-message`、`Cache-Control: max-age=<ttl>` 與全放行 CORS 頭（`*`）。 |
-| `/setup.sh` | `GET` | 查詢引數 `key` 需匹配 `^[a-zA-Z0-9]{5,12}$`，且 `Host` 須為合法 HTTP/HTTPS 來源 | 動態生成 `text/plain` 格式的 Linux 一鍵安裝指令碼（安裝 `cloudflared` 並註冊 `systemd` 服務 `cloudflared-dns.service`，將 `--upstream <origin>/<key>` 對映到本地 `53` 埠）。 |
+| `/setup.sh` | `GET` | 查詢引數 `key` 需匹配 `^[a-zA-Z0-9]{5,12}$`，且 `Host` 須為合法 HTTP/HTTPS 來源 | 動態生成 `text/plain` 格式的 Linux 安裝指令碼（安裝 `cloudflared` 並註冊 `systemd` 服務 `cloudflared-dns.service`，將 `--upstream <origin>/<key>` 對映到本地 `53` 埠）。 |
 | `/world-110m.json` | `GET` | 無 | GeoIP 世界地圖 TopoJSON 代理介面，自動補全 3 位國家數字 ID 並啟用邊緣快取（`max-age=2592000`，30 天），響應帶 `Access-Control-Allow-Origin: *`。 |
 
 ### DoH 協議約束與響應說明（`/:key`）
@@ -27,13 +27,13 @@ DNS Worker 在與控制台 / Worker 相同的域名下同時提供 **根路徑 `
   - `502 Upstream Resolution Failed` / `500 Internal Server Error`：流水線或資料庫異常時會先嚐試通過 `FAIL_OPEN_UPSTREAM` 完成應急解析後再決定是否返回錯誤。
 
 ```bash
-# 示例：通过 HTTP/2 POST 发送二进制 DNS 请求包到指定 Key 的 DoH 端点
+# 示例：透過 HTTP/2 POST 傳送二進位制 DNS 請求包到指定 Key 的 DoH 端點
 curl --http2 -sS -X POST https://dns.example.com/<accessKey> \
   -H "Content-Type: application/dns-message" \
   -H "Accept: application/dns-message" \
   --data-binary @query.dns -o response.dns
 
-# 示例：获取指定 Key 的 Linux cloudflared 一键配置脚本
+# 示例：獲取指定 Key 的 Linux cloudflared 配置指令碼
 curl -fsSL "https://dns.example.com/setup.sh?key=<accessKey>"
 ```
 
@@ -92,19 +92,19 @@ curl -fsSL "https://dns.example.com/setup.sh?key=<accessKey>"
 ## 快速示例（`curl`）
 
 ```bash
-# 1. 登录并保存 Cookie（包含 refresh_token 与 csrf_token）
+# 1. 登入並儲存 Cookie（包含 refresh_token 與 csrf_token）
 curl -s -c cookies.txt -X POST https://dns.example.com/api/auth/login \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"your-password"}'
 
-# 从 cookies.txt 提取 CSRF Token，并将登录响应中的 accessToken 赋值给 ACCESS_TOKEN
+# 從 cookies.txt 提取 CSRF Token，並將登入響應中的 accessToken 賦值給 ACCESS_TOKEN
 CSRF=$(awk '$6=="csrf_token"{print $7}' cookies.txt)
 
-# 2. 获取配置文件列表
+# 2. 獲取配置檔案列表
 curl -s -b cookies.txt https://dns.example.com/api/profiles \
   -H "Authorization: Bearer $ACCESS_TOKEN"
 
-# 3. 测试指定配置文件的域名规则匹配（变更类请求必须携带 X-CSRF-Token）
+# 3. 測試指定配置檔案的域名規則匹配（變更類請求必須攜帶 X-CSRF-Token）
 curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/test \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H "X-CSRF-Token: $CSRF" \
@@ -205,7 +205,7 @@ curl -s -b cookies.txt -X POST https://dns.example.com/api/profiles/<profileId>/
 | `POST` | `/api/account/e2ee/wrap` | Bearer + CSRF | 追加儲存 Passkey PRF 封裝的新私鑰副本。 |
 | `POST` | `/api/account/e2ee/wrap-recovery` | Bearer + CSRF | 儲存由恢復金鑰封裝的私鑰副本。 |
 | `POST` | `/api/account/e2ee/enable` | Bearer + CSRF | 在賬戶上啟用 E2EE 加密模式。 |
-| `DELETE` | `/api/account/e2ee` | Bearer + CSRF | 停用賬戶 E2EE（傳入 `?purge=true` 可徹底清理金鑰記錄；`/api/account/e2ee/keys` 為等價別名）。 |
+| `DELETE` | `/api/account/e2ee` | Bearer + CSRF | 停用帳號 E2EE（傳入 `?purge=true` 可刪除金鑰記錄；`/api/account/e2ee/keys` 為等價別名）。 |
 
 ---
 

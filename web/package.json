@@ -61,7 +61,8 @@
     "minimatch": ">=11.0.7",
     "cross-spawn": ">=7.1.0",
     "terser": ">=5.51.3",
-    "glob": ">=14.0.6"
+    "glob": ">=14.0.6",
+    "es-toolkit": ">=1.53.1"
   },
   "allowScripts": {
     "esbuild@0.28.2": true
