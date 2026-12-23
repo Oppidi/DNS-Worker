@@ -12,11 +12,11 @@
     "check": "node scripts/check-docs.mjs"
   },
   "dependencies": {
-    "@astrojs/starlight": "^0.43.3",
+    "@astrojs/starlight": "^0.43.4",
     "@fontsource-variable/noto-sans": "^5.3.1",
     "@fontsource-variable/noto-sans-mono": "^5.3.1",
     "@fontsource-variable/noto-serif": "^5.3.1",
-    "astro": "^7.5.2",
+    "astro": "^7.5.3",
     "mermaid": "^13.0.0"
   },
   "devDependencies": {
