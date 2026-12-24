@@ -17,10 +17,10 @@ const BLMZ_MAGIC = 0x5a4d4c42;
 const BLMZ_HEADER_SIZE = 20;
 /**
  * Format version for BLMZ serialized Bloom filters.
- * v2 switches from single 32-bit FNV-1a (where h2 = fmix32(h1) collapsed entropy to 32 bits
- * and capped false-positive floor at n/2^32) to two independent 32-bit hash streams (64-bit entropy).
+ * v2: switched from single 32-bit FNV-1a to two independent 32-bit hash streams (64-bit entropy).
+ * v3: added fmix32 finalizer on h1, odd stride (h2 |= 1), and 32-bit Enhanced Double Hashing (EDH).
  */
-const BLMZ_FORMAT_VERSION = 2;
+const BLMZ_FORMAT_VERSION = 3;
 
 function fmix32(h: number): number {
   h ^= h >>> 16;
@@ -163,13 +163,16 @@ export class BloomFilter {
       h2 ^= Math.imul(c, 0x9e3779b1) >>> 0;
       h2 = Math.imul(h2 ^ (h2 >>> 13), BloomFilter.HASH2_PRIME);
     }
-    const finalH1 = h1 >>> 0;
-    const finalH2 = fmix32((h2 ^ (len + prefixLen)) >>> 0) || 1;
+    const finalH1 = fmix32(h1 >>> 0);
+    // Odd non-zero stride prevents degenerate cycles when bit array size is even
+    const finalH2 = (fmix32((h2 ^ (len + prefixLen)) >>> 0) | 1) >>> 0;
     return [finalH1, finalH2];
   }
 
   /**
-   * 内部按指定初始种子写入元素，复用独立双哈希 (64-bit 熵) Kirsch-Mitzenmacher 逻辑。
+   * Inserts an element using 32-bit Enhanced Double Hashing (EDH):
+   *   pos_0 = h1,  pos_{i+1} = (pos_i + step_i) mod 2^32,  step_{i+1} = (step_i + i + 1) mod 2^32
+   * Eliminates multiplications inside the probe loop while avoiding float64 promotion.
    */
   private addWithSeed(element: string, seed1: number, seed2: number, prefixLen: number): void {
     const [h1, h2] = this.computeHashPair(element, seed1, seed2, prefixLen);
@@ -177,16 +180,19 @@ export class BloomFilter {
     const size = this.size;
     const k = this.hashes;
 
+    let pos = h1;
+    let step = h2;
     for (let i = 0; i < k; i++) {
-      // Double Hashing: (h1 + i * h2) % m
-      const pos = (h1 + i * h2) % size;
-      // 32位数组优化: index / 32 => pos >>> 5, index % 32 => pos & 31
-      arr[pos >>> 5] |= (1 << (pos & 31));
+      const idx = pos % size;
+      // 32-bit word addressing: idx / 32 => idx >>> 5, idx % 32 => idx & 31
+      arr[idx >>> 5] |= 1 << (idx & 31);
+      pos = (pos + step) >>> 0;
+      step = (step + i + 1) >>> 0;
     }
   }
 
   /**
-   * 内部按指定初始种子查询元素。
+   * Tests element membership using 32-bit Enhanced Double Hashing (EDH).
    */
   private testWithSeed(element: string, seed1: number, seed2: number, prefixLen: number): boolean {
     const [h1, h2] = this.computeHashPair(element, seed1, seed2, prefixLen);
@@ -194,11 +200,15 @@ export class BloomFilter {
     const size = this.size;
     const k = this.hashes;
 
+    let pos = h1;
+    let step = h2;
     for (let i = 0; i < k; i++) {
-      const pos = (h1 + i * h2) % size;
-      if ((arr[pos >>> 5] & (1 << (pos & 31))) === 0) {
+      const idx = pos % size;
+      if ((arr[idx >>> 5] & (1 << (idx & 31))) === 0) {
         return false;
       }
+      pos = (pos + step) >>> 0;
+      step = (step + i + 1) >>> 0;
     }
     return true;
   }
