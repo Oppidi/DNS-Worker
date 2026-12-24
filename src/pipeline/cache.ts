@@ -116,6 +116,15 @@ export const exactBloomMemoryMap = new SizeCappedMap<string, { bloom: BloomFilte
  */
 export const listBloomMemoryMap = new SizeCappedMap<string, { bloom: BloomFilter; ts: number }>(16);
 
+/**
+ * Negative-cache cooldown map for lists / legacy blobs that failed deserialization due to an
+ * unsupported BLMZ format version (e.g., v2 blobs awaiting v3 rebuild), preventing every DNS
+ * query from synchronously re-reading multi-MB BLOBs from SQLite and stalling the event loop.
+ */
+export const unsupportedBloomCooldownMap = new SizeCappedMap<string, number>(256);
+
+export const UNSUPPORTED_BLOOM_COOLDOWN_MS = 300_000;
+
 export const LIST_BLOOM_CACHE_KEY_PREFIX = "list-bloom-bin";
 
 type ListBloomInvalidatePublisher = (canonicalUrl: string) => void;
@@ -146,6 +155,7 @@ export async function invalidateListBloomCache(
   const canonicalUrl = url.trim().replace(/\/+$/, "");
   if (!canonicalUrl) return;
   listBloomMemoryMap.delete(canonicalUrl);
+  unsupportedBloomCooldownMap.delete(canonicalUrl);
   if (propagate) {
     listBloomInvalidatePublisher?.(canonicalUrl);
   }
@@ -534,6 +544,8 @@ export async function clearLocalProfileCache(
   if (clearBloom) {
     bloomMemoryMap.delete(profileId);
     exactBloomMemoryMap.delete(profileId);
+    unsupportedBloomCooldownMap.delete(`profile:${profileId}:sub`);
+    unsupportedBloomCooldownMap.delete(`profile:${profileId}:exact`);
   }
   profileKeyMemoryMap.clear();
   defaultProfileMemoryCache = null;

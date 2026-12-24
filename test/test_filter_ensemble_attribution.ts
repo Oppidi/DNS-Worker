@@ -13,7 +13,7 @@ import { ListBloomModel } from '../src/models/listBloom';
 import { AdguardRulesModel } from '../src/models/adguardRules';
 import { pipelineConfig } from '../src/pipeline/config';
 import { pipelineFilter } from '../src/pipeline/filter';
-import { configCache, invalidateListBloomCache, listBloomMemoryMap } from '../src/pipeline/cache';
+import { configCache, invalidateListBloomCache, listBloomMemoryMap, unsupportedBloomCooldownMap } from '../src/pipeline/cache';
 import type { Context, DNSQuery, Env, ExecutionContext, ProfileSettings } from '../src/types';
 
 async function main(): Promise<void> {
@@ -198,11 +198,47 @@ async function main(): Promise<void> {
     assert.equal(listBloomMemoryMap.has(antiAdUrl), false);
     assert.equal(listBloomMemoryMap.has(nrdUrl), true);
 
+    // 4. Verify v2->v3 incompatible Bloom upgrade does NOT cause reload storm or uncaught throws
+    configCache.clear();
+    listBloomMemoryMap.clear();
+    unsupportedBloomCooldownMap.clear();
+    const v2Profile = 'prof-v2-legacy';
+    await d1.prepare(
+      'INSERT INTO profiles (id, owner_id, name, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).bind(v2Profile, userId, v2Profile, JSON.stringify(settings), nowSec, nowSec).run();
+    const v2Url = 'https://example.test/legacy-v2.txt';
+    await listModel.addList(v2Profile, v2Url);
+    const v2Bytes = BloomFilter.create(1000, 0.0001).toUint8Array();
+    v2Bytes[4] = 2; // Simulate BLMZ v2 blob from commit 5b39d87d
+    await listBloomModel.upsertListBloom(v2Url, v2Bytes.buffer as ArrayBuffer, nowSec);
+    await d1.prepare(
+      'INSERT INTO profile_blooms (profile_id, chunk_index, bloom_filter_chunk, updated_at) VALUES (?, ?, ?, ?)'
+    ).bind(v2Profile, 0, v2Bytes.buffer as ArrayBuffer, nowSec).run();
+
+    const v2Tracks: string[] = [];
+    const ctxV2: Context = { env, ctx, profileId: v2Profile, protocol: 'DoH', startTime: Date.now() };
+    const loadedV2First = await pipelineConfig.load(ctxV2, (s) => v2Tracks.push(s));
+    assert.ok(loadedV2First, 'v2 legacy DB must fail open gracefully without throwing');
+    assert.equal(loadedV2First.ensemble, undefined);
+    assert.equal(loadedV2First.bloom, undefined);
+    assert.equal(unsupportedBloomCooldownMap.has(v2Url), true, 'v2 list must be placed on cooldown');
+    assert.equal(unsupportedBloomCooldownMap.has(`profile:${v2Profile}:sub`), true, 'v2 legacy profile bloom must be placed on cooldown');
+
+    const v2TracksSecond: string[] = [];
+    const loadedV2Second = await pipelineConfig.load(ctxV2, (s) => v2TracksSecond.push(s));
+    assert.ok(loadedV2Second);
+    assert.deepEqual(v2TracksSecond, ['load_config_l1_mem'], 'Second request must hit L1 configCache instead of re-reading v2 BLOBs');
+
+    // Invalidating the list clears its cooldown immediately for v3 re-sync
+    await invalidateListBloomCache(v2Url, false, false);
+    assert.equal(unsupportedBloomCooldownMap.has(v2Url), false);
+
     console.log('[PASS] test_filter_ensemble_attribution.ts');
   } finally {
     (globalThis as unknown as { caches?: unknown }).caches = originalCaches;
     configCache.clear();
     listBloomMemoryMap.clear();
+    unsupportedBloomCooldownMap.clear();
     rawDb.close();
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

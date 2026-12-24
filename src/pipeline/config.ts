@@ -13,14 +13,39 @@ import {
   bloomMemoryMap,
   exactBloomMemoryMap,
   listBloomMemoryMap,
+  unsupportedBloomCooldownMap,
+  UNSUPPORTED_BLOOM_COOLDOWN_MS,
   adguardMemoryMap,
   PROFILE_CACHE_KEY_PREFIX,
   LIST_BLOOM_CACHE_KEY_PREFIX,
   type ListEnsembleMeta
 } from "./cache";
+import { detectServerfullMode } from "../router/runtimeConfig";
 import { DEFAULT_FAIL_OPEN_UPSTREAM } from "../constants/presets";
 import { AdGuardProfileEngine } from "../lib/adguard";
 import type { FilterEnsembleEntry } from "./filter";
+
+/**
+ * Maximum aggregate uncompressed bit-array memory budget for a single profile's Filter Ensemble.
+ * When legacy fixed-dimension blooms (e.g. 5M capacity ≈ 11.5 MiB each) would exceed this budget,
+ * loading gracefully falls back to the single merged profile bloom until lists are dynamically resized.
+ */
+const WORKERS_MAX_ENSEMBLE_BYTES = 32 * 1024 * 1024;
+const SERVERFULL_MAX_ENSEMBLE_BYTES = 64 * 1024 * 1024;
+
+function isUnsupportedVersionError(err: unknown): boolean {
+  return err instanceof Error && err.message.startsWith("Unsupported bloom filter version:");
+}
+
+function isOnUnsupportedCooldown(key: string, nowMs: number): boolean {
+  const recordedAt = unsupportedBloomCooldownMap.get(key);
+  if (recordedAt === undefined) return false;
+  if (nowMs - recordedAt < UNSUPPORTED_BLOOM_COOLDOWN_MS) {
+    return true;
+  }
+  unsupportedBloomCooldownMap.delete(key);
+  return false;
+}
 
 export interface LoadedPipelineConfig {
   settings: ProfileSettings;
@@ -43,85 +68,154 @@ async function loadFilterEnsemble(
   context: Context,
   cache: Cache | null,
   bloomMemTtl: number
-): Promise<{ entries: FilterEnsembleEntry[]; loadedFromDb: boolean; failed: boolean }> {
+): Promise<{
+  entries: FilterEnsembleEntry[];
+  loadedFromDb: boolean;
+  failed: boolean;
+  budgetExceeded: boolean;
+  hasUnsupportedVersion: boolean;
+}> {
   const { env, ctx } = context;
   const nowMs = Date.now();
   const entries: FilterEnsembleEntry[] = [];
   let loadedFromDb = false;
   let failed = false;
+  let budgetExceeded = false;
+  let hasUnsupportedVersion = false;
+  let estimatedBytes = 0;
   let listBloomModel: ListBloomModel | null = null;
+  const maxEnsembleBytes = detectServerfullMode(env)
+    ? SERVERFULL_MAX_ENSEMBLE_BYTES
+    : WORKERS_MAX_ENSEMBLE_BYTES;
 
-  await Promise.all(
-    listMeta.map(async (meta) => {
-      const memHit = listBloomMemoryMap.get(meta.url);
-      if (memHit && nowMs - memHit.ts < bloomMemTtl) {
-        entries.push({
-          url: meta.url,
-          label: meta.label,
-          bloom: memHit.bloom,
-          hasSubdomainRules: meta.hasSubdomainRules,
-        });
-        return;
+  // Load sequentially so compressed + inflated buffers are not held for all lists simultaneously.
+  for (let i = 0; i < listMeta.length; i++) {
+    const meta = listMeta[i];
+    if (isOnUnsupportedCooldown(meta.url, nowMs)) {
+      hasUnsupportedVersion = true;
+      continue;
+    }
+
+    const memHit = listBloomMemoryMap.get(meta.url);
+    if (memHit && nowMs - memHit.ts < bloomMemTtl) {
+      const memBytes = memHit.bloom.getBitArray().byteLength;
+      if (estimatedBytes + memBytes > maxEnsembleBytes) {
+        budgetExceeded = true;
+        break;
       }
+      estimatedBytes += memBytes;
+      entries.push({
+        url: meta.url,
+        label: meta.label,
+        bloom: memHit.bloom,
+        hasSubdomainRules: meta.hasSubdomainRules,
+      });
+      continue;
+    }
 
-      const l2Url = cacheUtils.generateCacheUrl(`${LIST_BLOOM_CACHE_KEY_PREFIX}:${meta.url}`);
-      let filter: BloomFilter | null = null;
+    const l2Url = cacheUtils.generateCacheUrl(`${LIST_BLOOM_CACHE_KEY_PREFIX}:${meta.url}`);
+    let filter: BloomFilter | null = null;
 
-      if (cache) {
-        try {
-          const cachedRes = await cache.match(l2Url);
-          if (cachedRes) {
-            const buf = await cachedRes.arrayBuffer();
-            filter = BloomFilter.fromUint8Array(new Uint8Array(buf));
+    if (cache) {
+      try {
+        const cachedRes = await cache.match(l2Url);
+        if (cachedRes) {
+          const buf = await cachedRes.arrayBuffer();
+          const uint8 = new Uint8Array(buf);
+          const dims = BloomFilter.readHeaderDimensions(uint8);
+          if (!dims) {
+            unsupportedBloomCooldownMap.set(meta.url, nowMs);
+            hasUnsupportedVersion = true;
+            continue;
           }
-        } catch {
-          // Non-critical L2 read failure; continue to D1 fallback
+          const rawBytes = ((dims.size + 31) >>> 5) * 4;
+          if (estimatedBytes + rawBytes > maxEnsembleBytes) {
+            budgetExceeded = true;
+            break;
+          }
+          filter = BloomFilter.fromUint8Array(uint8);
+          estimatedBytes += rawBytes;
         }
+      } catch (err) {
+        if (isUnsupportedVersionError(err)) {
+          unsupportedBloomCooldownMap.set(meta.url, nowMs);
+          hasUnsupportedVersion = true;
+          continue;
+        }
+        // Non-critical L2 read failure; continue to D1 fallback
       }
+    }
 
-      if (!filter && env.DB) {
-        try {
-          if (!listBloomModel) {
-            listBloomModel = new ListBloomModel(env.DB);
+    if (!filter && env.DB) {
+      try {
+        if (!listBloomModel) {
+          listBloomModel = new ListBloomModel(env.DB);
+        }
+        const dbBuf = await listBloomModel.getListBloom(meta.url);
+        if (dbBuf) {
+          const uint8 = new Uint8Array(dbBuf);
+          const dims = BloomFilter.readHeaderDimensions(uint8);
+          if (!dims) {
+            // Incompatible BLMZ format version (e.g., v2 awaiting v3 rebuild); cooldown prevents query storms.
+            unsupportedBloomCooldownMap.set(meta.url, nowMs);
+            hasUnsupportedVersion = true;
+            console.warn(
+              `[Config] Incompatible bloom format for ${meta.label}; cooling down until list re-syncs.`
+            );
+            continue;
           }
-          const dbBuf = await listBloomModel.getListBloom(meta.url);
-          if (dbBuf) {
-            loadedFromDb = true;
-            filter = BloomFilter.fromUint8Array(new Uint8Array(dbBuf));
-            if (cache) {
-              ctx.waitUntil(
-                cache.put(
-                  l2Url,
-                  new Response(dbBuf, {
-                    headers: {
-                      "Content-Type": "application/octet-stream",
-                      "Cache-Control": "public, max-age=86400",
-                    },
-                  })
-                )
-              );
-            }
+          const rawBytes = ((dims.size + 31) >>> 5) * 4;
+          if (estimatedBytes + rawBytes > maxEnsembleBytes) {
+            budgetExceeded = true;
+            console.warn(
+              `[Config] Filter Ensemble memory budget exceeded (${Math.round((estimatedBytes + rawBytes) / 1048576)} MiB > ${Math.round(maxEnsembleBytes / 1048576)} MiB) at ${meta.label}; falling back to merged bloom until lists re-sync dynamically.`
+            );
+            break;
           }
-        } catch (err) {
+          loadedFromDb = true;
+          filter = BloomFilter.fromUint8Array(uint8);
+          estimatedBytes += rawBytes;
+          if (cache) {
+            ctx.waitUntil(
+              cache.put(
+                l2Url,
+                new Response(dbBuf, {
+                  headers: {
+                    "Content-Type": "application/octet-stream",
+                    "Cache-Control": "public, max-age=86400",
+                  },
+                })
+              )
+            );
+          }
+        }
+      } catch (err) {
+        if (isUnsupportedVersionError(err)) {
+          unsupportedBloomCooldownMap.set(meta.url, nowMs);
+          hasUnsupportedVersion = true;
+          console.warn(
+            `[Config] Incompatible bloom version for ${meta.label}; cooling down until list re-syncs.`
+          );
+        } else {
           failed = true;
           console.warn(`[Config] Failed to load global bloom for ${meta.label}:`, err);
         }
       }
+    }
 
-      if (filter) {
-        listBloomMemoryMap.set(meta.url, { bloom: filter, ts: Date.now() });
-        entries.push({
-          url: meta.url,
-          label: meta.label,
-          bloom: filter,
-          hasSubdomainRules: meta.hasSubdomainRules,
-        });
-      }
-    })
-  );
+    if (filter) {
+      listBloomMemoryMap.set(meta.url, { bloom: filter, ts: Date.now() });
+      entries.push({
+        url: meta.url,
+        label: meta.label,
+        bloom: filter,
+        hasSubdomainRules: meta.hasSubdomainRules,
+      });
+    }
+  }
 
   entries.sort((a, b) => a.bloom.getSize() - b.bloom.getSize());
-  return { entries, loadedFromDb, failed };
+  return { entries, loadedFromDb, failed, budgetExceeded, hasUnsupportedVersion };
 }
 
 /**
@@ -397,13 +491,17 @@ export const pipelineConfig = {
 
       let ensemble: FilterEnsembleEntry[] | undefined;
       let ensembleLoadFailed = false;
+      let ensembleBudgetExceeded = false;
+      let ensembleHasUnsupported = false;
       let buffer: ArrayBuffer | null = null;
       let exactBuffer: ArrayBuffer | null = null;
 
       if (ensembleMeta.length > 0) {
         const ensembleResult = await loadFilterEnsemble(ensembleMeta, context, cache, bloomMemTtl);
         ensembleLoadFailed = ensembleResult.failed;
-        if (ensembleResult.entries.length > 0) {
+        ensembleBudgetExceeded = ensembleResult.budgetExceeded;
+        ensembleHasUnsupported = ensembleResult.hasUnsupportedVersion;
+        if (!ensembleBudgetExceeded && ensembleResult.entries.length > 0) {
           ensemble = ensembleResult.entries;
           if (ensembleResult.loadedFromDb) {
             track('load_bloom_l3_d1');
@@ -411,20 +509,26 @@ export const pipelineConfig = {
         }
       }
 
-      // Legacy fallback: only read merged profile_blooms / profile_exact_blooms when no per-list Bloom loaded
+      // Legacy fallback: read merged profile_blooms / profile_exact_blooms when no complete ensemble loaded
+      const legacySubKey = `profile:${profileId}:sub`;
+      const legacyExactKey = `profile:${profileId}:exact`;
       if (!ensemble || ensemble.length === 0) {
         const [legacyBuf, legacyExactBuf] = await Promise.all([
-          bloomModel.getProfileBloom(profileId).catch((e) => {
-            bloomLoadFailed = true;
-            console.error("[Config] D1 Bloom loading failed:", e);
-            return null;
-          }),
-          bloomModel.getProfileExactBloom(profileId).catch((e) => {
-            // Table may not exist yet before migration 0086 runs on external DBs
-            exactBloomLoadFailed = true;
-            console.warn("[Config] D1 Exact Bloom loading warning:", e);
-            return null;
-          }),
+          isOnUnsupportedCooldown(legacySubKey, nowMs)
+            ? Promise.resolve(null)
+            : bloomModel.getProfileBloom(profileId).catch((e) => {
+                bloomLoadFailed = true;
+                console.error("[Config] D1 Bloom loading failed:", e);
+                return null;
+              }),
+          isOnUnsupportedCooldown(legacyExactKey, nowMs)
+            ? Promise.resolve(null)
+            : bloomModel.getProfileExactBloom(profileId).catch((e) => {
+                // Table may not exist yet before migration 0086 runs on external DBs
+                exactBloomLoadFailed = true;
+                console.warn("[Config] D1 Exact Bloom loading warning:", e);
+                return null;
+              }),
         ]);
         buffer = legacyBuf;
         exactBuffer = legacyExactBuf;
@@ -432,33 +536,65 @@ export const pipelineConfig = {
 
       // 处理子域布隆过滤器并写入 L2 Cache API (legacy fallback only)
       if (buffer) {
-        track('load_bloom_l3_d1');
-        const uint8 = new Uint8Array(buffer);
-        bloom = BloomFilter.fromUint8Array(uint8);
-
-        if (cache) {
-          ctx.waitUntil(cache.put(bloomInternalUrl, new Response(uint8, {
-            headers: {
-              'Content-Type': 'application/octet-stream',
-              'Cache-Control': 'public, max-age=604800',
-              'Cache-Tag': `bloom-${profileId}`
+        try {
+          track('load_bloom_l3_d1');
+          const uint8 = new Uint8Array(buffer);
+          if (!BloomFilter.readHeaderDimensions(uint8)) {
+            unsupportedBloomCooldownMap.set(legacySubKey, nowMs);
+            console.warn(`[Config] Incompatible legacy profile bloom format for ${profileId}; cooling down until re-sync.`);
+            buffer = null;
+          } else {
+            bloom = BloomFilter.fromUint8Array(uint8);
+            if (cache) {
+              ctx.waitUntil(cache.put(bloomInternalUrl, new Response(uint8, {
+                headers: {
+                  'Content-Type': 'application/octet-stream',
+                  'Cache-Control': 'public, max-age=604800',
+                  'Cache-Tag': `bloom-${profileId}`
+                }
+              })));
             }
-          })));
+          }
+        } catch (err) {
+          if (isUnsupportedVersionError(err)) {
+            unsupportedBloomCooldownMap.set(legacySubKey, nowMs);
+            console.warn(`[Config] Incompatible legacy profile bloom version for ${profileId}; cooling down until re-sync.`);
+          } else {
+            bloomLoadFailed = true;
+            console.error("[Config] Legacy profile Bloom parse failed:", err);
+          }
+          buffer = null;
         }
       }
 
       if (exactBuffer) {
-        const exactUint8 = new Uint8Array(exactBuffer);
-        exactBloom = BloomFilter.fromUint8Array(exactUint8);
-
-        if (cache) {
-          ctx.waitUntil(cache.put(exactBloomInternalUrl, new Response(exactUint8, {
-            headers: {
-              'Content-Type': 'application/octet-stream',
-              'Cache-Control': 'public, max-age=604800',
-              'Cache-Tag': `bloom-${profileId}`
+        try {
+          const exactUint8 = new Uint8Array(exactBuffer);
+          if (!BloomFilter.readHeaderDimensions(exactUint8)) {
+            unsupportedBloomCooldownMap.set(legacyExactKey, nowMs);
+            console.warn(`[Config] Incompatible legacy exact bloom format for ${profileId}; cooling down until re-sync.`);
+            exactBuffer = null;
+          } else {
+            exactBloom = BloomFilter.fromUint8Array(exactUint8);
+            if (cache) {
+              ctx.waitUntil(cache.put(exactBloomInternalUrl, new Response(exactUint8, {
+                headers: {
+                  'Content-Type': 'application/octet-stream',
+                  'Cache-Control': 'public, max-age=604800',
+                  'Cache-Tag': `bloom-${profileId}`
+                }
+              })));
             }
-          })));
+          }
+        } catch (err) {
+          if (isUnsupportedVersionError(err)) {
+            unsupportedBloomCooldownMap.set(legacyExactKey, nowMs);
+            console.warn(`[Config] Incompatible legacy exact bloom version for ${profileId}; cooling down until re-sync.`);
+          } else {
+            exactBloomLoadFailed = true;
+            console.warn("[Config] Legacy exact Bloom parse failed:", err);
+          }
+          exactBuffer = null;
         }
       }
 
@@ -485,10 +621,11 @@ export const pipelineConfig = {
       if (bloom) bloomMemoryMap.set(profileId, { bloom, ts: Date.now() });
       if (exactBloom) exactBloomMemoryMap.set(profileId, { bloom: exactBloom, ts: Date.now() });
 
-      // Never poison L1/L2 caches with partial config if Bloom or AdGuard D1 reads failed
+      // Never poison L1/L2 caches with partial config if Bloom or AdGuard D1 reads failed;
+      // incompatible legacy BLMZ versions are cooldown-cached so fail-open config stays hot in memory.
       if (!bloomLoadFailed && !exactBloomLoadFailed && !ensembleLoadFailed && !adguardLoadFailed) {
         configCache.set(profileId, { ...config, timestamp: Date.now() });
-        if (cache) {
+        if (cache && !ensembleHasUnsupported) {
           ctx.waitUntil(cacheUtils.set(cache, profileCacheKey, config, 86400, [`profile-${profileId}`]));
           if (buffer) {
             const bloomRes = new Response(buffer, {
