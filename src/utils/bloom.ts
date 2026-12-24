@@ -144,10 +144,10 @@ export class BloomFilter {
 
   /**
    * Computes two independent 32-bit hash streams (64-bit total entropy) for
-   * Kirsch-Mitzenmacher double hashing so the false-positive rate follows
+   * Kirsch-Mitzenmacher / Enhanced Double Hashing so the false-positive rate follows
    * the theoretical Bloom bound instead of collapsing to the 32-bit floor (n / 2^32).
    */
-  private computeHashPair(
+  private static computeHashPairWithSeed(
     element: string,
     seed1: number,
     seed2: number,
@@ -170,12 +170,44 @@ export class BloomFilter {
   }
 
   /**
+   * Computes the reusable 64-bit EDH hash pair for an exact domain or rule string.
+   * Useful in Filter Ensemble lookups to hash a queried domain once and probe many filters.
+   *
+   * @param element - Domain or rule string to hash.
+   * @returns Tuple `[h1, h2]` with odd non-zero `h2`.
+   */
+  static hashPair(element: string): [number, number] {
+    return BloomFilter.computeHashPairWithSeed(
+      element,
+      BloomFilter.FNV_SEED_0,
+      BloomFilter.HASH2_SEED_0,
+      0
+    );
+  }
+
+  /**
+   * Computes the reusable 64-bit EDH hash pair equivalent to `hashPair("||" + domain)`
+   * without allocating a temporary concatenated string.
+   *
+   * @param domain - Plain domain string without leading `||`.
+   * @returns Tuple `[h1, h2]` with odd non-zero `h2`.
+   */
+  static hashPairPipePipe(domain: string): [number, number] {
+    return BloomFilter.computeHashPairWithSeed(
+      domain,
+      BloomFilter.FNV_SEED_PIPE_PIPE,
+      BloomFilter.HASH2_SEED_PIPE_PIPE,
+      2
+    );
+  }
+
+  /**
    * Inserts an element using 32-bit Enhanced Double Hashing (EDH):
    *   pos_0 = h1,  pos_{i+1} = (pos_i + step_i) mod 2^32,  step_{i+1} = (step_i + i + 1) mod 2^32
    * Eliminates multiplications inside the probe loop while avoiding float64 promotion.
    */
   private addWithSeed(element: string, seed1: number, seed2: number, prefixLen: number): void {
-    const [h1, h2] = this.computeHashPair(element, seed1, seed2, prefixLen);
+    const [h1, h2] = BloomFilter.computeHashPairWithSeed(element, seed1, seed2, prefixLen);
     const arr = this.bitArray;
     const size = this.size;
     const k = this.hashes;
@@ -192,16 +224,21 @@ export class BloomFilter {
   }
 
   /**
-   * Tests element membership using 32-bit Enhanced Double Hashing (EDH).
+   * Tests membership using a precomputed 64-bit EDH hash pair `(h1, h2)`.
+   * Allows a multi-list Filter Ensemble to hash each queried domain only once
+   * while probing filters with heterogeneous `(size, hashes)` dimensions.
+   *
+   * @param h1 - Primary 32-bit hash from `BloomFilter.hashPair` or `hashPairPipePipe`.
+   * @param h2 - Secondary odd non-zero 32-bit stride.
+   * @returns `true` if all `k` probe bits are set, otherwise `false`.
    */
-  private testWithSeed(element: string, seed1: number, seed2: number, prefixLen: number): boolean {
-    const [h1, h2] = this.computeHashPair(element, seed1, seed2, prefixLen);
+  testHashPair(h1: number, h2: number): boolean {
     const arr = this.bitArray;
     const size = this.size;
     const k = this.hashes;
 
-    let pos = h1;
-    let step = h2;
+    let pos = h1 >>> 0;
+    let step = h2 >>> 0;
     for (let i = 0; i < k; i++) {
       const idx = pos % size;
       if ((arr[idx >>> 5] & (1 << (idx & 31))) === 0) {
@@ -211,6 +248,14 @@ export class BloomFilter {
       step = (step + i + 1) >>> 0;
     }
     return true;
+  }
+
+  /**
+   * Tests element membership using 32-bit Enhanced Double Hashing (EDH).
+   */
+  private testWithSeed(element: string, seed1: number, seed2: number, prefixLen: number): boolean {
+    const [h1, h2] = BloomFilter.computeHashPairWithSeed(element, seed1, seed2, prefixLen);
+    return this.testHashPair(h1, h2);
   }
 
   /**

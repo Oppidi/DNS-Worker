@@ -6,6 +6,7 @@ import { ListModel, ListMetadataStats } from "../../models/list";
 import { ListBloomModel } from "../../models/listBloom";
 import { AdguardRulesModel } from "../../models/adguardRules";
 import { AdGuardRuleKind, AdGuardPayload, ParsedAdGuardRule } from "../../lib/adguard";
+import { invalidateListBloomCache } from "../../pipeline/cache";
 
 const DEFAULT_MAX_LIST_BYTES = 64 * 1024 * 1024; // 64 MB default limit (supports full NRD 7d / large Range lists)
 const DEFAULT_SEGMENT_BYTES = 4 * 1024 * 1024; // 4 MB HTTP Range slice size
@@ -80,11 +81,18 @@ export async function isGlobalListCacheHealthy(
   }
 
   const expectedDims = BloomFilter.computeDimensions(maxDomains, falsePositiveRate);
-  const dimsMatch =
-    headerDims.size === expectedDims.size &&
-    headerDims.hashes === expectedDims.hashes;
+  // Hash count `k` depends only on target false-positive rate `p`, allowing heterogeneous
+  // per-list dynamic capacities `m_i` while still invalidating stale filters when `p` changes.
+  const minExpectedItems = Math.max(
+    100,
+    (meta.stats.exact_rules || 0) + (meta.stats.subdomain_rules || 0)
+  );
+  const minDims = BloomFilter.computeDimensions(minExpectedItems, falsePositiveRate);
+  const dimsHealthy =
+    headerDims.hashes === expectedDims.hashes &&
+    headerDims.size >= Math.floor(minDims.size * 0.95);
 
-  return { healthy: dimsMatch, meta };
+  return { healthy: dimsHealthy, meta };
 }
 
 /**
@@ -150,7 +158,23 @@ export async function syncGlobalList(
       ? await listModel.getSyncState(canonicalUrl)
       : null;
 
-  let listBloom = BloomFilter.create(maxDomains, falsePositiveRate);
+  let activeCheckpoint = options?.force ? null : existingCheckpoint;
+
+  // Dynamically size per-list Blooms using prior healthy stats with 50% headroom.
+  // First-time, truncated, or segmented-checkpoint syncs fall back to `maxDomains`
+  // to avoid silent saturation or dimension drift across resumed segments.
+  const priorRuleCount =
+    meta?.stats && !meta.stats.truncated && !meta.sync_error
+      ? (meta.stats.exact_rules || 0) + (meta.stats.subdomain_rules || 0)
+      : 0;
+  const targetListCapacity =
+    priorRuleCount > 0 && !activeCheckpoint && !allowPartial
+      ? Math.min(maxDomains, Math.max(1000, Math.ceil(priorRuleCount * 1.5)))
+      : maxDomains;
+
+  let activeBloomCapacity = targetListCapacity;
+  let listBloom = BloomFilter.create(activeBloomCapacity, falsePositiveRate);
+  let capacityOverflowed = false;
   let adguardPayload: AdGuardPayload = {
     exceptions: [],
     rewrites: {},
@@ -159,7 +183,6 @@ export async function syncGlobalList(
   let rewriteCount = 0;
   let count = 0;
   let stats: ListMetadataStats = createEmptyStats();
-  let activeCheckpoint = options?.force ? null : existingCheckpoint;
 
   const clearCheckpointArtifacts = async (): Promise<void> => {
     if (typeof listModel.clearSyncState === "function") {
@@ -212,7 +235,9 @@ export async function syncGlobalList(
 
   let domainsSinceYield = 0;
   const resetAccumulator = (): void => {
-    listBloom = BloomFilter.create(maxDomains, falsePositiveRate);
+    activeBloomCapacity = maxDomains;
+    listBloom = BloomFilter.create(activeBloomCapacity, falsePositiveRate);
+    capacityOverflowed = false;
     exactCollector?.reset();
     adguardPayload = { exceptions: [], rewrites: {}, patterns: [] };
     rewriteCount = 0;
@@ -263,6 +288,12 @@ export async function syncGlobalList(
           stats.exact_rules++;
         }
         count++;
+        if (
+          activeBloomCapacity < maxDomains &&
+          stats.exact_rules + stats.subdomain_rules > activeBloomCapacity
+        ) {
+          capacityOverflowed = true;
+        }
       } else if (rule.kind === AdGuardRuleKind.EXCEPTION && rule.domain) {
         if (adguardPayload.exceptions.length < maxExceptions) {
           adguardPayload.exceptions.push({
@@ -417,6 +448,11 @@ export async function syncGlobalList(
     }
     try {
       await Promise.all(saveOps);
+      await invalidateListBloomCache(canonicalUrl);
+      if (capacityOverflowed && !syncError) {
+        syncError = `List grew beyond dynamic Bloom capacity (${activeBloomCapacity.toLocaleString()} rules); cache invalidated for full-capacity rebuild.`;
+        console.warn(`[Sync Global] ${canonicalUrl}: ${syncError}`);
+      }
       if (exactCollector && !activeCheckpoint && typeof localExactDb?.replaceExactDomainHashes === "function") {
         localExactDb.replaceExactDomainHashes(
           canonicalUrl,
@@ -448,8 +484,8 @@ export async function syncGlobalList(
   await listModel.updateGlobalListMetadata(
     canonicalUrl,
     now,
-    etag ?? meta?.etag,
-    lastModified ?? meta?.last_modified,
+    capacityOverflowed ? null : (etag ?? meta?.etag),
+    capacityOverflowed ? null : (lastModified ?? meta?.last_modified),
     syncError,
     fetchError ? undefined : stats
   );

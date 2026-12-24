@@ -15,6 +15,12 @@ export interface DnsCacheEntry {
   expiresAt: number;
 }
 
+export interface ListEnsembleMeta {
+  url: string;
+  label: string;
+  hasSubdomainRules: boolean;
+}
+
 export interface ConfigCacheEntry {
   settings: ProfileSettings;
   rules: Rule[];
@@ -22,6 +28,7 @@ export interface ConfigCacheEntry {
   adguard?: AdGuardPayload | null;
   hasBloom?: boolean;
   hasExactBloom?: boolean;
+  listEnsemble?: ListEnsembleMeta[];
   exactListUrls?: string[];
   subdomainListUrls?: string[];
 }
@@ -102,6 +109,57 @@ export const bloomMemoryMap = new SizeCappedMap<string, { bloom: BloomFilter; ts
 
 // 纯精确域名列表合并后的独立布隆过滤器缓存（避免与 || 子域列表互相污染）
 export const exactBloomMemoryMap = new SizeCappedMap<string, { bloom: BloomFilter; ts: number }>(2);
+
+/**
+ * Global URL-keyed L1 Bloom filter cache shared across all profiles subscribing to the same list.
+ * Enables heterogeneous dynamic per-list Bloom dimensions without per-profile duplication.
+ */
+export const listBloomMemoryMap = new SizeCappedMap<string, { bloom: BloomFilter; ts: number }>(16);
+
+export const LIST_BLOOM_CACHE_KEY_PREFIX = "list-bloom-bin";
+
+type ListBloomInvalidatePublisher = (canonicalUrl: string) => void;
+let listBloomInvalidatePublisher: ListBloomInvalidatePublisher | null = null;
+
+/**
+ * Registers an IPC publisher to broadcast global per-list Bloom evictions across cluster workers.
+ */
+export function registerListBloomInvalidatePublisher(
+  publisher: ListBloomInvalidatePublisher | null
+): void {
+  listBloomInvalidatePublisher = publisher;
+}
+
+/**
+ * Evicts a compiled per-list Bloom filter from L1 memory and optionally L2 Cache API
+ * and peer cluster workers.
+ *
+ * @param url - Canonical or raw external blocklist URL.
+ * @param propagate - Whether to broadcast invalidation to cluster peers (default: true).
+ * @param clearL2 - Whether to delete the local Cache API binary entry (default: true).
+ */
+export async function invalidateListBloomCache(
+  url: string,
+  propagate: boolean = true,
+  clearL2: boolean = true
+): Promise<void> {
+  const canonicalUrl = url.trim().replace(/\/+$/, "");
+  if (!canonicalUrl) return;
+  listBloomMemoryMap.delete(canonicalUrl);
+  if (propagate) {
+    listBloomInvalidatePublisher?.(canonicalUrl);
+  }
+  if (clearL2) {
+    try {
+      if (typeof caches !== "undefined" && caches && (caches as { default?: Cache }).default) {
+        await cacheUtils.delete(
+          (caches as { default: Cache }).default,
+          `${LIST_BLOOM_CACHE_KEY_PREFIX}:${canonicalUrl}`
+        );
+      }
+    } catch {}
+  }
+}
 
 // 基础配置体积较小，允许缓存 200 个 Profile
 export const configCache = new SizeCappedMap<string, ConfigCacheEntry>(200);
@@ -310,6 +368,13 @@ export function syncDnsCacheSize(env?: Env): void {
     bloomMemoryMap.setMaxEntries(targetBloomMax);
   }
 
+  const targetListBloomMax = isServerfull
+    ? Math.max(64, targetBloomMax * 2)
+    : Math.max(16, targetBloomMax);
+  if (listBloomMemoryMap.getMaxEntries() !== targetListBloomMax) {
+    listBloomMemoryMap.setMaxEntries(targetListBloomMax);
+  }
+
   const targetConfigMax = isServerfull ? 500 : 200;
   if (configCache.getMaxEntries() !== targetConfigMax) {
     configCache.setMaxEntries(targetConfigMax);
@@ -372,7 +437,7 @@ async function purgeTags(env: Env, tags: string[]): Promise<void> {
   }
 }
 
-export const PROFILE_CACHE_KEY_PREFIX = "profile_v8";
+export const PROFILE_CACHE_KEY_PREFIX = "profile_v9";
 
 export const pipelineCache = {
   /**
@@ -419,6 +484,7 @@ export const pipelineCache = {
         const cache = (caches as any).default;
         const tasks: Promise<any>[] = [
           cacheUtils.delete(cache, `${PROFILE_CACHE_KEY_PREFIX}:${profileId}`),
+          cacheUtils.delete(cache, `profile_v8:${profileId}`),
           cacheUtils.delete(cache, `profile_v7:${profileId}`),
           cacheUtils.delete(cache, `profile_v6:${profileId}`)
         ];
@@ -482,6 +548,7 @@ export async function clearLocalProfileCache(
         const cache = (caches as any).default;
         const tasks: Promise<any>[] = [
           cacheUtils.delete(cache, `${PROFILE_CACHE_KEY_PREFIX}:${profileId}`),
+          cacheUtils.delete(cache, `profile_v8:${profileId}`),
           cacheUtils.delete(cache, `profile_v7:${profileId}`),
           cacheUtils.delete(cache, `profile_v6:${profileId}`)
         ];

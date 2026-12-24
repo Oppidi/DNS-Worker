@@ -190,7 +190,8 @@ export const pipeline = {
       {
         exactBloom: config.exactBloom,
         exactListUrls: config.exactListUrls,
-        subdomainListUrls: config.subdomainListUrls
+        subdomainListUrls: config.subdomainListUrls,
+        ensemble: config.ensemble
       }
     );
     if (matchResult) return finalize(matchResult);

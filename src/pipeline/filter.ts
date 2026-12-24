@@ -10,10 +10,18 @@ import { BloomFilter } from "../utils/bloom";
 import { AdGuardProfileEngine } from "../lib/adguard";
 import { pipelineResolver } from "./resolver";
 
+export interface FilterEnsembleEntry {
+  url: string;
+  label: string;
+  bloom: BloomFilter;
+  hasSubdomainRules: boolean;
+}
+
 export interface ExactVerificationOptions {
   exactBloom?: BloomFilter;
   exactListUrls?: string[];
   subdomainListUrls?: string[];
+  ensemble?: FilterEnsembleEntry[];
 }
 
 interface ExactVerifierDb {
@@ -134,45 +142,89 @@ export const pipelineFilter = {
       }
     }
 
-    // ── 阶段 4：Bloom 过滤器双态前缀防线（含 || 子域与纯精确列表分离评估）──────
+    // ── 阶段 4：Bloom 过滤器防线（优先使用多列表 Filter Ensemble + 精确归因）──────
+    const ensemble = exactOptions?.ensemble;
     const exactBloom = exactOptions?.exactBloom;
     const exactListUrls = exactOptions?.exactListUrls;
     const subdomainListUrls = exactOptions?.subdomainListUrls;
 
-    // 4.1 纯精确列表（如 NRD 7d.txt）：仅做单次 exact test，不触发 ||parent 遍历
-    if (exactBloom) {
-      if (exactBloom.test(domainLower) && confirmBloomHit(context, exactListUrls, domainLower)) {
-        track('bloom_check');
-        return pipelineResolver.block(request, query, context, settings, "BLOCK", `External List: ${domainLower}`, undefined, undefined, track);
-      }
-    }
-
-    // 4.2 含 || 子域规则列表：Serverfull 下命中后通过精确 64-bit 哈希表复核以消除假阳性
-    if (bloom) {
-      const checkSubdomainRules = adguard ? adguard.hasSubdomainBloomRules() : true;
-      if (!checkSubdomainRules) {
-        if (bloom.test(domainLower) && confirmBloomHit(context, exactListUrls ?? subdomainListUrls, domainLower)) {
-          track('bloom_check');
-          return pipelineResolver.block(request, query, context, settings, "BLOCK", `External List: ${domainLower}`, undefined, undefined, track);
+    if (ensemble && ensemble.length > 0) {
+      const exactEntries: FilterEnsembleEntry[] = [];
+      const subdomainEntries: FilterEnsembleEntry[] = [];
+      for (let i = 0; i < ensemble.length; i++) {
+        const entry = ensemble[i];
+        if (entry.hasSubdomainRules) {
+          subdomainEntries.push(entry);
+        } else {
+          exactEntries.push(entry);
         }
-      } else {
+      }
+
+      // 4.1 Exact-only lists: single EDH hash pair reused across all exact filters; no ||parent traversal
+      if (exactEntries.length > 0) {
+        const [eh1, eh2] = BloomFilter.hashPair(domainLower);
+        for (let i = 0; i < exactEntries.length; i++) {
+          const entry = exactEntries[i];
+          if (entry.bloom.testHashPair(eh1, eh2) && confirmBloomHit(context, [entry.url], domainLower)) {
+            track('bloom_check');
+            return pipelineResolver.block(
+              request,
+              query,
+              context,
+              settings,
+              "BLOCK",
+              `External List: ${entry.label}`,
+              undefined,
+              undefined,
+              track
+            );
+          }
+        }
+      }
+
+      // 4.2 Subdomain (||) lists: hash each domain level once, probe every filter with its own (m_i, k_i)
+      if (subdomainEntries.length > 0) {
         let currentDomain = domainLower;
         let isSelf = true;
         while (currentDomain) {
           if (isSelf) {
-            if (bloom.test(currentDomain) && confirmBloomHit(context, subdomainListUrls, currentDomain)) {
-              track('bloom_check');
-              return pipelineResolver.block(request, query, context, settings, "BLOCK", `External List: ${currentDomain}`, undefined, undefined, track);
-            }
-            if (bloom.testPipePipe(currentDomain) && confirmBloomHit(context, subdomainListUrls, `||${currentDomain}`)) {
-              track('bloom_check');
-              return pipelineResolver.block(request, query, context, settings, "BLOCK", `External List: ||${currentDomain}`, undefined, undefined, track);
+            const [h1, h2] = BloomFilter.hashPair(currentDomain);
+            for (let i = 0; i < subdomainEntries.length; i++) {
+              const entry = subdomainEntries[i];
+              if (entry.bloom.testHashPair(h1, h2) && confirmBloomHit(context, [entry.url], currentDomain)) {
+                track('bloom_check');
+                return pipelineResolver.block(
+                  request,
+                  query,
+                  context,
+                  settings,
+                  "BLOCK",
+                  `External List: ${entry.label}`,
+                  undefined,
+                  undefined,
+                  track
+                );
+              }
             }
             isSelf = false;
-          } else {
-            if (bloom.testPipePipe(currentDomain) && confirmBloomHit(context, subdomainListUrls, `||${currentDomain}`)) {
+          }
+          const [ph1, ph2] = BloomFilter.hashPairPipePipe(currentDomain);
+          const pipeCandidate = `||${currentDomain}`;
+          for (let i = 0; i < subdomainEntries.length; i++) {
+            const entry = subdomainEntries[i];
+            if (entry.bloom.testHashPair(ph1, ph2) && confirmBloomHit(context, [entry.url], pipeCandidate)) {
               track('bloom_check');
-              return pipelineResolver.block(request, query, context, settings, "BLOCK", `External List: ||${currentDomain}`, undefined, undefined, track);
+              return pipelineResolver.block(
+                request,
+                query,
+                context,
+                settings,
+                "BLOCK",
+                `External List: ${entry.label}`,
+                undefined,
+                undefined,
+                track
+              );
             }
           }
           const firstDot = currentDomain.indexOf('.');
@@ -181,8 +233,51 @@ export const pipelineFilter = {
         }
       }
       track('bloom_check');
-    } else if (exactBloom) {
-      track('bloom_check');
+    } else {
+      // Legacy fallback: merged exactBloom & subdomain bloom (profiles not yet populated with global_list_blooms)
+      if (exactBloom) {
+        if (exactBloom.test(domainLower) && confirmBloomHit(context, exactListUrls, domainLower)) {
+          track('bloom_check');
+          return pipelineResolver.block(request, query, context, settings, "BLOCK", `External List: ${domainLower}`, undefined, undefined, track);
+        }
+      }
+
+      if (bloom) {
+        const checkSubdomainRules = adguard ? adguard.hasSubdomainBloomRules() : true;
+        if (!checkSubdomainRules) {
+          if (bloom.test(domainLower) && confirmBloomHit(context, exactListUrls ?? subdomainListUrls, domainLower)) {
+            track('bloom_check');
+            return pipelineResolver.block(request, query, context, settings, "BLOCK", `External List: ${domainLower}`, undefined, undefined, track);
+          }
+        } else {
+          let currentDomain = domainLower;
+          let isSelf = true;
+          while (currentDomain) {
+            if (isSelf) {
+              if (bloom.test(currentDomain) && confirmBloomHit(context, subdomainListUrls, currentDomain)) {
+                track('bloom_check');
+                return pipelineResolver.block(request, query, context, settings, "BLOCK", `External List: ${currentDomain}`, undefined, undefined, track);
+              }
+              if (bloom.testPipePipe(currentDomain) && confirmBloomHit(context, subdomainListUrls, `||${currentDomain}`)) {
+                track('bloom_check');
+                return pipelineResolver.block(request, query, context, settings, "BLOCK", `External List: ||${currentDomain}`, undefined, undefined, track);
+              }
+              isSelf = false;
+            } else {
+              if (bloom.testPipePipe(currentDomain) && confirmBloomHit(context, subdomainListUrls, `||${currentDomain}`)) {
+                track('bloom_check');
+                return pipelineResolver.block(request, query, context, settings, "BLOCK", `External List: ||${currentDomain}`, undefined, undefined, track);
+              }
+            }
+            const firstDot = currentDomain.indexOf('.');
+            if (firstDot === -1) break;
+            currentDomain = currentDomain.substring(firstDot + 1);
+          }
+        }
+        track('bloom_check');
+      } else if (exactBloom) {
+        track('bloom_check');
+      }
     }
 
     // ── 阶段 5：外部列表正则与复杂通配符池 (Regex / Wildcard Pool) ─────────

@@ -2,22 +2,152 @@ import { Context, ProfileSettings, Rule } from "../types";
 import { ProfileModel } from "../models/profile";
 import { RuleModel } from "../models/rule";
 import { ListModel } from "../models/list";
+import { ListBloomModel } from "../models/listBloom";
 import { ProfileBloomModel } from "../models/profileBloom";
 import { AdguardRulesModel } from "../models/adguardRules";
 import { BloomFilter } from "../utils/bloom";
+import { extractListFilename } from "../utils/listLabel";
 import { cacheUtils } from "../utils/cache";
-import { configCache, bloomMemoryMap, exactBloomMemoryMap, adguardMemoryMap, PROFILE_CACHE_KEY_PREFIX } from "./cache";
+import {
+  configCache,
+  bloomMemoryMap,
+  exactBloomMemoryMap,
+  listBloomMemoryMap,
+  adguardMemoryMap,
+  PROFILE_CACHE_KEY_PREFIX,
+  LIST_BLOOM_CACHE_KEY_PREFIX,
+  type ListEnsembleMeta
+} from "./cache";
 import { DEFAULT_FAIL_OPEN_UPSTREAM } from "../constants/presets";
-import { AdGuardProfileEngine, AdGuardPayload } from "../lib/adguard";
+import { AdGuardProfileEngine } from "../lib/adguard";
+import type { FilterEnsembleEntry } from "./filter";
 
 export interface LoadedPipelineConfig {
   settings: ProfileSettings;
   rules: Rule[];
   bloom?: BloomFilter;
   exactBloom?: BloomFilter;
+  ensemble?: FilterEnsembleEntry[];
   adguard?: AdGuardProfileEngine;
   exactListUrls?: string[];
   subdomainListUrls?: string[];
+}
+
+/**
+ * Loads per-list Bloom filters for a profile's Filter Ensemble using the global URL-keyed
+ * L1 cache (`listBloomMemoryMap`), falling back to L2 Cache API and D1 `global_list_blooms`.
+ * Entries are sorted smallest-first to probe compact lists before large ones.
+ */
+async function loadFilterEnsemble(
+  listMeta: readonly ListEnsembleMeta[],
+  context: Context,
+  cache: Cache | null,
+  bloomMemTtl: number
+): Promise<{ entries: FilterEnsembleEntry[]; loadedFromDb: boolean; failed: boolean }> {
+  const { env, ctx } = context;
+  const nowMs = Date.now();
+  const entries: FilterEnsembleEntry[] = [];
+  let loadedFromDb = false;
+  let failed = false;
+  let listBloomModel: ListBloomModel | null = null;
+
+  await Promise.all(
+    listMeta.map(async (meta) => {
+      const memHit = listBloomMemoryMap.get(meta.url);
+      if (memHit && nowMs - memHit.ts < bloomMemTtl) {
+        entries.push({
+          url: meta.url,
+          label: meta.label,
+          bloom: memHit.bloom,
+          hasSubdomainRules: meta.hasSubdomainRules,
+        });
+        return;
+      }
+
+      const l2Url = cacheUtils.generateCacheUrl(`${LIST_BLOOM_CACHE_KEY_PREFIX}:${meta.url}`);
+      let filter: BloomFilter | null = null;
+
+      if (cache) {
+        try {
+          const cachedRes = await cache.match(l2Url);
+          if (cachedRes) {
+            const buf = await cachedRes.arrayBuffer();
+            filter = BloomFilter.fromUint8Array(new Uint8Array(buf));
+          }
+        } catch {
+          // Non-critical L2 read failure; continue to D1 fallback
+        }
+      }
+
+      if (!filter && env.DB) {
+        try {
+          if (!listBloomModel) {
+            listBloomModel = new ListBloomModel(env.DB);
+          }
+          const dbBuf = await listBloomModel.getListBloom(meta.url);
+          if (dbBuf) {
+            loadedFromDb = true;
+            filter = BloomFilter.fromUint8Array(new Uint8Array(dbBuf));
+            if (cache) {
+              ctx.waitUntil(
+                cache.put(
+                  l2Url,
+                  new Response(dbBuf, {
+                    headers: {
+                      "Content-Type": "application/octet-stream",
+                      "Cache-Control": "public, max-age=86400",
+                    },
+                  })
+                )
+              );
+            }
+          }
+        } catch (err) {
+          failed = true;
+          console.warn(`[Config] Failed to load global bloom for ${meta.label}:`, err);
+        }
+      }
+
+      if (filter) {
+        listBloomMemoryMap.set(meta.url, { bloom: filter, ts: Date.now() });
+        entries.push({
+          url: meta.url,
+          label: meta.label,
+          bloom: filter,
+          hasSubdomainRules: meta.hasSubdomainRules,
+        });
+      }
+    })
+  );
+
+  entries.sort((a, b) => a.bloom.getSize() - b.bloom.getSize());
+  return { entries, loadedFromDb, failed };
+}
+
+/**
+ * Checks whether every list Bloom filter referenced by `listMeta` is currently warm in L1 memory.
+ */
+function getWarmEnsembleFromMemory(
+  listMeta: readonly ListEnsembleMeta[],
+  nowMs: number,
+  bloomMemTtl: number
+): FilterEnsembleEntry[] | null {
+  const entries: FilterEnsembleEntry[] = [];
+  for (let i = 0; i < listMeta.length; i++) {
+    const meta = listMeta[i];
+    const memHit = listBloomMemoryMap.get(meta.url);
+    if (!memHit || nowMs - memHit.ts >= bloomMemTtl) {
+      return null;
+    }
+    entries.push({
+      url: meta.url,
+      label: meta.label,
+      bloom: memHit.bloom,
+      hasSubdomainRules: meta.hasSubdomainRules,
+    });
+  }
+  entries.sort((a, b) => a.bloom.getSize() - b.bloom.getSize());
+  return entries;
 }
 
 export const pipelineConfig = {
@@ -49,17 +179,31 @@ export const pipelineConfig = {
       ? configuredMemTtl
       : 300000;
     if (cachedConfig && (nowMs - (cachedConfig.timestamp || 0) < configMemTtl)) {
-      const validBloom = (inMem && nowMs - inMem.ts < bloomMemTtl) ? inMem.bloom : undefined;
-      const validExactBloom = (inMemExact && nowMs - inMemExact.ts < bloomMemTtl) ? inMemExact.bloom : undefined;
-      // 若该配置标记包含任一 Bloom，但内存中对应 Bloom 已过期缺失，继续向下恢复
-      if ((!cachedConfig.hasBloom || validBloom) && (!cachedConfig.hasExactBloom || validExactBloom)) {
-        let validAdguard = inMemAdguard?.engine;
-        if (!validAdguard && cachedConfig.adguard) {
-          validAdguard = new AdGuardProfileEngine(cachedConfig.adguard);
-          adguardMemoryMap.set(profileId, { engine: validAdguard, ts: nowMs });
+      const hasEnsembleMeta = Array.isArray(cachedConfig.listEnsemble) && cachedConfig.listEnsemble.length > 0;
+      if (hasEnsembleMeta) {
+        const warmEnsemble = getWarmEnsembleFromMemory(cachedConfig.listEnsemble!, nowMs, bloomMemTtl);
+        if (warmEnsemble) {
+          let validAdguard = inMemAdguard?.engine;
+          if (!validAdguard && cachedConfig.adguard) {
+            validAdguard = new AdGuardProfileEngine(cachedConfig.adguard);
+            adguardMemoryMap.set(profileId, { engine: validAdguard, ts: nowMs });
+          }
+          track('load_config_l1_mem');
+          return { ...cachedConfig, ensemble: warmEnsemble, adguard: validAdguard };
         }
-        track('load_config_l1_mem');
-        return { ...cachedConfig, bloom: validBloom, exactBloom: validExactBloom, adguard: validAdguard };
+      } else {
+        const validBloom = (inMem && nowMs - inMem.ts < bloomMemTtl) ? inMem.bloom : undefined;
+        const validExactBloom = (inMemExact && nowMs - inMemExact.ts < bloomMemTtl) ? inMemExact.bloom : undefined;
+        // 若该配置标记包含任一 Bloom，但内存中对应 Bloom 已过期缺失，继续向下恢复
+        if ((!cachedConfig.hasBloom || validBloom) && (!cachedConfig.hasExactBloom || validExactBloom)) {
+          let validAdguard = inMemAdguard?.engine;
+          if (!validAdguard && cachedConfig.adguard) {
+            validAdguard = new AdGuardProfileEngine(cachedConfig.adguard);
+            adguardMemoryMap.set(profileId, { engine: validAdguard, ts: nowMs });
+          }
+          track('load_config_l1_mem');
+          return { ...cachedConfig, bloom: validBloom, exactBloom: validExactBloom, adguard: validAdguard };
+        }
       }
     }
 
@@ -76,6 +220,22 @@ export const pipelineConfig = {
 
     if (apiCached) {
       track('load_config_l2_cache');
+      const hasCachedEnsemble = Array.isArray(apiCached.listEnsemble) && apiCached.listEnsemble.length > 0;
+      if (hasCachedEnsemble) {
+        const ensembleResult = await loadFilterEnsemble(apiCached.listEnsemble, context, cache, bloomMemTtl);
+        if (ensembleResult.loadedFromDb) {
+          track('load_bloom_d1_fallback');
+        }
+        if (inMemAdguard) {
+          adguardEngine = inMemAdguard.engine;
+        } else if (apiCached.adguard) {
+          adguardEngine = new AdGuardProfileEngine(apiCached.adguard);
+          adguardMemoryMap.set(profileId, { engine: adguardEngine, ts: Date.now() });
+        }
+        configCache.set(profileId, { ...apiCached, timestamp: Date.now() });
+        return { ...apiCached, ensemble: ensembleResult.entries, adguard: adguardEngine };
+      }
+
       if (inMem && Date.now() - inMem.ts < bloomMemTtl) {
         bloom = inMem.bloom;
       } else if (cache) {
@@ -174,32 +334,19 @@ export const pipelineConfig = {
       const adguardModel = new AdguardRulesModel(env.DB);
       const hasExactStore = typeof (env.DB as unknown as { verifyExactRuleHit?: unknown })?.verifyExactRuleHit === 'function';
 
-      // 并发从 D1 读取配置、规则、双布隆过滤器及 AdGuard 扩展规则
+      // 并发从 D1 读取配置、规则、订阅列表元数据及 AdGuard 扩展规则
       let bloomLoadFailed = false;
       let exactBloomLoadFailed = false;
       let adguardLoadFailed = false;
-      const [profile, rules, buffer, exactBuffer, adguardPayload, listsMeta] = await Promise.all([
+      const [profile, rules, adguardPayload, listsMeta] = await Promise.all([
         profileModel.getById(profileId),
         ruleModel.getRules(profileId),
-        bloomModel.getProfileBloom(profileId).catch((e) => {
-          bloomLoadFailed = true;
-          console.error("[Config] D1 Bloom loading failed:", e);
-          return null;
-        }),
-        bloomModel.getProfileExactBloom(profileId).catch((e) => {
-          // Table may not exist yet before migration 0086 runs on external DBs
-          exactBloomLoadFailed = true;
-          console.warn("[Config] D1 Exact Bloom loading warning:", e);
-          return null;
-        }),
         adguardModel.getProfileRules(profileId).catch((e) => {
           adguardLoadFailed = true;
           console.error("[Config] D1 AdGuard rules loading failed:", e);
           return null;
         }),
-        hasExactStore
-          ? new ListModel(env.DB).getLists(profileId).catch(() => [])
-          : Promise.resolve([])
+        new ListModel(env.DB).getLists(profileId).catch(() => [])
       ]);
 
       if (!profile) {
@@ -217,10 +364,73 @@ export const pipelineConfig = {
         };
         return { settings: fallbackSettings, rules: [], bloom: undefined, exactBloom: undefined, adguard: undefined };
       }
-      
+
       const settings = JSON.parse(profile.settings);
-      
-      // 处理子域布隆过滤器并写入 L2 Cache API
+
+      // Build deduplicated Filter Ensemble metadata (filename-only attribution, arbitrary per-list dims)
+      const ensembleMeta: ListEnsembleMeta[] = [];
+      const seenCanonicalUrls = new Set<string>();
+      const exactUrlSet = new Set<string>();
+      const subdomainUrlSet = new Set<string>();
+      if (Array.isArray(listsMeta)) {
+        for (const item of listsMeta) {
+          if (!item?.enabled || typeof item.url !== "string") continue;
+          const canonical = ListModel.normalizeUrl(item.url);
+          if (seenCanonicalUrls.has(canonical)) continue;
+          seenCanonicalUrls.add(canonical);
+          const hasSubdomainRules =
+            typeof item.metadata?.subdomain_rules === "number"
+              ? item.metadata.subdomain_rules > 0
+              : true;
+          ensembleMeta.push({
+            url: canonical,
+            label: extractListFilename(canonical),
+            hasSubdomainRules,
+          });
+          if (hasSubdomainRules) {
+            subdomainUrlSet.add(canonical);
+          } else {
+            exactUrlSet.add(canonical);
+          }
+        }
+      }
+
+      let ensemble: FilterEnsembleEntry[] | undefined;
+      let ensembleLoadFailed = false;
+      let buffer: ArrayBuffer | null = null;
+      let exactBuffer: ArrayBuffer | null = null;
+
+      if (ensembleMeta.length > 0) {
+        const ensembleResult = await loadFilterEnsemble(ensembleMeta, context, cache, bloomMemTtl);
+        ensembleLoadFailed = ensembleResult.failed;
+        if (ensembleResult.entries.length > 0) {
+          ensemble = ensembleResult.entries;
+          if (ensembleResult.loadedFromDb) {
+            track('load_bloom_l3_d1');
+          }
+        }
+      }
+
+      // Legacy fallback: only read merged profile_blooms / profile_exact_blooms when no per-list Bloom loaded
+      if (!ensemble || ensemble.length === 0) {
+        const [legacyBuf, legacyExactBuf] = await Promise.all([
+          bloomModel.getProfileBloom(profileId).catch((e) => {
+            bloomLoadFailed = true;
+            console.error("[Config] D1 Bloom loading failed:", e);
+            return null;
+          }),
+          bloomModel.getProfileExactBloom(profileId).catch((e) => {
+            // Table may not exist yet before migration 0086 runs on external DBs
+            exactBloomLoadFailed = true;
+            console.warn("[Config] D1 Exact Bloom loading warning:", e);
+            return null;
+          }),
+        ]);
+        buffer = legacyBuf;
+        exactBuffer = legacyExactBuf;
+      }
+
+      // 处理子域布隆过滤器并写入 L2 Cache API (legacy fallback only)
       if (buffer) {
         track('load_bloom_l3_d1');
         const uint8 = new Uint8Array(buffer);
@@ -257,20 +467,10 @@ export const pipelineConfig = {
         adguardMemoryMap.set(profileId, { engine: adguardEngine, ts: Date.now() });
       }
 
-      // Build deduplicated exact vs subdomain list URLs for Serverfull zero-FP verification
-      const exactUrlSet = new Set<string>();
-      const subdomainUrlSet = new Set<string>();
-      if (hasExactStore && Array.isArray(listsMeta)) {
-        for (const item of listsMeta) {
-          if (!item?.enabled) continue;
-          const canonical = ListModel.normalizeUrl(item.url);
-          if ((item.metadata?.subdomain_rules ?? 0) > 0) {
-            subdomainUrlSet.add(canonical);
-          } else {
-            exactUrlSet.add(canonical);
-          }
-        }
-      }
+      const activeEnsembleMeta =
+        ensemble && ensemble.length > 0
+          ? ensemble.map(({ url, label, hasSubdomainRules }) => ({ url, label, hasSubdomainRules }))
+          : undefined;
 
       const config = {
         settings,
@@ -278,6 +478,7 @@ export const pipelineConfig = {
         adguard: adguardPayload,
         hasBloom: Boolean(buffer),
         hasExactBloom: Boolean(exactBuffer),
+        listEnsemble: activeEnsembleMeta,
         exactListUrls: hasExactStore ? Array.from(exactUrlSet) : undefined,
         subdomainListUrls: hasExactStore ? Array.from(subdomainUrlSet) : undefined,
       };
@@ -285,7 +486,7 @@ export const pipelineConfig = {
       if (exactBloom) exactBloomMemoryMap.set(profileId, { bloom: exactBloom, ts: Date.now() });
 
       // Never poison L1/L2 caches with partial config if Bloom or AdGuard D1 reads failed
-      if (!bloomLoadFailed && !exactBloomLoadFailed && !adguardLoadFailed) {
+      if (!bloomLoadFailed && !exactBloomLoadFailed && !ensembleLoadFailed && !adguardLoadFailed) {
         configCache.set(profileId, { ...config, timestamp: Date.now() });
         if (cache) {
           ctx.waitUntil(cacheUtils.set(cache, profileCacheKey, config, 86400, [`profile-${profileId}`]));
@@ -313,7 +514,7 @@ export const pipelineConfig = {
       }
       
       track('load_config_full_sync');
-      return { ...config, bloom, exactBloom, adguard: adguardEngine };
+      return { ...config, bloom, exactBloom, ensemble, adguard: adguardEngine };
     } catch (e: any) {
       console.warn(`[Config] D1 profile fetch failed for ${profileId}:`, e?.message || e);
       
