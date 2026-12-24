@@ -636,6 +636,7 @@
     "presetOisdNsfw": "OISD NSFW (色情/震撼/成人內容攔截)",
     "presetAdGuard": "AdGuard AdServers (廣告伺服器)",
     "presetStevenBlack": "StevenBlack Hosts (綜合攔截)",
+    "presetNetapi": "NetAPI 惡意軟體與釣魚網域",
     "presetNrdToday": "NRD 近 1 天新註冊網域（每日更新）",
     "presetNrd7d": "NRD 近 7 天新註冊網域（每日更新）",
     "presetNrdLite1w": "NRD 近 7 天輕量版（新註冊網域，每日更新）",
