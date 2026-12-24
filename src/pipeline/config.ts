@@ -1,21 +1,27 @@
 import { Context, ProfileSettings, Rule } from "../types";
 import { ProfileModel } from "../models/profile";
 import { RuleModel } from "../models/rule";
+import { ListModel } from "../models/list";
 import { ProfileBloomModel } from "../models/profileBloom";
 import { AdguardRulesModel } from "../models/adguardRules";
 import { BloomFilter } from "../utils/bloom";
 import { cacheUtils } from "../utils/cache";
-import { configCache, bloomMemoryMap, adguardMemoryMap, PROFILE_CACHE_KEY_PREFIX } from "./cache";
+import { configCache, bloomMemoryMap, exactBloomMemoryMap, adguardMemoryMap, PROFILE_CACHE_KEY_PREFIX } from "./cache";
 import { DEFAULT_FAIL_OPEN_UPSTREAM } from "../constants/presets";
 import { AdGuardProfileEngine, AdGuardPayload } from "../lib/adguard";
 
+export interface LoadedPipelineConfig {
+  settings: ProfileSettings;
+  rules: Rule[];
+  bloom?: BloomFilter;
+  exactBloom?: BloomFilter;
+  adguard?: AdGuardProfileEngine;
+  exactListUrls?: string[];
+  subdomainListUrls?: string[];
+}
+
 export const pipelineConfig = {
-  async load(context: Context, track: (name: string) => void): Promise<{
-    settings: ProfileSettings;
-    rules: Rule[];
-    bloom?: BloomFilter;
-    adguard?: AdGuardProfileEngine;
-  } | null> {
+  async load(context: Context, track: (name: string) => void): Promise<LoadedPipelineConfig | null> {
     const { profileId, env, ctx } = context;
 
     // Fast-path: Default profile or emergency fail-open recovery after DB lookup failure
@@ -27,11 +33,12 @@ export const pipelineConfig = {
         log_retention_days: 0,
         ecs: { enabled: true, use_client_ip: true }
       };
-      return { settings: defaultSettings, rules: [], bloom: undefined, adguard: undefined };
+      return { settings: defaultSettings, rules: [], bloom: undefined, exactBloom: undefined, adguard: undefined };
     }
 
     // 1. 检查 L1 Memory (Isolate Global)
     const inMem = bloomMemoryMap.get(profileId);
+    const inMemExact = exactBloomMemoryMap.get(profileId);
     const inMemAdguard = adguardMemoryMap.get(profileId);
     const cachedConfig = configCache.get(profileId);
     
@@ -43,15 +50,16 @@ export const pipelineConfig = {
       : 300000;
     if (cachedConfig && (nowMs - (cachedConfig.timestamp || 0) < configMemTtl)) {
       const validBloom = (inMem && nowMs - inMem.ts < bloomMemTtl) ? inMem.bloom : undefined;
-      // 若该配置标记包含 Bloom，但内存中 Bloom 已过期缺失，不盲目短路返回，继续向下恢复 Bloom
-      if (!cachedConfig.hasBloom || validBloom) {
+      const validExactBloom = (inMemExact && nowMs - inMemExact.ts < bloomMemTtl) ? inMemExact.bloom : undefined;
+      // 若该配置标记包含任一 Bloom，但内存中对应 Bloom 已过期缺失，继续向下恢复
+      if ((!cachedConfig.hasBloom || validBloom) && (!cachedConfig.hasExactBloom || validExactBloom)) {
         let validAdguard = inMemAdguard?.engine;
         if (!validAdguard && cachedConfig.adguard) {
           validAdguard = new AdGuardProfileEngine(cachedConfig.adguard);
           adguardMemoryMap.set(profileId, { engine: validAdguard, ts: nowMs });
         }
         track('load_config_l1_mem');
-        return { ...cachedConfig, bloom: validBloom, adguard: validAdguard };
+        return { ...cachedConfig, bloom: validBloom, exactBloom: validExactBloom, adguard: validAdguard };
       }
     }
 
@@ -59,9 +67,11 @@ export const pipelineConfig = {
     const cache = typeof caches !== "undefined" ? (caches as any).default : null;
     const profileCacheKey = `${PROFILE_CACHE_KEY_PREFIX}:${profileId}`;
     const bloomInternalUrl = cacheUtils.generateCacheUrl(`bloom-bin:${profileId}`);
+    const exactBloomInternalUrl = cacheUtils.generateCacheUrl(`bloom-exact-bin:${profileId}`);
     
     let apiCached = cache ? await cacheUtils.get<any>(cache, profileCacheKey) : null;
     let bloom: BloomFilter | undefined;
+    let exactBloom: BloomFilter | undefined;
     let adguardEngine: AdGuardProfileEngine | undefined;
 
     if (apiCached) {
@@ -82,7 +92,22 @@ export const pipelineConfig = {
         }
       }
 
-      // 防御回退：若 L2 缓存指示存在 Bloom 规则，但在内存及 Cache API 中均未命中，从 D1 回退拉取 Bloom
+      if (inMemExact && Date.now() - inMemExact.ts < bloomMemTtl) {
+        exactBloom = inMemExact.bloom;
+      } else if (cache && apiCached.hasExactBloom) {
+        try {
+          const exactRes = await cache.match(exactBloomInternalUrl);
+          if (exactRes) {
+            const buffer = await exactRes.arrayBuffer();
+            exactBloom = BloomFilter.fromUint8Array(new Uint8Array(buffer));
+            exactBloomMemoryMap.set(profileId, { bloom: exactBloom, ts: Date.now() });
+          }
+        } catch {
+          // Non-critical exact bloom cache read error
+        }
+      }
+
+      // 防御回退：若 L2 缓存指示存在 Bloom 规则，但在内存及 Cache API 中均未命中，从 D1 回退拉取
       if (apiCached.hasBloom && !bloom && env.DB) {
         try {
           const bloomModel = new ProfileBloomModel(env.DB);
@@ -107,6 +132,29 @@ export const pipelineConfig = {
         }
       }
 
+      if (apiCached.hasExactBloom && !exactBloom && env.DB) {
+        try {
+          const bloomModel = new ProfileBloomModel(env.DB);
+          const buffer = await bloomModel.getProfileExactBloom(profileId);
+          if (buffer) {
+            exactBloom = BloomFilter.fromUint8Array(new Uint8Array(buffer));
+            exactBloomMemoryMap.set(profileId, { bloom: exactBloom, ts: Date.now() });
+            if (cache) {
+              const exactRes = new Response(buffer, {
+                headers: {
+                  "Content-Type": "application/octet-stream",
+                  "Cache-Control": "public, max-age=86400",
+                  "Cache-Tag": `bloom-${profileId}`
+                }
+              });
+              ctx.waitUntil(cache.put(exactBloomInternalUrl, exactRes));
+            }
+          }
+        } catch (e) {
+          console.error(`[Config] D1 Exact Bloom fallback fetch failed for profile ${profileId}:`, e);
+        }
+      }
+
       if (inMemAdguard) {
         adguardEngine = inMemAdguard.engine;
       } else if (apiCached.adguard) {
@@ -115,7 +163,7 @@ export const pipelineConfig = {
       }
       
       configCache.set(profileId, { ...apiCached, timestamp: Date.now() });
-      return { ...apiCached, bloom, adguard: adguardEngine };
+      return { ...apiCached, bloom, exactBloom, adguard: adguardEngine };
     }
 
     // 3. 回退到 D1 (带 Fail-Open 降级保护)
@@ -124,11 +172,13 @@ export const pipelineConfig = {
       const ruleModel = new RuleModel(env.DB);
       const bloomModel = new ProfileBloomModel(env.DB);
       const adguardModel = new AdguardRulesModel(env.DB);
+      const hasExactStore = typeof (env.DB as unknown as { verifyExactRuleHit?: unknown })?.verifyExactRuleHit === 'function';
 
-      // 并发从 D1 读取配置、规则、布隆过滤器及 AdGuard 扩展规则
+      // 并发从 D1 读取配置、规则、双布隆过滤器及 AdGuard 扩展规则
       let bloomLoadFailed = false;
+      let exactBloomLoadFailed = false;
       let adguardLoadFailed = false;
-      const [profile, rules, buffer, adguardPayload] = await Promise.all([
+      const [profile, rules, buffer, exactBuffer, adguardPayload, listsMeta] = await Promise.all([
         profileModel.getById(profileId),
         ruleModel.getRules(profileId),
         bloomModel.getProfileBloom(profileId).catch((e) => {
@@ -136,17 +186,26 @@ export const pipelineConfig = {
           console.error("[Config] D1 Bloom loading failed:", e);
           return null;
         }),
+        bloomModel.getProfileExactBloom(profileId).catch((e) => {
+          // Table may not exist yet before migration 0086 runs on external DBs
+          exactBloomLoadFailed = true;
+          console.warn("[Config] D1 Exact Bloom loading warning:", e);
+          return null;
+        }),
         adguardModel.getProfileRules(profileId).catch((e) => {
           adguardLoadFailed = true;
           console.error("[Config] D1 AdGuard rules loading failed:", e);
           return null;
-        })
+        }),
+        hasExactStore
+          ? new ListModel(env.DB).getLists(profileId).catch(() => [])
+          : Promise.resolve([])
       ]);
 
       if (!profile) {
         if (cachedConfig) {
           console.warn(`[Config] Profile ${profileId} not in D1, using stale memory config.`);
-          return { ...cachedConfig, bloom: inMem?.bloom, adguard: inMemAdguard?.engine };
+          return { ...cachedConfig, bloom: inMem?.bloom, exactBloom: inMemExact?.bloom, adguard: inMemAdguard?.engine };
         }
         console.warn(`[Config] Profile ${profileId} not found in DB. Serving emergency fail-open fallback.`);
         const failOpenUpstream = env.FAIL_OPEN_UPSTREAM || DEFAULT_FAIL_OPEN_UPSTREAM;
@@ -156,12 +215,12 @@ export const pipelineConfig = {
           log_retention_days: 0,
           ecs: { enabled: true, use_client_ip: true }
         };
-        return { settings: fallbackSettings, rules: [], bloom: undefined, adguard: undefined };
+        return { settings: fallbackSettings, rules: [], bloom: undefined, exactBloom: undefined, adguard: undefined };
       }
       
       const settings = JSON.parse(profile.settings);
       
-      // 处理布隆过滤器并写入 L2 Cache API
+      // 处理子域布隆过滤器并写入 L2 Cache API
       if (buffer) {
         track('load_bloom_l3_d1');
         const uint8 = new Uint8Array(buffer);
@@ -178,16 +237,55 @@ export const pipelineConfig = {
         }
       }
 
+      if (exactBuffer) {
+        const exactUint8 = new Uint8Array(exactBuffer);
+        exactBloom = BloomFilter.fromUint8Array(exactUint8);
+
+        if (cache) {
+          ctx.waitUntil(cache.put(exactBloomInternalUrl, new Response(exactUint8, {
+            headers: {
+              'Content-Type': 'application/octet-stream',
+              'Cache-Control': 'public, max-age=604800',
+              'Cache-Tag': `bloom-${profileId}`
+            }
+          })));
+        }
+      }
+
       if (adguardPayload) {
         adguardEngine = new AdGuardProfileEngine(adguardPayload);
         adguardMemoryMap.set(profileId, { engine: adguardEngine, ts: Date.now() });
       }
 
-      const config = { settings, rules, adguard: adguardPayload, hasBloom: Boolean(buffer) };
+      // Build deduplicated exact vs subdomain list URLs for Serverfull zero-FP verification
+      const exactUrlSet = new Set<string>();
+      const subdomainUrlSet = new Set<string>();
+      if (hasExactStore && Array.isArray(listsMeta)) {
+        for (const item of listsMeta) {
+          if (!item?.enabled) continue;
+          const canonical = ListModel.normalizeUrl(item.url);
+          if ((item.metadata?.subdomain_rules ?? 0) > 0) {
+            subdomainUrlSet.add(canonical);
+          } else {
+            exactUrlSet.add(canonical);
+          }
+        }
+      }
+
+      const config = {
+        settings,
+        rules,
+        adguard: adguardPayload,
+        hasBloom: Boolean(buffer),
+        hasExactBloom: Boolean(exactBuffer),
+        exactListUrls: hasExactStore ? Array.from(exactUrlSet) : undefined,
+        subdomainListUrls: hasExactStore ? Array.from(subdomainUrlSet) : undefined,
+      };
       if (bloom) bloomMemoryMap.set(profileId, { bloom, ts: Date.now() });
+      if (exactBloom) exactBloomMemoryMap.set(profileId, { bloom: exactBloom, ts: Date.now() });
 
       // Never poison L1/L2 caches with partial config if Bloom or AdGuard D1 reads failed
-      if (!bloomLoadFailed && !adguardLoadFailed) {
+      if (!bloomLoadFailed && !exactBloomLoadFailed && !adguardLoadFailed) {
         configCache.set(profileId, { ...config, timestamp: Date.now() });
         if (cache) {
           ctx.waitUntil(cacheUtils.set(cache, profileCacheKey, config, 86400, [`profile-${profileId}`]));
@@ -201,18 +299,28 @@ export const pipelineConfig = {
             });
             ctx.waitUntil(cache.put(bloomInternalUrl, bloomRes));
           }
+          if (exactBuffer) {
+            const exactRes = new Response(exactBuffer, {
+              headers: {
+                "Content-Type": "application/octet-stream",
+                "Cache-Control": "public, max-age=86400",
+                "Cache-Tag": `bloom-${profileId}`
+              }
+            });
+            ctx.waitUntil(cache.put(exactBloomInternalUrl, exactRes));
+          }
         }
       }
       
       track('load_config_full_sync');
-      return { ...config, bloom, adguard: adguardEngine };
+      return { ...config, bloom, exactBloom, adguard: adguardEngine };
     } catch (e: any) {
       console.warn(`[Config] D1 profile fetch failed for ${profileId}:`, e?.message || e);
       
       // 容灾模式 1: Stale-While-Error (使用过期的 L1 缓存)
       if (cachedConfig) {
         console.warn(`[Config] Serving stale config from memory for profile ${profileId}`);
-        return { ...cachedConfig, bloom: inMem?.bloom, adguard: inMemAdguard?.engine };
+        return { ...cachedConfig, bloom: inMem?.bloom, exactBloom: inMemExact?.bloom, adguard: inMemAdguard?.engine };
       }
 
       // 容灾模式 2: Emergency Safe Default Fallback
@@ -224,7 +332,7 @@ export const pipelineConfig = {
         log_retention_days: 0,
         ecs: { enabled: true, use_client_ip: true }
       };
-      return { settings: fallbackSettings, rules: [], bloom: undefined, adguard: undefined };
+      return { settings: fallbackSettings, rules: [], bloom: undefined, exactBloom: undefined, adguard: undefined };
     }
   }
 };

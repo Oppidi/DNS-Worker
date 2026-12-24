@@ -21,6 +21,9 @@ export interface ConfigCacheEntry {
   timestamp: number;
   adguard?: AdGuardPayload | null;
   hasBloom?: boolean;
+  hasExactBloom?: boolean;
+  exactListUrls?: string[];
+  subdomainListUrls?: string[];
 }
 
 /**
@@ -96,6 +99,9 @@ export class SizeCappedMap<K, V> extends Map<K, V> {
 // --- L1 Memory Cache (Isolate 全局，容量硬性限制) ---
 // 布隆过滤器占用较大（5M @ p=0.0001 约 ~12MB），限制最多缓存 2 个 Profile，内存硬顶约 ~24MB
 export const bloomMemoryMap = new SizeCappedMap<string, { bloom: BloomFilter; ts: number }>(2);
+
+// 纯精确域名列表合并后的独立布隆过滤器缓存（避免与 || 子域列表互相污染）
+export const exactBloomMemoryMap = new SizeCappedMap<string, { bloom: BloomFilter; ts: number }>(2);
 
 // 基础配置体积较小，允许缓存 200 个 Profile
 export const configCache = new SizeCappedMap<string, ConfigCacheEntry>(200);
@@ -418,6 +424,7 @@ export const pipelineCache = {
         ];
         if (clearBloom) {
           tasks.push(cacheUtils.delete(cache, `bloom-bin:${profileId}`));
+          tasks.push(cacheUtils.delete(cache, `bloom-exact-bin:${profileId}`));
           // 防御性清理旧版硬编码 URL
           tasks.push(cache.delete(`https://dns-worker.local/bloom-bin/${profileId}`));
         }
@@ -460,6 +467,7 @@ export async function clearLocalProfileCache(
   adguardMemoryMap.delete(profileId);
   if (clearBloom) {
     bloomMemoryMap.delete(profileId);
+    exactBloomMemoryMap.delete(profileId);
   }
   profileKeyMemoryMap.clear();
   defaultProfileMemoryCache = null;
@@ -479,6 +487,7 @@ export async function clearLocalProfileCache(
         ];
         if (clearBloom) {
           tasks.push(cacheUtils.delete(cache, `bloom-bin:${profileId}`));
+          tasks.push(cacheUtils.delete(cache, `bloom-exact-bin:${profileId}`));
         }
         await Promise.all(tasks);
       }

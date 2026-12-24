@@ -1,5 +1,6 @@
 import { Env } from "../../types";
 import { BloomFilter } from "../bloom";
+import { ExactHashCollector } from "../exactHash";
 import { fetchListContent } from "../listFetcher";
 import { ListModel, ListMetadataStats } from "../../models/list";
 import { ListBloomModel } from "../../models/listBloom";
@@ -118,6 +119,18 @@ export async function syncGlobalList(
   const maxRewrites = Number(env.MAX_ADGUARD_REWRITES) || 50000;
 
   const allowPartial = options?.allowPartial === true;
+  const localExactDb = env?.DB as unknown as {
+    replaceExactDomainHashes?: (
+      listUrl: string,
+      flatHashes: Uint8Array,
+      ruleCount: number,
+      updatedAt: number
+    ) => void;
+  } | undefined;
+  const exactCollector =
+    !allowPartial && typeof localExactDb?.replaceExactDomainHashes === "function"
+      ? new ExactHashCollector()
+      : null;
   const maxRulesPerRun = allowPartial ? (Number(env.SYNC_MAX_DOMAINS_PER_RUN) || 0) : 0;
   const maxBytesPerRun = allowPartial ? (Number(env.SYNC_MAX_BYTES_PER_RUN) || 0) : 0;
 
@@ -200,6 +213,7 @@ export async function syncGlobalList(
   let domainsSinceYield = 0;
   const resetAccumulator = (): void => {
     listBloom = BloomFilter.create(maxDomains, falsePositiveRate);
+    exactCollector?.reset();
     adguardPayload = { exceptions: [], rewrites: {}, patterns: [] };
     rewriteCount = 0;
     count = 0;
@@ -241,9 +255,11 @@ export async function syncGlobalList(
       if (rule.kind === AdGuardRuleKind.BLOOM_DOMAIN && rule.domain) {
         if (rule.includeSubdomains) {
           listBloom.addPipePipe(rule.domain);
+          exactCollector?.add(`||${rule.domain}`);
           stats.subdomain_rules++;
         } else {
           listBloom.add(rule.domain);
+          exactCollector?.add(rule.domain);
           stats.exact_rules++;
         }
         count++;
@@ -401,6 +417,14 @@ export async function syncGlobalList(
     }
     try {
       await Promise.all(saveOps);
+      if (exactCollector && !activeCheckpoint && typeof localExactDb?.replaceExactDomainHashes === "function") {
+        localExactDb.replaceExactDomainHashes(
+          canonicalUrl,
+          exactCollector.toUint8Array(),
+          stats.exact_rules + stats.subdomain_rules,
+          now
+        );
+      }
       if (existingCheckpoint) {
         await clearCheckpointArtifacts();
       }

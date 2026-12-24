@@ -10,6 +10,7 @@ import { DatabaseSync, StatementSync } from 'node:sqlite';
 import { D1Database, D1PreparedStatement, D1Result, D1ExecResult, D1DatabaseSession } from '@cloudflare/workers-types';
 import { getPackageRoot } from './config';
 import { SizeCappedMap } from '../pipeline/cache';
+import { ensureExactDomainTables, replaceExactDomainHashes as replaceExactHashes, verifyExactRuleHit as verifyExactHit } from './exactSet';
 
 /**
  * Normalizes input parameter values to primitive types safely bindable by SQLite and node:sqlite.
@@ -342,6 +343,38 @@ export class NodeD1Database implements D1Database {
     }
   }
 
+  /**
+   * Replaces the exact 64-bit domain hash index for a synchronized global filter list.
+   */
+  replaceExactDomainHashes(
+    listUrl: string,
+    flatHashes: Uint8Array,
+    ruleCount: number,
+    updatedAt: number
+  ): void {
+    try {
+      this.stmtCache.clear();
+      replaceExactHashes(
+        this.rawDb,
+        (mode) => this.checkpoint(mode),
+        listUrl,
+        flatHashes,
+        ruleCount,
+        updatedAt
+      );
+    } catch (err: unknown) {
+      console.warn(`[SQLite D1] replaceExactDomainHashes warning for ${listUrl}:`, err);
+    }
+  }
+
+  /**
+   * Confirms whether a Bloom-hit candidate rule entry genuinely exists in the
+   * Serverfull exact hash store (`null` means not all lists are indexed yet).
+   */
+  verifyExactRuleHit(listUrls: readonly string[], candidateEntry: string): boolean | null {
+    return verifyExactHit(this.rawDb, listUrls, candidateEntry);
+  }
+
   private batchMutex: Promise<void> = Promise.resolve();
 
   prepare(query: string): D1PreparedStatement {
@@ -520,6 +553,9 @@ export function initServerfullDb(dbPath: string, rootDir: string = getPackageRoo
     const migrationsDir = path.join(rootDir, 'migrations');
     runMigrations(rawDb, migrationsDir);
   }
+
+  // Ensure Serverfull-only exact domain hash verification tables exist
+  ensureExactDomainTables(rawDb);
 
   return new NodeD1Database(rawDb, dbPath);
 }

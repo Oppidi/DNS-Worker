@@ -10,6 +10,33 @@ import { BloomFilter } from "../utils/bloom";
 import { AdGuardProfileEngine } from "../lib/adguard";
 import { pipelineResolver } from "./resolver";
 
+export interface ExactVerificationOptions {
+  exactBloom?: BloomFilter;
+  exactListUrls?: string[];
+  subdomainListUrls?: string[];
+}
+
+interface ExactVerifierDb {
+  verifyExactRuleHit?: (listUrls: readonly string[], candidateEntry: string) => boolean | null;
+}
+
+/**
+ * Confirms a Bloom-filter hit against the Serverfull exact 64-bit hash store when available.
+ * Returns `true` to keep the block verdict, or `false` when the hit is proven to be a Bloom false positive.
+ */
+function confirmBloomHit(
+  context: Context,
+  listUrls: readonly string[] | undefined,
+  candidateEntry: string
+): boolean {
+  const db = context.env?.DB as unknown as ExactVerifierDb | undefined;
+  if (typeof db?.verifyExactRuleHit !== "function" || !listUrls || listUrls.length === 0) {
+    return true;
+  }
+  const verified = db.verifyExactRuleHit(listUrls, candidateEntry);
+  return verified !== false;
+}
+
 export const pipelineFilter = {
   async match(
     request: Request,
@@ -19,7 +46,8 @@ export const pipelineFilter = {
     rules: Rule[],
     bloom: BloomFilter | undefined,
     track: (name: string) => void,
-    adguard?: AdGuardProfileEngine
+    adguard?: AdGuardProfileEngine,
+    exactOptions?: ExactVerificationOptions
   ): Promise<ResolutionResult | null> {
     const domainLower = query.name.toLowerCase();
 
@@ -106,12 +134,24 @@ export const pipelineFilter = {
       }
     }
 
-    // ── 阶段 4：Bloom 过滤器双态前缀防线 (海量静态黑名单 ~90%) ────────────────
+    // ── 阶段 4：Bloom 过滤器双态前缀防线（含 || 子域与纯精确列表分离评估）──────
+    const exactBloom = exactOptions?.exactBloom;
+    const exactListUrls = exactOptions?.exactListUrls;
+    const subdomainListUrls = exactOptions?.subdomainListUrls;
+
+    // 4.1 纯精确列表（如 NRD 7d.txt）：仅做单次 exact test，不触发 ||parent 遍历
+    if (exactBloom) {
+      if (exactBloom.test(domainLower) && confirmBloomHit(context, exactListUrls, domainLower)) {
+        track('bloom_check');
+        return pipelineResolver.block(request, query, context, settings, "BLOCK", `External List: ${domainLower}`, undefined, undefined, track);
+      }
+    }
+
+    // 4.2 含 || 子域规则列表：Serverfull 下命中后通过精确 64-bit 哈希表复核以消除假阳性
     if (bloom) {
       const checkSubdomainRules = adguard ? adguard.hasSubdomainBloomRules() : true;
       if (!checkSubdomainRules) {
-        // 订阅列表中仅包含精确域名规则（例如 NRD 7d.txt），跳过 testPipePipe 与父域遍历以杜绝误杀
-        if (bloom.test(domainLower)) {
+        if (bloom.test(domainLower) && confirmBloomHit(context, exactListUrls ?? subdomainListUrls, domainLower)) {
           track('bloom_check');
           return pipelineResolver.block(request, query, context, settings, "BLOCK", `External List: ${domainLower}`, undefined, undefined, track);
         }
@@ -120,15 +160,17 @@ export const pipelineFilter = {
         let isSelf = true;
         while (currentDomain) {
           if (isSelf) {
-            // 精确自身测试：匹配单域名黑名单 或 带有 || 的自身（零分配流式种子）
-            if (bloom.test(currentDomain) || bloom.testPipePipe(currentDomain)) {
+            if (bloom.test(currentDomain) && confirmBloomHit(context, subdomainListUrls, currentDomain)) {
               track('bloom_check');
               return pipelineResolver.block(request, query, context, settings, "BLOCK", `External List: ${currentDomain}`, undefined, undefined, track);
             }
+            if (bloom.testPipePipe(currentDomain) && confirmBloomHit(context, subdomainListUrls, `||${currentDomain}`)) {
+              track('bloom_check');
+              return pipelineResolver.block(request, query, context, settings, "BLOCK", `External List: ||${currentDomain}`, undefined, undefined, track);
+            }
             isSelf = false;
           } else {
-            // 父级子域测试：仅当父域名是以 || 前缀注册时才拦截子域！
-            if (bloom.testPipePipe(currentDomain)) {
+            if (bloom.testPipePipe(currentDomain) && confirmBloomHit(context, subdomainListUrls, `||${currentDomain}`)) {
               track('bloom_check');
               return pipelineResolver.block(request, query, context, settings, "BLOCK", `External List: ||${currentDomain}`, undefined, undefined, track);
             }
@@ -138,6 +180,8 @@ export const pipelineFilter = {
           currentDomain = currentDomain.substring(firstDot + 1);
         }
       }
+      track('bloom_check');
+    } else if (exactBloom) {
       track('bloom_check');
     }
 
