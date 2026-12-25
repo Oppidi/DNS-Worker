@@ -92,6 +92,18 @@ export function useFilteringLists({
    * re-download.
    */
   const setListEnabled = async (id: number, enabled: boolean): Promise<void> => {
+    const previousLists = lists;
+    const previousSelected = selectedList;
+    const targetUrl =
+      selectedList?.id === id
+        ? selectedList.url
+        : lists.find((l) => l.id === id)?.url;
+    const matchesTarget = (l: FilterList): boolean =>
+      l.id === id || (targetUrl !== undefined && l.url === targetUrl);
+
+    // Apply immediately so the switch reflects the new state without waiting for full refetch.
+    setLists((prev) => prev.map((l) => (matchesTarget(l) ? { ...l, enabled } : l)));
+    setSelectedList((prev) => (prev && matchesTarget(prev) ? { ...prev, enabled } : prev));
     try {
       await toggleProfileList(profileId, id, enabled);
       toasterRef?.current?.show({
@@ -101,18 +113,10 @@ export function useFilteringLists({
         intent: Intent.PRIMARY,
         icon: enabled ? "tick" : "disable",
       });
-      const fresh = await getProfileLists(profileId);
-      setLists(fresh);
-      if (selectedList) {
-        const pool =
-          selectedList.scope === "profile"
-            ? fresh.filter((l) => l.scope === "profile")
-            : mergeUserAndSystemLists(fresh);
-        const updatedCurrent = pool.find((l) => l.id === id || l.url === selectedList.url);
-        if (updatedCurrent) setSelectedList(updatedCurrent);
-      }
     } catch (e) {
       console.error(e);
+      setLists(previousLists);
+      setSelectedList(previousSelected);
       toasterRef?.current?.show({
         message: e instanceof Error ? e.message : String(e),
         intent: Intent.DANGER,

@@ -1,3 +1,4 @@
+import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useState } from "react";
 import { Intent } from "@blueprintjs/core";
 import { useTranslation } from "react-i18next";
@@ -13,13 +14,15 @@ import {
 
 export interface UseAccessPointsProps {
   accessPoints: AccessPoint[];
+  setAccessPoints?: Dispatch<SetStateAction<AccessPoint[]>>;
   onRefresh: () => void;
-  toasterRef: React.MutableRefObject<any>;
+  toasterRef: MutableRefObject<any>;
   defaultProfileId?: string | null;
 }
 
 export function useAccessPoints({
   accessPoints,
+  setAccessPoints,
   onRefresh,
   toasterRef,
   defaultProfileId = null,
@@ -82,11 +85,15 @@ export function useAccessPoints({
 
     setIsAdding(true);
     try {
-      await createAccessPoint(trimmedName, newApProfileId || null, newApDeviceType);
+      const created = await createAccessPoint(trimmedName, newApProfileId || null, newApDeviceType);
+      if (setAccessPoints && created?.id) {
+        setAccessPoints((prev) => [...prev, created]);
+      } else {
+        onRefresh();
+      }
       toasterRef.current?.show({ message: t("setup.accessPointCreated"), intent: Intent.SUCCESS });
       setIsAddDialogOpen(false);
       setNewApName("");
-      onRefresh();
     } catch (e: unknown) {
       const errMsg = e instanceof Error ? e.message : "Failed to create access point";
       let displayMsg = errMsg;
@@ -106,11 +113,19 @@ export function useAccessPoints({
 
   const handleRename = async () => {
     const trimmedName = renameApName.trim();
-    if (!trimmedName || !renameApId) return;
+    const targetId = renameApId;
+    if (!trimmedName || !targetId) return;
+
+    const targetAp = accessPoints.find((ap) => ap.id === targetId);
+    const previousName = targetAp?.name;
+    if (previousName === trimmedName) {
+      setRenameApId(null);
+      return;
+    }
 
     if (
       accessPoints.some(
-        (ap) => ap.id !== renameApId && ap.name.toLowerCase() === trimmedName.toLowerCase()
+        (ap) => ap.id !== targetId && ap.name.toLowerCase() === trimmedName.toLowerCase()
       )
     ) {
       toasterRef.current?.show({
@@ -120,13 +135,32 @@ export function useAccessPoints({
       return;
     }
 
+    // Optimistically update the card title so successful edits never trigger a full-page reload.
+    if (setAccessPoints && previousName !== undefined) {
+      setAccessPoints((prev) =>
+        prev.map((ap) => (ap.id === targetId ? { ...ap, name: trimmedName } : ap))
+      );
+    }
+    setRenameApId(null);
     setIsRenaming(true);
     try {
-      await updateAccessPoint(renameApId, { name: trimmedName });
+      const updated = await updateAccessPoint(targetId, { name: trimmedName });
+      if (setAccessPoints) {
+        setAccessPoints((prev) =>
+          prev.map((ap) =>
+            ap.id === targetId ? { ...ap, ...(updated?.id ? updated : { name: trimmedName }) } : ap
+          )
+        );
+      } else {
+        onRefresh();
+      }
       toasterRef.current?.show({ message: t("setup.accessPointRenamed"), intent: Intent.SUCCESS });
-      setRenameApId(null);
-      onRefresh();
     } catch (e: unknown) {
+      if (setAccessPoints && previousName !== undefined) {
+        setAccessPoints((prev) =>
+          prev.map((ap) => (ap.id === targetId ? { ...ap, name: previousName } : ap))
+        );
+      }
       const msg = e instanceof Error ? e.message : "Failed to rename access point";
       toasterRef.current?.show({ message: msg, intent: Intent.DANGER });
     } finally {
@@ -135,16 +169,43 @@ export function useAccessPoints({
   };
 
   const handleChangeBinding = async (apId: string, nextProfileId: string | null): Promise<boolean> => {
+    const normalizedNext = nextProfileId || null;
+    const targetAp = accessPoints.find((ap) => ap.id === apId);
+    const previousProfileId = targetAp?.profile_id ?? null;
+    if (targetAp && previousProfileId === normalizedNext) {
+      return true;
+    }
+
+    if (setAccessPoints && targetAp) {
+      setAccessPoints((prev) =>
+        prev.map((ap) => (ap.id === apId ? { ...ap, profile_id: normalizedNext } : ap))
+      );
+    }
     setUpdatingBindingApId(apId);
     try {
-      await updateAccessPoint(apId, { profile_id: nextProfileId || null });
+      const updated = await updateAccessPoint(apId, { profile_id: normalizedNext });
+      if (setAccessPoints) {
+        setAccessPoints((prev) =>
+          prev.map((ap) =>
+            ap.id === apId
+              ? { ...ap, ...(updated?.id ? updated : { profile_id: normalizedNext }) }
+              : ap
+          )
+        );
+      } else {
+        onRefresh();
+      }
       toasterRef.current?.show({
         message: t("setup.bindProfileUpdated", "Bound profile updated"),
         intent: Intent.SUCCESS,
       });
-      onRefresh();
       return true;
     } catch (e: unknown) {
+      if (setAccessPoints && targetAp) {
+        setAccessPoints((prev) =>
+          prev.map((ap) => (ap.id === apId ? { ...ap, profile_id: previousProfileId } : ap))
+        );
+      }
       const msg = e instanceof Error ? e.message : "Failed to update bound profile";
       toasterRef.current?.show({ message: msg, intent: Intent.DANGER });
       return false;
@@ -154,16 +215,42 @@ export function useAccessPoints({
   };
 
   const handleChangeDeviceType = async (apId: string, nextDeviceType: string): Promise<boolean> => {
+    const targetAp = accessPoints.find((ap) => ap.id === apId);
+    const previousDeviceType = targetAp?.device_type;
+    if (targetAp && previousDeviceType === nextDeviceType) {
+      return true;
+    }
+
+    if (setAccessPoints && targetAp) {
+      setAccessPoints((prev) =>
+        prev.map((ap) => (ap.id === apId ? { ...ap, device_type: nextDeviceType } : ap))
+      );
+    }
     setUpdatingDeviceTypeApId(apId);
     try {
-      await updateAccessPoint(apId, { device_type: nextDeviceType });
+      const updated = await updateAccessPoint(apId, { device_type: nextDeviceType });
+      if (setAccessPoints) {
+        setAccessPoints((prev) =>
+          prev.map((ap) =>
+            ap.id === apId
+              ? { ...ap, ...(updated?.id ? updated : { device_type: nextDeviceType }) }
+              : ap
+          )
+        );
+      } else {
+        onRefresh();
+      }
       toasterRef.current?.show({
         message: t("setup.deviceTypeUpdated", "Device type updated"),
         intent: Intent.SUCCESS,
       });
-      onRefresh();
       return true;
     } catch (e: unknown) {
+      if (setAccessPoints && targetAp) {
+        setAccessPoints((prev) =>
+          prev.map((ap) => (ap.id === apId ? { ...ap, device_type: previousDeviceType } : ap))
+        );
+      }
       const msg = e instanceof Error ? e.message : "Failed to update device type";
       toasterRef.current?.show({ message: msg, intent: Intent.DANGER });
       return false;
@@ -175,11 +262,19 @@ export function useAccessPoints({
   const handleRotate = async (apId: string) => {
     setRotatingApId(apId);
     try {
-      await rotateAccessPointToken(apId);
+      const res = await rotateAccessPointToken(apId);
+      if (setAccessPoints && res?.token) {
+        setAccessPoints((prev) =>
+          prev.map((ap) => (ap.id === apId ? { ...ap, token: res.token } : ap))
+        );
+      } else {
+        onRefresh();
+      }
       toasterRef.current?.show({ message: t("setup.tokenRotated"), intent: Intent.SUCCESS });
-      onRefresh();
-    } catch (e) {
+    } catch (e: unknown) {
       console.error(e);
+      const msg = e instanceof Error ? e.message : "Failed to rotate token";
+      toasterRef.current?.show({ message: msg, intent: Intent.DANGER });
     } finally {
       setRotatingApId(null);
     }
@@ -190,10 +285,16 @@ export function useAccessPoints({
     setDeletingApId(apId);
     try {
       await deleteAccessPoint(apId);
+      if (setAccessPoints) {
+        setAccessPoints((prev) => prev.filter((ap) => ap.id !== apId));
+      } else {
+        onRefresh();
+      }
       toasterRef.current?.show({ message: t("setup.accessPointDeleted"), intent: Intent.SUCCESS });
-      onRefresh();
-    } catch (e) {
+    } catch (e: unknown) {
       console.error(e);
+      const msg = e instanceof Error ? e.message : "Failed to delete access point";
+      toasterRef.current?.show({ message: msg, intent: Intent.DANGER });
     } finally {
       setDeletingApId(null);
     }

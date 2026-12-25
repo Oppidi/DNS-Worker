@@ -157,10 +157,11 @@ export const UserFilterListsCard: React.FC<UserFilterListsCardProps> = ({
       (id): id is number => typeof id === "number"
     );
     if (targetIds.length === 0) return;
+    const idSet = new Set(targetIds);
+    const previousLists = lists;
+    setLists((prev) => prev.map((l) => (idSet.has(l.id) ? { ...l, enabled } : l)));
     try {
       await Promise.all(targetIds.map((id) => toggleUserList(id, enabled)));
-      const idSet = new Set(targetIds);
-      setLists((prev) => prev.map((l) => (idSet.has(l.id) ? { ...l, enabled } : l)));
       toasterRef?.current?.show({
         message: enabled
           ? t("account.userFilterLists.enabledToast", "规则已在账号全局启用")
@@ -170,12 +171,12 @@ export const UserFilterListsCard: React.FC<UserFilterListsCardProps> = ({
       });
     } catch (e) {
       console.error(e);
+      setLists(previousLists);
       toasterRef?.current?.show({
         message: e instanceof Error ? e.message : String(e),
         intent: Intent.DANGER,
         icon: "error",
       });
-      await fetchLists();
     }
   };
 

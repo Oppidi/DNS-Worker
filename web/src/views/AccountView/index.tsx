@@ -189,7 +189,7 @@ export const AccountView: React.FC<AccountViewProps> = ({ onSavingChange, toaste
       </div>
 
       {/* MFA: TOTP & Passkeys */}
-      {me && <MfaCard user={me} onRefresh={fetchMe} />}
+      {me && <MfaCard user={me} onRefresh={fetchMe} toasterRef={toasterRef} />}
 
       {/* End-to-End Encryption (E2EE) */}
       {me && <E2eeCard user={me} onRefresh={fetchMe} />}

@@ -72,6 +72,31 @@ DNS Worker 同時面向 Cloudflare Workers（Serverless）與獨立主機/容器
   // TODO: [HUMAN] 部署前配置外部 OAuth Client Secret 環境變數
   ```
 
+### 1.6 樂觀變更與失敗回滾 <Badge text="推薦" variant="tip" />
+
+* **依據**：無提交按鈕的即時變更元件（如開關、下拉選擇器及行內切換項）若等待網路往返後再更新介面或整頁重載，會導致操作遲滯並破壞瀏覽上下文。立即寫入本地狀態、僅局部同步成功結果，並在失敗時自動回滾與彈出錯誤 toast，可兼顧回應速度與狀態一致性。
+* **要求**：
+  * 提交前記錄變更前快照，並略過無變化的重複請求。
+  * 本地狀態立即反映新值；後端成功後僅以服務端返回值局部更新對應條目，避免整頁重新整理或閃爍骨架屏。
+  * 後端失敗或逾時時自動恢復至原快照，並透過 toast 提示錯誤（避免使用 `alert()`）。
+  * 需強確認或高風險二次認證的操作（如啟用 E2EE、停用帳戶安全保護、生成金鑰）維持顯式提交語義，不適用樂觀變更。
+* **正例**：
+  ```typescript
+  const previous = items.find((item) => item.id === id)?.enabled;
+  if (previous === undefined || previous === nextEnabled) return;
+  setItems((prev) => prev.map((item) => (item.id === id ? { ...item, enabled: nextEnabled } : item)));
+  try {
+    await updateItem(id, { enabled: nextEnabled });
+  } catch (err: unknown) {
+    setItems((prev) => prev.map((item) => (item.id === id ? { ...item, enabled: previous } : item)));
+    toasterRef.current?.show({
+      message: err instanceof Error ? err.message : t("common.saveFailed"),
+      intent: Intent.DANGER,
+    });
+  }
+  ```
+* **反例**：等待介面返回後再重新整理整個清單，或在失敗分支僅列印 `console.error` / 呼叫 `alert()`。
+
 ---
 
 ## 2. 命名與型別

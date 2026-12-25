@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Card, Elevation, H4, Tag, Intent, Switch, Callout, Divider } from "@blueprintjs/core";
+import React, { useState, useEffect } from "react";
+import { Card, Elevation, H4, Tag, Intent, Switch, Callout, Divider, type OverlayToaster } from "@blueprintjs/core";
 import { ShieldCheck, KeyRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { UserInfo } from "../types";
@@ -17,6 +17,8 @@ export interface MfaCardProps {
   user: UserInfo;
   /** Callback triggered to re-fetch the latest user data. */
   onRefresh: () => void;
+  /** Optional shared toaster reference for optimistic rollback error feedback. */
+  toasterRef?: React.RefObject<OverlayToaster | null>;
 }
 
 /**
@@ -27,10 +29,15 @@ export interface MfaCardProps {
  * @param props - Component props containing the user object and refresh callback.
  * @returns React element representing the unified MFA section.
  */
-export const MfaCard: React.FC<MfaCardProps> = ({ user, onRefresh }) => {
+export const MfaCard: React.FC<MfaCardProps> = ({ user, onRefresh, toasterRef }) => {
   const { t } = useTranslation();
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [verifyOpen, setVerifyOpen] = useState(false);
+  const [skipPassword, setSkipPassword] = useState<boolean>(!!user.totp_skip_password);
+
+  useEffect(() => {
+    setSkipPassword(!!user.totp_skip_password);
+  }, [user.totp_skip_password]);
 
   const isPasswordlessAccount = user.has_password === false;
   const isMfaEnabled = !!(
@@ -47,12 +54,19 @@ export const MfaCard: React.FC<MfaCardProps> = ({ user, onRefresh }) => {
       setVerifyOpen(true);
       return;
     }
+    const previous = skipPassword;
+    setSkipPassword(false);
     setSettingsLoading(true);
     try {
       await updateMfaSettings(false);
-      onRefresh();
-    } catch (e: any) {
-      alert(e.message || t("common.errorNetwork", "Network error"));
+    } catch (e: unknown) {
+      setSkipPassword(previous);
+      const msg = e instanceof Error ? e.message : t("common.errorNetwork", "Network error");
+      if (toasterRef?.current) {
+        toasterRef.current.show({ message: msg, intent: Intent.DANGER, icon: "error" });
+      } else {
+        console.error("[MfaCard] Failed to disable passwordless login:", msg);
+      }
     } finally {
       setSettingsLoading(false);
     }
@@ -60,6 +74,7 @@ export const MfaCard: React.FC<MfaCardProps> = ({ user, onRefresh }) => {
 
   const handleConfirmEnablePasswordless = async (payload: VerifyIdentityPayload) => {
     await updateMfaSettings(true, payload);
+    setSkipPassword(true);
     onRefresh();
     setVerifyOpen(false);
   };
@@ -115,7 +130,7 @@ export const MfaCard: React.FC<MfaCardProps> = ({ user, onRefresh }) => {
                 )}
               </div>
               <Switch
-                checked={isPasswordlessAccount || !!user.totp_skip_password}
+                checked={isPasswordlessAccount || skipPassword}
                 onChange={(e) => handleToggleSkipPassword(e.currentTarget.checked)}
                 disabled={settingsLoading || isPasswordlessAccount}
                 className="mb-0 shrink-0"
