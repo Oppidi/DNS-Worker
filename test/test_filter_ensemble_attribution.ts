@@ -11,6 +11,7 @@ import { extractListFilename } from '../src/utils/listLabel';
 import { ListModel } from '../src/models/list';
 import { ListBloomModel } from '../src/models/listBloom';
 import { AdguardRulesModel } from '../src/models/adguardRules';
+import { isGlobalListCacheHealthy, syncGlobalList } from '../src/utils/sync/singleListSync';
 import { pipelineConfig } from '../src/pipeline/config';
 import { pipelineFilter } from '../src/pipeline/filter';
 import { configCache, invalidateListBloomCache, listBloomMemoryMap, unsupportedBloomCooldownMap } from '../src/pipeline/cache';
@@ -232,6 +233,49 @@ async function main(): Promise<void> {
     // Invalidating the list clears its cooldown immediately for v3 re-sync
     await invalidateListBloomCache(v2Url, false, false);
     assert.equal(unsupportedBloomCooldownMap.has(v2Url), false);
+
+    // 5. Oversized legacy 5M bloom for a tiny list must be flagged unhealthy and shrunk dynamically
+    const tinyUrl = 'http://93.184.216.34/tiny-rules.txt';
+    const bloatedBloom = BloomFilter.create(5_000_000, 0.0001);
+    bloatedBloom.add('old-rule.test');
+    await listBloomModel.upsertListBloom(tinyUrl, bloatedBloom.toUint8Array().buffer as ArrayBuffer, nowSec);
+    await listModel.updateGlobalListMetadata(tinyUrl, nowSec, '"tiny-v1"', nowSec, null, {
+      total_rules: 2,
+      exact_rules: 2,
+      subdomain_rules: 0,
+      exception_rules: 0,
+      rewrite_rules: 0,
+      wildcard_rules: 0,
+      regex_rules: 0,
+      comment_lines: 0,
+      unsupported_lines: 0,
+      total_bytes: 40,
+      truncated: false,
+    });
+
+    const healthBefore = await isGlobalListCacheHealthy(tinyUrl, listModel, listBloomModel, 5_000_000, 0.0001);
+    assert.equal(healthBefore.healthy, false, 'Grossly oversized legacy bloom must be flagged unhealthy for dynamic shrink');
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response('tiny-a.test\ntiny-b.test\n', {
+        status: 200,
+        headers: { 'Content-Type': 'text/plain', ETag: '"tiny-v2"' },
+      })) as typeof fetch;
+    try {
+      const shrinkEnv = { DB: d1, MAX_SYNC_DOMAINS: 5_000_000, BLOOM_FALSE_POSITIVE_RATE: 0.0001 } as unknown as Env;
+      // Even with allowPartial=true and no segment caps (Serverfull Cron path), dynamic shrink must trigger
+      const shrinkRes = await syncGlobalList(tinyUrl, shrinkEnv, listModel, listBloomModel, nowSec, { allowPartial: true });
+      assert.equal(shrinkRes.syncError, null);
+      const shrunkBuf = await listBloomModel.getListBloom(tinyUrl);
+      assert.ok(shrunkBuf);
+      const shrunkDims = BloomFilter.readHeaderDimensions(new Uint8Array(shrunkBuf));
+      assert.ok(shrunkDims && shrunkDims.size < 100_000, `Expected shrunk bloom (<100k bits), got ${shrunkDims?.size}`);
+      const healthAfter = await isGlobalListCacheHealthy(tinyUrl, listModel, listBloomModel, 5_000_000, 0.0001);
+      assert.equal(healthAfter.healthy, true, 'Dynamically shrunk bloom must be considered healthy');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
 
     console.log('[PASS] test_filter_ensemble_attribution.ts');
   } finally {

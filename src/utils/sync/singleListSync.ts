@@ -83,14 +83,22 @@ export async function isGlobalListCacheHealthy(
   const expectedDims = BloomFilter.computeDimensions(maxDomains, falsePositiveRate);
   // Hash count `k` depends only on target false-positive rate `p`, allowing heterogeneous
   // per-list dynamic capacities `m_i` while still invalidating stale filters when `p` changes.
-  const minExpectedItems = Math.max(
-    100,
-    (meta.stats.exact_rules || 0) + (meta.stats.subdomain_rules || 0)
-  );
+  const actualRuleCount =
+    (meta.stats.exact_rules || 0) + (meta.stats.subdomain_rules || 0);
+  const minExpectedItems = Math.max(100, actualRuleCount);
   const minDims = BloomFilter.computeDimensions(minExpectedItems, falsePositiveRate);
+  const optimalCap = Math.min(maxDomains, Math.max(1000, Math.ceil(minExpectedItems * 1.5)));
+  const optimalDims = BloomFilter.computeDimensions(optimalCap, falsePositiveRate);
+  // Flag grossly oversized legacy fixed-dimension blooms (e.g. 50 rules inside a 5M / 11.4 MiB bloom)
+  // so the next sync shrinks them and keeps the full Filter Ensemble well within its RAM budget.
+  const isGrosslyOversized =
+    optimalCap < maxDomains &&
+    actualRuleCount > 0 &&
+    headerDims.size > optimalDims.size * 4;
   const dimsHealthy =
     headerDims.hashes === expectedDims.hashes &&
-    headerDims.size >= Math.floor(minDims.size * 0.95);
+    headerDims.size >= Math.floor(minDims.size * 0.95) &&
+    !isGrosslyOversized;
 
   return { healthy: dimsHealthy, meta };
 }
@@ -161,14 +169,15 @@ export async function syncGlobalList(
   let activeCheckpoint = options?.force ? null : existingCheckpoint;
 
   // Dynamically size per-list Blooms using prior healthy stats with 50% headroom.
-  // First-time, truncated, or segmented-checkpoint syncs fall back to `maxDomains`
+  // First-time, truncated, or active segmented-checkpoint syncs fall back to `maxDomains`
   // to avoid silent saturation or dimension drift across resumed segments.
+  const hasSegmentBudget = allowPartial && (maxRulesPerRun > 0 || maxBytesPerRun > 0);
   const priorRuleCount =
     meta?.stats && !meta.stats.truncated && !meta.sync_error
       ? (meta.stats.exact_rules || 0) + (meta.stats.subdomain_rules || 0)
       : 0;
   const targetListCapacity =
-    priorRuleCount > 0 && !activeCheckpoint && !allowPartial
+    priorRuleCount > 0 && !activeCheckpoint && !hasSegmentBudget
       ? Math.min(maxDomains, Math.max(1000, Math.ceil(priorRuleCount * 1.5)))
       : maxDomains;
 

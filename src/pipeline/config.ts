@@ -320,14 +320,16 @@ export const pipelineConfig = {
         if (ensembleResult.loadedFromDb) {
           track('load_bloom_d1_fallback');
         }
-        if (inMemAdguard) {
-          adguardEngine = inMemAdguard.engine;
-        } else if (apiCached.adguard) {
-          adguardEngine = new AdGuardProfileEngine(apiCached.adguard);
-          adguardMemoryMap.set(profileId, { engine: adguardEngine, ts: Date.now() });
+        if (!ensembleResult.budgetExceeded && ensembleResult.entries.length > 0) {
+          if (inMemAdguard) {
+            adguardEngine = inMemAdguard.engine;
+          } else if (apiCached.adguard) {
+            adguardEngine = new AdGuardProfileEngine(apiCached.adguard);
+            adguardMemoryMap.set(profileId, { engine: adguardEngine, ts: Date.now() });
+          }
+          configCache.set(profileId, { ...apiCached, timestamp: Date.now() });
+          return { ...apiCached, ensemble: ensembleResult.entries, adguard: adguardEngine };
         }
-        configCache.set(profileId, { ...apiCached, timestamp: Date.now() });
-        return { ...apiCached, ensemble: ensembleResult.entries, adguard: adguardEngine };
       }
 
       if (inMem && Date.now() - inMem.ts < bloomMemTtl) {
