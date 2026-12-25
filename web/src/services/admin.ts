@@ -67,6 +67,17 @@ export async function deleteInviteCode(code: string): Promise<void> {
   if (!res.ok) throw new Error(await res.text());
 }
 
+export interface SystemSettingsWithDefaults {
+  settings: Record<string, string>;
+  defaults: Record<string, string>;
+}
+
+export async function getSystemSettingsWithDefaults(): Promise<SystemSettingsWithDefaults> {
+  const res = await fetch("/api/admin/settings/defaults");
+  if (!res.ok) throw new Error("Failed to fetch system settings defaults");
+  return res.json();
+}
+
 export async function getSystemSettings(): Promise<Record<string, string>> {
   const res = await fetch("/api/admin/settings");
   if (!res.ok) throw new Error("Failed to fetch system settings");

@@ -1,8 +1,5 @@
 import React, { useState } from "react";
 import {
-  Card,
-  Elevation,
-  H4,
   H5,
   Tag,
   Intent,
@@ -16,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import type { DatabaseSnapshotOverview, DatabaseStatusResponse } from "../../../services";
 import { runDatabaseMigrations } from "../../../services";
 import { formatDateTime } from "../../../utils/date";
+import { StickyCard } from "../../../components/StickyCard";
 import { DatabaseStorageAndSnapshots } from "./DatabaseStorageAndSnapshots";
 
 export interface DatabaseMigrationCardProps {
@@ -81,31 +79,31 @@ export const DatabaseMigrationCard: React.FC<DatabaseMigrationCardProps> = ({
   };
 
   return (
-    <Card elevation={Elevation.ONE} className="p-6">
+    <StickyCard
+      icon={<Database className="w-5 h-5 text-gray-500" />}
+      title={t("account.databaseSettings", "数据库 (管理员)")}
+      actions={
+        migrations ? (
+          <Tag
+            large
+            round
+            intent={isCompleted ? Intent.SUCCESS : Intent.WARNING}
+            icon={isCompleted ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+            className="whitespace-nowrap"
+          >
+            {isCompleted
+              ? t("account.migrationCompleted", "迁移已完成")
+              : t("account.migrationPending", "有待执行迁移")}
+          </Tag>
+        ) : (
+          <Tag large round intent={Intent.NONE} className="whitespace-nowrap">
+            {t("common.loading", "加载中...")}
+          </Tag>
+        )
+      }
+      bodyClassName="space-y-5"
+    >
       <div className="space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <H4 className="flex items-center space-x-2 text-base font-semibold m-0">
-            <Database className="w-5 h-5 text-gray-500" />
-            <span>{t("account.databaseSettings", "数据库 (管理员)")}</span>
-          </H4>
-          {migrations ? (
-            <Tag
-              large
-              round
-              intent={isCompleted ? Intent.SUCCESS : Intent.WARNING}
-              icon={isCompleted ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
-              className="whitespace-nowrap self-start sm:self-auto"
-            >
-              {isCompleted
-                ? t("account.migrationCompleted", "迁移已完成")
-                : t("account.migrationPending", "有待执行迁移")}
-            </Tag>
-          ) : (
-            <Tag large round intent={Intent.NONE} className="whitespace-nowrap self-start sm:self-auto">
-              {t("common.loading", "加载中...")}
-            </Tag>
-          )}
-        </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <span className="text-xs uppercase font-semibold text-gray-500 tracking-wider">
@@ -201,6 +199,6 @@ export const DatabaseMigrationCard: React.FC<DatabaseMigrationCardProps> = ({
             />
           )}
         </div>
-      </Card>
+      </StickyCard>
   );
 };

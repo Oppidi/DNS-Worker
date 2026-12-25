@@ -25,7 +25,7 @@ export async function handleAdminRequest(
     case 'invite-codes':
       return handleAdminInviteCodesRequest(request, env, user, pathParts);
     case 'settings':
-      return handleAdminSettingsRequest(request, env);
+      return handleAdminSettingsRequest(request, env, pathParts);
     case 'database':
       return handleAdminDatabaseRequest(request, env, user, pathParts);
     case 'distribute-filter':

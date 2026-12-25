@@ -274,6 +274,17 @@ html:not(.dark) .bp6-section > .bp6-section-header {
   border-bottom-color: #1f2937 !important;
 }
 
+/* Reusable opaque sticky card header matching card surface & border tokens */
+html:not(.dark) .bp6-card-sticky-header {
+  background-color: #ffffff;
+  border-bottom-color: #e2e8f0;
+}
+
+.bp6-dark .bp6-card-sticky-header {
+  background-color: #111827;
+  border-bottom-color: #1f2937;
+}
+
 .bp6-dark .bp6-dialog {
   background-color: #111827 !important;
   border: 1px solid #334155 !important;

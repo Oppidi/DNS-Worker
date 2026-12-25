@@ -192,4 +192,34 @@ export class SystemSettingsModel {
     }
     return true;
   }
+
+  /**
+   * Deletes one or more system setting overrides so callers revert to environment defaults.
+   *
+   * @param keys - Setting keys to delete.
+   * @returns Boolean indicating whether the operation succeeded.
+   */
+  async deleteMany(keys: string[]): Promise<boolean> {
+    if (keys.length === 0) return true;
+    const stmts = keys.map((key) =>
+      this.db.prepare("DELETE FROM system_settings WHERE key = ?").bind(key)
+    );
+    try {
+      await this.db.batch(stmts);
+    } catch (e: unknown) {
+      const errorMsg = e instanceof Error ? e.message : String(e);
+      if (errorMsg.includes("no such table")) {
+        await this.ensureTable();
+        return true;
+      }
+      throw e;
+    }
+    for (const key of keys) {
+      MEMORY_CACHE.delete(key);
+    }
+    if (systemSettingsInvalidatePublisher) {
+      systemSettingsInvalidatePublisher(keys);
+    }
+    return true;
+  }
 }

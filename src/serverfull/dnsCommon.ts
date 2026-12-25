@@ -25,6 +25,7 @@ import {
   validateDnsResponseDnssec
 } from '../pipeline/resolver';
 import { DEFAULT_FAIL_OPEN_UPSTREAM } from '../constants/presets';
+import { resolveEffectiveEnv } from '../lib/runtimeSettings';
 import { isForcePqcEnabled } from '../utils/tlsConfig';
 import { recordActiveDnsConnection } from '../lib/activeDns';
 import { zeroizeBuffer } from '../utils/memory';
@@ -178,8 +179,9 @@ async function resolveClassicFailOpenWithDnssec(
  * @param params - Query buffer, client address, profile settings, environment, and answer callback.
  */
 export async function executeClassicDnsQuery(params: ClassicDnsQueryParams): Promise<void> {
-  const { rawBytes, remoteIp, defaultProfileKey, env, protocolTag, onAnswer } = params;
+  const { rawBytes, remoteIp, defaultProfileKey, env: baseEnv, protocolTag, onAnswer } = params;
   const tag = `[${protocolTag} DNS]`;
+  const env = await resolveEffectiveEnv(baseEnv);
 
   try {
     const query = parseDNSQueryFromRaw(rawBytes);

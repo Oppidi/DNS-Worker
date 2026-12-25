@@ -1,8 +1,5 @@
 import React from "react";
 import {
-  Card,
-  Elevation,
-  H4,
   Button,
   Intent,
   HTMLTable,
@@ -14,6 +11,7 @@ import { ShieldCheck, UserPlus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatDateTime } from "../../../utils/date";
 import type { UserInfo, InviteCodeInfo } from "../../../services";
+import { StickyCard } from "../../../components/StickyCard";
 import { useUserManagementActions } from "./userManagement/useUserManagementActions";
 import { InviteCodesSection, InviteCodeCreateDialog } from "./userManagement/InviteCodesSection";
 import { CreateUserDialog } from "./userManagement/CreateUserDialog";
@@ -65,13 +63,11 @@ export const UserManagementCard: React.FC<UserManagementCardProps> = ({
 
   return (
     <>
-      <Card elevation={Elevation.ONE} className="space-y-4 overflow-hidden">
-        <div className="pb-4 border-b border-gray-100 dark:border-gray-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <H4 className="flex items-center space-x-2 text-base font-semibold m-0" style={{ margin: 0 }}>
-              <ShieldCheck className="w-5 h-5 text-red-500 shrink-0" />
-              <span>{t("account.userManagement")}</span>
-            </H4>
+      <StickyCard
+        icon={<ShieldCheck className="w-5 h-5 text-red-500 shrink-0" />}
+        title={
+          <span className="inline-flex items-center gap-2">
+            <span>{t("account.userManagement")}</span>
             {actions.maxUsersLimit > 0 ? (
               <Tag minimal intent={actions.isQuotaReached ? Intent.DANGER : Intent.PRIMARY} round>
                 {users.length} / {actions.maxUsersLimit}
@@ -79,7 +75,9 @@ export const UserManagementCard: React.FC<UserManagementCardProps> = ({
             ) : (
               <Tag minimal round>{users.length}</Tag>
             )}
-          </div>
+          </span>
+        }
+        actions={
           <div className="flex items-center gap-4 flex-wrap">
             <Switch
               label={t("account.enableRegistration", "开放新账号注册")}
@@ -109,7 +107,9 @@ export const UserManagementCard: React.FC<UserManagementCardProps> = ({
               onClick={() => actions.setIsDialogOpen(true)}
             />
           </div>
-        </div>
+        }
+        bodyClassName="space-y-4"
+      >
 
         <div className="overflow-x-auto">
           <HTMLTable interactive striped className="w-full whitespace-nowrap">
@@ -204,7 +204,7 @@ export const UserManagementCard: React.FC<UserManagementCardProps> = ({
           onOpenCreateDialog={() => actions.setIsInviteDialogOpen(true)}
           t={t}
         />
-      </Card>
+      </StickyCard>
 
       <CreateUserDialog
         isOpen={actions.isDialogOpen}

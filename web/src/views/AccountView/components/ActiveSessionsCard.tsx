@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { Card, Elevation, H4, Tag, Button, Intent, HTMLTable, Alert } from "@blueprintjs/core";
+import { Tag, Button, Intent, HTMLTable, Alert } from "@blueprintjs/core";
 import { Monitor, RefreshCw, LogOut } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatDateTime } from "../../../utils/date";
@@ -7,6 +7,7 @@ import { getSessions, revokeSession, revokeOtherSessions } from "../../../servic
 import type { SessionInfo } from "../../../services";
 import { UserAgentDisplay } from "./UserAgentDisplay";
 import { ActiveSessionsSkeleton } from "../../../components/skeletons";
+import { StickyCard } from "../../../components/StickyCard";
 
 interface ActiveSessionsCardProps {
   hoveredSessionId?: string | null;
@@ -74,13 +75,11 @@ export const ActiveSessionsCard: React.FC<ActiveSessionsCardProps> = ({
   };
 
   return (
-    <Card elevation={Elevation.ONE}>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-        <div className="flex items-center gap-2">
-          <Monitor size={20} className="text-green-500" />
-          <H4 style={{ margin: 0 }}>{t("account.sessions.title", "Active Sessions")}</H4>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap shrink-0">
+    <StickyCard
+      icon={<Monitor size={20} className="text-green-500" />}
+      title={t("account.sessions.title", "Active Sessions")}
+      actions={
+        <>
           {otherSessionsCount > 0 && (
             <Button
               small
@@ -98,9 +97,9 @@ export const ActiveSessionsCard: React.FC<ActiveSessionsCardProps> = ({
             icon={<RefreshCw size={14} />}
             onClick={() => fetchSessions()}
           />
-        </div>
-      </div>
-
+        </>
+      }
+    >
       {loading ? (
         <ActiveSessionsSkeleton />
       ) : sessions.length === 0 ? (
@@ -186,6 +185,6 @@ export const ActiveSessionsCard: React.FC<ActiveSessionsCardProps> = ({
           )}
         </p>
       </Alert>
-    </Card>
+    </StickyCard>
   );
 };

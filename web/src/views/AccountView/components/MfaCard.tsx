@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from "react";
-import { Card, Elevation, H4, Tag, Intent, Switch, Callout, Divider, type OverlayToaster } from "@blueprintjs/core";
+import { Tag, Intent, Switch, Callout, Divider, type OverlayToaster } from "@blueprintjs/core";
 import { ShieldCheck, KeyRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { StickyCard } from "../../../components/StickyCard";
 import type { UserInfo } from "../types";
 import { updateMfaSettings, type VerifyIdentityPayload } from "../../../services";
 import { PasskeyCard } from "./PasskeyCard";
@@ -80,25 +81,26 @@ export const MfaCard: React.FC<MfaCardProps> = ({ user, onRefresh, toasterRef })
   };
 
   return (
-    <Card elevation={Elevation.ONE} className="space-y-6">
+    <StickyCard
+      icon={
+        <ShieldCheck
+          size={20}
+          className={isMfaEnabled ? "text-green-500" : "text-gray-400"}
+        />
+      }
+      title={
+        <span className="inline-flex items-center gap-2">
+          <span>{t("account.mfa.title", "Multi-Factor Authentication (MFA)")}</span>
+          <Tag intent={isMfaEnabled ? Intent.SUCCESS : Intent.NONE} minimal round className="whitespace-nowrap">
+            {isMfaEnabled
+              ? t("account.mfa.enabled", "Configured")
+              : t("account.mfa.notConfigured", "Not Configured")}
+          </Tag>
+        </span>
+      }
+      bodyClassName="space-y-6"
+    >
       <div>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            <ShieldCheck
-              size={20}
-              className={isMfaEnabled ? "text-green-500" : "text-gray-400"}
-            />
-            <H4 style={{ margin: 0 }}>
-              {t("account.mfa.title", "Multi-Factor Authentication (MFA)")}
-            </H4>
-            <Tag intent={isMfaEnabled ? Intent.SUCCESS : Intent.NONE} minimal round className="whitespace-nowrap">
-              {isMfaEnabled
-                ? t("account.mfa.enabled", "Configured")
-                : t("account.mfa.notConfigured", "Not Configured")}
-            </Tag>
-          </div>
-        </div>
-
         <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
           {t(
             "account.mfa.desc",
@@ -175,6 +177,6 @@ export const MfaCard: React.FC<MfaCardProps> = ({ user, onRefresh, toasterRef })
         allowedMethods={["passkey", "totp", "recovery_key"]}
         onVerify={handleConfirmEnablePasswordless}
       />
-    </Card>
+    </StickyCard>
   );
 };

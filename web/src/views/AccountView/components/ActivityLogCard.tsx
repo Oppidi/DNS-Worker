@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { Card, Elevation, H4, Tag, Button, Intent, HTMLTable } from "@blueprintjs/core";
+import { Tag, Button, Intent, HTMLTable } from "@blueprintjs/core";
 import { Activity, RefreshCw, ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatDateTime } from "../../../utils/date";
@@ -8,6 +8,7 @@ import { getActivityLog } from "../../../services";
 import type { ActivityEntry } from "../../../services";
 import { UserAgentDisplay } from "./UserAgentDisplay";
 import { ActivityLogSkeleton } from "../../../components/skeletons";
+import { StickyCard } from "../../../components/StickyCard";
 
 interface ActivityLogCardProps {
   hoveredSessionId?: string | null;
@@ -60,24 +61,21 @@ export const ActivityLogCard: React.FC<ActivityLogCardProps> = ({
     };
 
   return (
-    <Card elevation={Elevation.ONE}>
-      <div
-        className="flex items-center justify-between cursor-pointer"
-        onClick={() => setExpanded(!expanded)}
-      >
-        <div className="flex items-center gap-2">
-          <Activity size={20} className="text-purple-500" />
-          <H4 style={{ margin: 0 }}>
-            {t("account.activity.title", "Account Activity")}
-          </H4>
+    <StickyCard
+      icon={<Activity size={20} className="text-purple-500" />}
+      title={
+        <span className="inline-flex items-center gap-2">
+          <span>{t("account.activity.title", "Account Activity")}</span>
           {entries.length > 0 && (
             <Tag minimal round intent={Intent.NONE}>
               {entries.length}
               {hasMore ? "+" : ""}
             </Tag>
           )}
-        </div>
-        <div className="flex items-center gap-2">
+        </span>
+      }
+      actions={
+        <>
           <Button
             minimal
             icon={<RefreshCw size={14} />}
@@ -92,12 +90,12 @@ export const ActivityLogCard: React.FC<ActivityLogCardProps> = ({
               expanded ? "rotate-180" : ""
             }`}
           />
-        </div>
-      </div>
-
-      {expanded && (
-        <div className="mt-4">
-          {loading && entries.length === 0 ? (
+        </>
+      }
+      onHeaderClick={() => setExpanded(!expanded)}
+      collapsed={!expanded}
+    >
+      {loading && entries.length === 0 ? (
             <ActivityLogSkeleton />
           ) : entries.length === 0 ? (
             <p className="text-sm text-gray-500 text-center py-6">
@@ -191,8 +189,6 @@ export const ActivityLogCard: React.FC<ActivityLogCardProps> = ({
               )}
             </div>
           )}
-        </div>
-      )}
-    </Card>
+    </StickyCard>
   );
 };
