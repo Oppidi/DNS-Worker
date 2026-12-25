@@ -1448,7 +1448,7 @@
       "startedAt": "Iniciado el",
       "channelsTitle": "Canales de lanzamiento y comandos de actualización",
       "lastChecked": "Última comprobación",
-      "channelStable": "Estable (latest)",
+      "channelRelease": "Release (latest)",
       "channelAlpha": "Alpha",
       "channelCanary": "Canary",
       "currentChannelBadge": "Actual",

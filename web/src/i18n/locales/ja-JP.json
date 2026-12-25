@@ -1448,7 +1448,7 @@
       "startedAt": "起動時刻",
       "channelsTitle": "リリースチャネルとホスト更新コマンド",
       "lastChecked": "最終確認",
-      "channelStable": "安定版 (latest)",
+      "channelRelease": "リリース版 (latest)",
       "channelAlpha": "アルファ版 (alpha)",
       "channelCanary": "カナリア版 (canary)",
       "currentChannelBadge": "現在",

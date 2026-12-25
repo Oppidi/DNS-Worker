@@ -1448,7 +1448,7 @@
       "startedAt": "Запущен",
       "channelsTitle": "Каналы обновлений и команды для хоста",
       "lastChecked": "Проверено",
-      "channelStable": "Стабильная (latest)",
+      "channelRelease": "Релиз (latest)",
       "channelAlpha": "Альфа (alpha)",
       "channelCanary": "Canary",
       "currentChannelBadge": "Текущий",

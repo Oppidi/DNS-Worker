@@ -1448,7 +1448,7 @@
       "startedAt": "Thời điểm khởi chạy",
       "channelsTitle": "Kênh phát hành & Lệnh cập nhật trên máy chủ",
       "lastChecked": "Kiểm tra lần cuối",
-      "channelStable": "Chính thức (latest)",
+      "channelRelease": "Release (latest)",
       "channelAlpha": "Alpha",
       "channelCanary": "Canary",
       "currentChannelBadge": "Hiện tại",

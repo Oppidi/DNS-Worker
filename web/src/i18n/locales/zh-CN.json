@@ -1448,7 +1448,7 @@
       "startedAt": "启动时间",
       "channelsTitle": "发布通道与宿主机更新命令",
       "lastChecked": "上次检查",
-      "channelStable": "正式版 (latest)",
+      "channelRelease": "正式版 (latest)",
       "channelAlpha": "测试版 (alpha)",
       "channelCanary": "金丝雀版 (canary)",
       "currentChannelBadge": "当前",

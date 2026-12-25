@@ -1448,7 +1448,7 @@
       "startedAt": "시작 시간",
       "channelsTitle": "릴리스 채널 및 호스트 업데이트 명령",
       "lastChecked": "마지막 확인",
-      "channelStable": "정식 버전 (latest)",
+      "channelRelease": "릴리스 (latest)",
       "channelAlpha": "알파 (alpha)",
       "channelCanary": "카나리 (canary)",
       "currentChannelBadge": "현재",

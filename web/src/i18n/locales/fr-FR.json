@@ -1448,7 +1448,7 @@
       "startedAt": "Démarré le",
       "channelsTitle": "Canaux de diffusion et commandes de mise à jour",
       "lastChecked": "Dernière vérification",
-      "channelStable": "Stable (latest)",
+      "channelRelease": "Release (latest)",
       "channelAlpha": "Alpha",
       "channelCanary": "Canary",
       "currentChannelBadge": "Actuel",

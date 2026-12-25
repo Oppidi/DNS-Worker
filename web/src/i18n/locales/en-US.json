@@ -1448,7 +1448,7 @@
       "startedAt": "Started At",
       "channelsTitle": "Release Channels & Host Update Commands",
       "lastChecked": "Last checked",
-      "channelStable": "Stable (latest)",
+      "channelRelease": "Release (latest)",
       "channelAlpha": "Alpha",
       "channelCanary": "Canary",
       "currentChannelBadge": "Current",
