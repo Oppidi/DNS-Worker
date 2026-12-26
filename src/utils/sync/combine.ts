@@ -44,10 +44,12 @@ export async function combineAndPromote(
 
   if (uniqueActiveLists.length === 0) {
     // 若没有已同步的列表，清空 profile_blooms、profile_exact_blooms 与 profile_adguard_rules
-    const clearOps: Promise<any>[] = [
+    const clearOps: Promise<unknown>[] = [
       profileBloomModel.clearProfileBlooms(profileId),
-      adguardRulesModel?.clearProfileRules(profileId) ?? Promise.resolve()
     ];
+    if (adguardRulesModel) {
+      clearOps.push(adguardRulesModel.clearProfileRules(profileId));
+    }
     if (typeof profileBloomModel.clearProfileExactBlooms === "function") {
       clearOps.push(profileBloomModel.clearProfileExactBlooms(profileId));
     }
