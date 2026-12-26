@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { Card, Callout, Elevation, H4, Intent, Switch, Tag } from "@blueprintjs/core";
+import { Callout, Intent, Switch, Tag } from "@blueprintjs/core";
 import { Bot } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { StickyCard } from "../../../components/StickyCard";
 import {
   isBrowserWebMcpSupported,
   isWebMcpPreferenceEnabled,
@@ -43,34 +44,28 @@ export const WebMcpSettingsCard: React.FC = () => {
   };
 
   return (
-    <Card elevation={Elevation.ONE} className="rounded-lg! p-5!">
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-2 flex-wrap">
-            <Bot size={18} className="text-blue-600 dark:text-blue-400" />
-            <H4 className="mb-0!">{t("account.webmcp.title", "WebMCP 浏览器 AI 接口")}</H4>
-            <Tag
-              minimal
-              round
-              intent={isSupported ? (isEnabled ? Intent.SUCCESS : Intent.WARNING) : Intent.NONE}
-            >
-              {!isSupported
-                ? t("account.webmcp.browserUnsupported", "当前浏览器不支持 navigator.modelContext")
-                : isEnabled
-                ? t("account.webmcp.enabledBadge", "已启用 ({{count}} 个活跃工具)", {
-                    count: snapshot.activeToolNames.length,
-                  })
-                : t("account.webmcp.disabledBadge", "已在本地停用")}
-            </Tag>
-          </div>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mb-0!">
-            {t(
-              "account.webmcp.description",
-              "允许支持 WebMCP 的浏览器内置或扩展 AI 代理，在当前已解锁会话与人机确认（HITL）保护下调用 DNS Worker 诊断与规则调优工具。"
-            )}
-          </p>
-        </div>
-
+    <StickyCard
+      className="rounded-lg!"
+      icon={<Bot size={18} className="text-blue-600 dark:text-blue-400" />}
+      title={
+        <span className="inline-flex items-center gap-2">
+          <span>{t("account.webmcp.title", "WebMCP 浏览器 AI 接口")}</span>
+          <Tag
+            minimal
+            round
+            intent={isSupported ? (isEnabled ? Intent.SUCCESS : Intent.WARNING) : Intent.NONE}
+          >
+            {!isSupported
+              ? t("account.webmcp.browserUnsupported", "当前浏览器不支持 navigator.modelContext")
+              : isEnabled
+              ? t("account.webmcp.enabledBadge", "已启用 ({{count}} 个活跃工具)", {
+                  count: snapshot.activeToolNames.length,
+                })
+              : t("account.webmcp.disabledBadge", "已在本地停用")}
+          </Tag>
+        </span>
+      }
+      actions={
         <Switch
           checked={isEnabled}
           large
@@ -82,7 +77,14 @@ export const WebMcpSettingsCard: React.FC = () => {
           }
           onChange={handleToggle}
         />
-      </div>
+      }
+    >
+      <p className="text-xs text-gray-500 dark:text-gray-400 mb-0!">
+        {t(
+          "account.webmcp.description",
+          "允许支持 WebMCP 的浏览器内置或扩展 AI 代理，在当前已解锁会话与人机确认（HITL）保护下调用 DNS Worker 诊断与规则调优工具。"
+        )}
+      </p>
 
       {!isSupported && (
         <Callout intent={Intent.NONE} className="mt-4! text-xs!">
@@ -107,6 +109,6 @@ export const WebMcpSettingsCard: React.FC = () => {
           </div>
         </div>
       )}
-    </Card>
+    </StickyCard>
   );
 };

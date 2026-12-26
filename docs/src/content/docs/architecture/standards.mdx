@@ -72,6 +72,31 @@ DNS Worker targets both Cloudflare Workers (Serverless) and standalone hosts/con
   // TODO: [HUMAN] Configure the production OAuth Client Secret env var
   ```
 
+### 1.6 Optimistic Mutations & Rollback <Badge text="Recommended" variant="tip" />
+
+* **Rationale**: Submit-less real-time controls (switches, inline selectors, and toggles) feel sluggish and disrupt context when they wait for round-trips or trigger full-page reloads. Updating local state immediately, reconciling only the affected entry on success, and rolling back with an error toast on failure preserves both responsiveness and consistency.
+* **Requirements**:
+  * Snapshot the previous value before mutating and skip no-op requests.
+  * Reflect the new value locally right away; on success, patch only the target item without refreshing the whole page or flashing skeletons.
+  * On failure or timeout, restore the prior snapshot automatically and surface an error toast (avoid `alert()`).
+  * High-risk operations requiring explicit confirmation or step-up verification (e.g., enabling E2EE, passwordless step-up auth) keep explicit submit semantics.
+* **Good**:
+  ```typescript
+  const previous = items.find((item) => item.id === id)?.enabled;
+  if (previous === undefined || previous === nextEnabled) return;
+  setItems((prev) => prev.map((item) => (item.id === id ? { ...item, enabled: nextEnabled } : item)));
+  try {
+    await updateItem(id, { enabled: nextEnabled });
+  } catch (err: unknown) {
+    setItems((prev) => prev.map((item) => (item.id === id ? { ...item, enabled: previous } : item)));
+    toasterRef.current?.show({
+      message: err instanceof Error ? err.message : t("common.saveFailed"),
+      intent: Intent.DANGER,
+    });
+  }
+  ```
+* **Bad**: Waiting for the response before refetching the entire page, or logging `console.error` / calling `alert()` on failure without reverting state.
+
 ---
 
 ## 2. Naming & Types

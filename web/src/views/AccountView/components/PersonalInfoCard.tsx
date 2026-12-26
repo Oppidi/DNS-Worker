@@ -1,7 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
 import {
-  Card,
-  Elevation,
   FormGroup,
   InputGroup,
   ButtonGroup,
@@ -9,12 +7,12 @@ import {
   Tooltip,
   Position,
   Intent,
-  H4,
   HTMLSelect,
   type OverlayToaster,
 } from "@blueprintjs/core";
 import { User, Edit2, Check, X, Copy } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { StickyCard } from "../../../components/StickyCard";
 import type { UserInfo } from "../types";
 import { timezoneOptions } from "../../../config/timezones";
 
@@ -99,13 +97,12 @@ export const PersonalInfoCard: React.FC<PersonalInfoCardProps> = ({
   };
 
   return (
-    <Card elevation={Elevation.ONE}>
-      <div className="flex items-center gap-2 mb-4">
-        <User size={20} className="text-blue-500" />
-        <H4 style={{ margin: 0 }}>{t("account.personalInfo")}</H4>
-      </div>
-      <div className="space-y-4">
-        <FormGroup label={t("account.username")}>
+    <StickyCard
+      icon={<User size={20} className="text-blue-500" />}
+      title={t("account.personalInfo")}
+      bodyClassName="space-y-4"
+    >
+      <FormGroup label={t("account.username")}>
           {isEditingUsername ? (
             <form
               onSubmit={(e) => {
@@ -223,7 +220,6 @@ export const PersonalInfoCard: React.FC<PersonalInfoCardProps> = ({
             options={timezoneOptions}
           />
         </FormGroup>
-      </div>
-    </Card>
+    </StickyCard>
   );
 };

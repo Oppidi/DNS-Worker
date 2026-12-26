@@ -101,11 +101,13 @@ export function useDistributeFilter({
   }, [t, fetchDistributed]);
 
   const handleToggleSystemListsOnly = async (checked: boolean) => {
+    const previous = systemListsOnly;
+    if (previous === checked) return;
+    setSystemListsOnly(checked);
     setSavingToggle(true);
     onSavingChange?.(true);
     try {
       await updateSystemSettings({ system_lists_only: checked ? "true" : "false" });
-      setSystemListsOnly(checked);
       toasterRef?.current?.show({
         message: checked
           ? t("admin.distributeFilter.systemListsOnlyEnabled")
@@ -114,6 +116,7 @@ export function useDistributeFilter({
         icon: "tick",
       });
     } catch (err: unknown) {
+      setSystemListsOnly(previous);
       const msg = err instanceof Error ? err.message : String(err);
       toasterRef?.current?.show({
         message: msg,

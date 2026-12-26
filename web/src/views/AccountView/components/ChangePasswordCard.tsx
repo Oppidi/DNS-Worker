@@ -1,8 +1,5 @@
 import React, { useState, useEffect } from "react";
 import {
-  Card,
-  Elevation,
-  H4,
   Button,
   ButtonGroup,
   FormGroup,
@@ -15,6 +12,7 @@ import {
 import { Key, Lock, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { DigitInput } from "../../../components/DigitInput";
+import { StickyCard } from "../../../components/StickyCard";
 import type { UserInfo } from "../types";
 import { PASSWORD_REGEX, checkPasswordBreached, hashPasswordClient, formatApiErrorMessage } from "../../../utils/auth";
 import { updatePassword, getPasskeyAuthOptions } from "../../../services/account";
@@ -154,18 +152,16 @@ export const ChangePasswordCard: React.FC<ChangePasswordCardProps> = ({ me, onRe
     : hasPasskey || hasTotp;
 
   return (
-    <Card elevation={Elevation.ONE} className="isolate" style={{ isolation: "isolate" }}>
-      {/* Row 1: Title */}
-      <div className="flex items-center gap-2 mb-4">
-        <Key size={20} className="text-orange-500" />
-        <H4 style={{ margin: 0 }}>
-          {isPasswordlessAccount
-            ? t("account.addPassword", "增加密码")
-            : t("account.changePassword", "修改密码")}
-        </H4>
-      </div>
-
-      {/* Row 2: Verification method selector (never show password option for passwordless accounts) */}
+    <StickyCard
+      className="isolate"
+      icon={<Key size={20} className="text-orange-500" />}
+      title={
+        isPasswordlessAccount
+          ? t("account.addPassword", "增加密码")
+          : t("account.changePassword", "修改密码")
+      }
+    >
+      {/* Verification method selector (never show password option for passwordless accounts) */}
       {showMethodSelector && (
         <div className="mb-4 isolate" style={{ isolation: "isolate" }}>
           <div className="w-full bg-gray-100/70 dark:bg-gray-800/70 p-1 rounded-lg">
@@ -319,6 +315,6 @@ export const ChangePasswordCard: React.FC<ChangePasswordCardProps> = ({ me, onRe
           }
         />
       </form>
-    </Card>
+    </StickyCard>
   );
 };

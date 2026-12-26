@@ -1,15 +1,13 @@
 import React, { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  Card,
-  Elevation,
-  H4,
   Button,
   HTMLSelect,
   Intent,
   type OverlayToaster
 } from "@blueprintjs/core";
 import { ShieldCheck } from "lucide-react";
+import { StickyCard } from "../../../components/StickyCard";
 import { updateMe, lockSession } from "../../../services";
 import type { UserInfo } from "../../../services";
 import { executeWithTimeout } from "../../../utils/async";
@@ -106,19 +104,17 @@ export const SessionLockCard: React.FC<SessionLockCardProps> = ({
   };
 
   return (
-    <Card elevation={Elevation.ONE}>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-        <div className="flex items-center gap-2 flex-wrap">
-          <ShieldCheck size={20} className="text-indigo-600" />
-          <H4 className="m-0!">{t("auth.sessionLockTitle", "Idle Session Lock")}</H4>
-        </div>
-        {!isPinEnabled && (
-          <Button icon="key" intent={Intent.PRIMARY} onClick={handleOpenSetup} disabled={loading} className="whitespace-nowrap self-start sm:self-auto">
+    <StickyCard
+      icon={<ShieldCheck size={20} className="text-indigo-600" />}
+      title={t("auth.sessionLockTitle", "Idle Session Lock")}
+      actions={
+        !isPinEnabled ? (
+          <Button icon="key" intent={Intent.PRIMARY} onClick={handleOpenSetup} disabled={loading} className="whitespace-nowrap">
             {t("auth.configurePin", "Configure 4-Digit PIN")}
           </Button>
-        )}
-      </div>
-
+        ) : undefined
+      }
+    >
       <p className="text-gray-500 text-sm mb-4">
         {t(
           "auth.sessionLockDesc",
@@ -175,6 +171,6 @@ export const SessionLockCard: React.FC<SessionLockCardProps> = ({
         user={user}
         onSuccess={handleDisableSuccess}
       />
-    </Card>
+    </StickyCard>
   );
 };

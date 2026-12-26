@@ -15,6 +15,25 @@ export const BLOOM_CHUNK_SIZE = 1.5 * 1024 * 1024; // 1,572,864 bytes
  */
 const BLMZ_MAGIC = 0x5a4d4c42;
 const BLMZ_HEADER_SIZE = 20;
+/**
+ * Format version for BLMZ serialized Bloom filters.
+ * v2: switched from single 32-bit FNV-1a to two independent 32-bit hash streams (64-bit entropy).
+ * v3: added fmix32 finalizer on h1, odd stride (h2 |= 1), and 32-bit Enhanced Double Hashing (EDH).
+ */
+const BLMZ_FORMAT_VERSION = 3;
+
+function fmix32(h: number): number {
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+function advanceHash2(seed: number, charByte: number): number {
+  const mixed = (seed ^ (Math.imul(charByte, 0x9e3779b1) >>> 0)) >>> 0;
+  return Math.imul(mixed ^ (mixed >>> 13), 2246822507) >>> 0;
+}
 
 /**
  * BloomFilter.ts - 高性能布隆过滤器实现
@@ -38,6 +57,13 @@ export class BloomFilter {
   private static readonly FNV_SEED_0 = 2166136261;
   /** 预计算的 "||" (ASCII 124, 124) FNV-1a 流式哈希状态种子 */
   private static readonly FNV_SEED_PIPE_PIPE = 1431891397;
+  /** Independent second 32-bit hash stream seed for true 64-bit Kirsch-Mitzenmacher double hashing */
+  private static readonly HASH2_PRIME = 2246822507;
+  private static readonly HASH2_SEED_0 = 3266489909;
+  private static readonly HASH2_SEED_PIPE_PIPE = advanceHash2(
+    advanceHash2(BloomFilter.HASH2_SEED_0, 124),
+    124
+  );
   
   // 预分配 TextEncoder 以避免重复创建开销 (Isolate 全局)
   private static readonly encoder = new TextEncoder();
@@ -88,7 +114,7 @@ export class BloomFilter {
       if (buffer.byteLength >= BLMZ_HEADER_SIZE) {
         const view = new DataView(buffer.buffer, buffer.byteOffset, BLMZ_HEADER_SIZE);
         if (view.getUint32(0, true) === BLMZ_MAGIC) {
-          if (view.getUint8(4) !== 1) return null;
+          if (view.getUint8(4) !== BLMZ_FORMAT_VERSION) return null;
           const size = view.getUint32(8, true);
           const hashes = view.getUint32(12, true);
           const expectedWords = view.getUint32(16, true);
@@ -117,65 +143,119 @@ export class BloomFilter {
   }
 
   /**
-   * 内部按指定初始种子写入元素，复用 FNV-1a + MurmurHash3 双重哈希逻辑。
+   * Computes two independent 32-bit hash streams (64-bit total entropy) for
+   * Kirsch-Mitzenmacher / Enhanced Double Hashing so the false-positive rate follows
+   * the theoretical Bloom bound instead of collapsing to the 32-bit floor (n / 2^32).
    */
-  private addWithSeed(element: string, initialSeed: number): void {
-    let h1 = initialSeed;
+  private static computeHashPairWithSeed(
+    element: string,
+    seed1: number,
+    seed2: number,
+    prefixLen: number
+  ): [number, number] {
+    let h1 = seed1;
+    let h2 = seed2;
     const len = element.length;
     for (let i = 0; i < len; i++) {
-      h1 ^= element.charCodeAt(i) & 0xff;
+      const c = element.charCodeAt(i) & 0xff;
+      h1 ^= c;
       h1 = Math.imul(h1, BloomFilter.FNV_PRIME);
+      h2 ^= Math.imul(c, 0x9e3779b1) >>> 0;
+      h2 = Math.imul(h2 ^ (h2 >>> 13), BloomFilter.HASH2_PRIME);
     }
-    h1 = h1 >>> 0;
+    const finalH1 = fmix32(h1 >>> 0);
+    // Odd non-zero stride prevents degenerate cycles when bit array size is even
+    const finalH2 = (fmix32((h2 ^ (len + prefixLen)) >>> 0) | 1) >>> 0;
+    return [finalH1, finalH2];
+  }
 
-    // 用 MurmurHash3 fmix32 混淆算法根据 h1 快速派生 h2，减少一半的字符遍历和乘法开销
-    let h2 = h1 ^ (h1 >>> 16);
-    h2 = Math.imul(h2, 0x85ebca6b);
-    h2 = h2 ^ (h2 >>> 13);
-    h2 = Math.imul(h2, 0xc2b2ae35);
-    h2 = (h2 ^ (h2 >>> 16)) >>> 0;
+  /**
+   * Computes the reusable 64-bit EDH hash pair for an exact domain or rule string.
+   * Useful in Filter Ensemble lookups to hash a queried domain once and probe many filters.
+   *
+   * @param element - Domain or rule string to hash.
+   * @returns Tuple `[h1, h2]` with odd non-zero `h2`.
+   */
+  static hashPair(element: string): [number, number] {
+    return BloomFilter.computeHashPairWithSeed(
+      element,
+      BloomFilter.FNV_SEED_0,
+      BloomFilter.HASH2_SEED_0,
+      0
+    );
+  }
 
+  /**
+   * Computes the reusable 64-bit EDH hash pair equivalent to `hashPair("||" + domain)`
+   * without allocating a temporary concatenated string.
+   *
+   * @param domain - Plain domain string without leading `||`.
+   * @returns Tuple `[h1, h2]` with odd non-zero `h2`.
+   */
+  static hashPairPipePipe(domain: string): [number, number] {
+    return BloomFilter.computeHashPairWithSeed(
+      domain,
+      BloomFilter.FNV_SEED_PIPE_PIPE,
+      BloomFilter.HASH2_SEED_PIPE_PIPE,
+      2
+    );
+  }
+
+  /**
+   * Inserts an element using 32-bit Enhanced Double Hashing (EDH):
+   *   pos_0 = h1,  pos_{i+1} = (pos_i + step_i) mod 2^32,  step_{i+1} = (step_i + i + 1) mod 2^32
+   * Eliminates multiplications inside the probe loop while avoiding float64 promotion.
+   */
+  private addWithSeed(element: string, seed1: number, seed2: number, prefixLen: number): void {
+    const [h1, h2] = BloomFilter.computeHashPairWithSeed(element, seed1, seed2, prefixLen);
     const arr = this.bitArray;
     const size = this.size;
     const k = this.hashes;
 
+    let pos = h1;
+    let step = h2;
     for (let i = 0; i < k; i++) {
-      // Double Hashing: (h1 + i * h2) % m
-      const pos = (h1 + i * h2) % size;
-      // 32位数组优化: index / 32 => pos >>> 5, index % 32 => pos & 31
-      arr[pos >>> 5] |= (1 << (pos & 31));
+      const idx = pos % size;
+      // 32-bit word addressing: idx / 32 => idx >>> 5, idx % 32 => idx & 31
+      arr[idx >>> 5] |= 1 << (idx & 31);
+      pos = (pos + step) >>> 0;
+      step = (step + i + 1) >>> 0;
     }
   }
 
   /**
-   * 内部按指定初始种子查询元素。
+   * Tests membership using a precomputed 64-bit EDH hash pair `(h1, h2)`.
+   * Allows a multi-list Filter Ensemble to hash each queried domain only once
+   * while probing filters with heterogeneous `(size, hashes)` dimensions.
+   *
+   * @param h1 - Primary 32-bit hash from `BloomFilter.hashPair` or `hashPairPipePipe`.
+   * @param h2 - Secondary odd non-zero 32-bit stride.
+   * @returns `true` if all `k` probe bits are set, otherwise `false`.
    */
-  private testWithSeed(element: string, initialSeed: number): boolean {
-    let h1 = initialSeed;
-    const len = element.length;
-    for (let i = 0; i < len; i++) {
-      h1 ^= element.charCodeAt(i) & 0xff;
-      h1 = Math.imul(h1, BloomFilter.FNV_PRIME);
-    }
-    h1 = h1 >>> 0;
-
-    let h2 = h1 ^ (h1 >>> 16);
-    h2 = Math.imul(h2, 0x85ebca6b);
-    h2 = h2 ^ (h2 >>> 13);
-    h2 = Math.imul(h2, 0xc2b2ae35);
-    h2 = (h2 ^ (h2 >>> 16)) >>> 0;
-
+  testHashPair(h1: number, h2: number): boolean {
     const arr = this.bitArray;
     const size = this.size;
     const k = this.hashes;
 
+    let pos = h1 >>> 0;
+    let step = h2 >>> 0;
     for (let i = 0; i < k; i++) {
-      const pos = (h1 + i * h2) % size;
-      if ((arr[pos >>> 5] & (1 << (pos & 31))) === 0) {
+      const idx = pos % size;
+      if ((arr[idx >>> 5] & (1 << (idx & 31))) === 0) {
         return false;
       }
+      pos = (pos + step) >>> 0;
+      step = (step + i + 1) >>> 0;
     }
     return true;
+  }
+
+  /**
+   * Tests element membership using 32-bit Enhanced Double Hashing (EDH).
+   */
+  private testWithSeed(element: string, seed1: number, seed2: number, prefixLen: number): boolean {
+    const [h1, h2] = BloomFilter.computeHashPairWithSeed(element, seed1, seed2, prefixLen);
+    return this.testHashPair(h1, h2);
   }
 
   /**
@@ -183,18 +263,18 @@ export class BloomFilter {
    * @param element 字符串元素
    */
   add(element: string): void {
-    this.addWithSeed(element, BloomFilter.FNV_SEED_0);
+    this.addWithSeed(element, BloomFilter.FNV_SEED_0, BloomFilter.HASH2_SEED_0, 0);
   }
 
   /**
    * 添加带有 "||" 前缀的域名元素（等价于 add(`||${domain}`)）。
-   * 性能优化：直接使用预计算的 "||" FNV-1a 哈希种子继续流式哈希，
-   * 彻底避免在 V8 堆内存中分配数万至数十万个新字符串模板！
+   * 性能优化：直接使用预计算的 "||" 双哈希种子继续流式计算，
+   * 避免在 V8 堆内存中分配大量临时字符串。
    *
    * @param domain 纯域名字符串
    */
   addPipePipe(domain: string): void {
-    this.addWithSeed(domain, BloomFilter.FNV_SEED_PIPE_PIPE);
+    this.addWithSeed(domain, BloomFilter.FNV_SEED_PIPE_PIPE, BloomFilter.HASH2_SEED_PIPE_PIPE, 2);
   }
 
   /**
@@ -202,18 +282,18 @@ export class BloomFilter {
    * @param element 待检测字符串
    */
   test(element: string): boolean {
-    return this.testWithSeed(element, BloomFilter.FNV_SEED_0);
+    return this.testWithSeed(element, BloomFilter.FNV_SEED_0, BloomFilter.HASH2_SEED_0, 0);
   }
 
   /**
    * 检测带有 "||" 前缀的域名元素是否存在（等价于 test(`||${domain}`)），
-   * 直接复用预计算的 FNV_SEED_PIPE_PIPE 种子，避免热路径字符串模板分配。
+   * 直接复用预计算的 "||" 双哈希种子，避免热路径临时字符串分配。
    *
    * @param domain 纯域名字符串
    * @returns 是否命中布隆过滤器
    */
   testPipePipe(domain: string): boolean {
-    return this.testWithSeed(domain, BloomFilter.FNV_SEED_PIPE_PIPE);
+    return this.testWithSeed(domain, BloomFilter.FNV_SEED_PIPE_PIPE, BloomFilter.HASH2_SEED_PIPE_PIPE, 2);
   }
 
   /**
@@ -275,7 +355,7 @@ export class BloomFilter {
     const res = new Uint8Array(BLMZ_HEADER_SIZE + payload.length);
     const view = new DataView(res.buffer);
     view.setUint32(0, BLMZ_MAGIC, true);              // 4字节魔数 'BLMZ'
-    view.setUint8(4, 1);                              // 1字节版本 (v1)
+    view.setUint8(4, BLMZ_FORMAT_VERSION);            // 1字节版本 (v2: independent 64-bit double hash)
     view.setUint8(5, isCompressed ? 1 : 0);           // 1字节标志位 (bit 0: isCompressed)
     view.setUint16(6, 0, true);                       // 2字节保留字段 (对齐4字节边界)
     view.setUint32(8, this.size, true);               // 4字节 size (bits)
@@ -304,7 +384,7 @@ export class BloomFilter {
 
       if (magic === BLMZ_MAGIC) {
         const version = view.getUint8(4);
-        if (version !== 1) {
+        if (version !== BLMZ_FORMAT_VERSION) {
           throw new Error(`Unsupported bloom filter version: ${version}`);
         }
         const flags = view.getUint8(5);

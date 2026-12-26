@@ -126,7 +126,7 @@ export const MainLayout = ({
             {location.pathname.endsWith("/logs") ? (
               <div ref={setScrollContainerEl} className="flex-1 overflow-y-auto">{children}</div>
             ) : (
-              <div ref={setScrollContainerEl} className="flex-1 overflow-y-auto pt-14">
+              <div ref={setScrollContainerEl} className="flex-1 overflow-y-auto mt-14">
                 <div className="p-2 md:p-4 pb-6 md:pb-8">{children}</div>
               </div>
             )}

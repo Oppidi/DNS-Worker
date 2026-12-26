@@ -8,7 +8,7 @@ import type { UserInfo } from "../AccountView/types";
 import {
   getUsers,
   getInviteCodes,
-  getSystemSettings,
+  getSystemSettingsWithDefaults,
   getMe,
   getDatabaseStatus,
   getRuntimeStatus,
@@ -49,6 +49,7 @@ export const SystemView: React.FC<SystemViewProps> = ({ currentUser, onSavingCha
   const headerTitleRef = useStickyHeaderTitle<HTMLHeadingElement>(t("system.title", "系统管理"));
 
   const [sysSettings, setSysSettings] = useState<Record<string, string>>({});
+  const [sysDefaultSettings, setSysDefaultSettings] = useState<Record<string, string>>({});
   const [inviteCodes, setInviteCodes] = useState<InviteCodeInfo[]>([]);
   const [dbStatus, setDbStatus] = useState<DatabaseStatusResponse | null>(null);
   const [runtimeStatus, setRuntimeStatus] = useState<ServerfullRuntimeStatus | null>(null);
@@ -73,8 +74,9 @@ export const SystemView: React.FC<SystemViewProps> = ({ currentUser, onSavingCha
 
   const fetchSystemSettings = async () => {
     try {
-      const settings = await getSystemSettings();
+      const { settings, defaults } = await getSystemSettingsWithDefaults();
       setSysSettings(settings);
+      setSysDefaultSettings(defaults);
     } catch (e) {
       console.error(e);
     }
@@ -192,6 +194,7 @@ export const SystemView: React.FC<SystemViewProps> = ({ currentUser, onSavingCha
       <div className="space-y-4">
         <SystemSettingsCard
           initialSettings={sysSettings}
+          defaultSettings={sysDefaultSettings}
           onRefresh={fetchSystemSettings}
           onSavingChange={onSavingChange}
           toasterRef={toasterRef}

@@ -43,14 +43,20 @@ export async function combineAndPromote(
   const adguardRulesModel = env?.DB ? new AdguardRulesModel(env.DB) : null;
 
   if (uniqueActiveLists.length === 0) {
-    // 若没有已同步的列表，清空 profile_blooms 与 profile_adguard_rules
-    await Promise.all([
+    // 若没有已同步的列表，清空 profile_blooms、profile_exact_blooms 与 profile_adguard_rules
+    const clearOps: Promise<unknown>[] = [
       profileBloomModel.clearProfileBlooms(profileId),
-      adguardRulesModel?.clearProfileRules(profileId)
-    ]);
+    ];
+    if (adguardRulesModel) {
+      clearOps.push(adguardRulesModel.clearProfileRules(profileId));
+    }
+    if (typeof profileBloomModel.clearProfileExactBlooms === "function") {
+      clearOps.push(profileBloomModel.clearProfileExactBlooms(profileId));
+    }
+    await Promise.all(clearOps);
   } else if (uniqueActiveLists.length === 1) {
     // 性能优化：单列表短路晋升 (Single-List Direct Promotion)
-    // 仅有 1 个列表时直接复用其全局 Bloom 与规则，彻底跳过内存重建与循环合并开销
+    // 根据列表是否包含 `||` 子域规则，分别晋升至 subdomain Bloom 或 exact-only Bloom
     const single = uniqueActiveLists[0];
     const [buf, listRules] = await Promise.all([
       listBloomModel.getListBloom(single.url),
@@ -76,11 +82,24 @@ export async function combineAndPromote(
       }
     }
 
+    const isExactOnly = listRules?.hasSubdomainRules === false;
     const saveOps: Promise<any>[] = [];
-    if (promotionBuf) {
-      saveOps.push(profileBloomModel.upsertProfileBloom(profileId, promotionBuf, now));
-    } else {
+    if (isExactOnly && typeof profileBloomModel.upsertProfileExactBloom === "function") {
       saveOps.push(profileBloomModel.clearProfileBlooms(profileId));
+      saveOps.push(
+        promotionBuf
+          ? profileBloomModel.upsertProfileExactBloom(profileId, promotionBuf, now)
+          : profileBloomModel.clearProfileExactBlooms(profileId)
+      );
+    } else {
+      if (typeof profileBloomModel.clearProfileExactBlooms === "function") {
+        saveOps.push(profileBloomModel.clearProfileExactBlooms(profileId));
+      }
+      saveOps.push(
+        promotionBuf
+          ? profileBloomModel.upsertProfileBloom(profileId, promotionBuf, now)
+          : profileBloomModel.clearProfileBlooms(profileId)
+      );
     }
     if (adguardRulesModel) {
       const payload: AdGuardPayload = listRules
@@ -93,9 +112,12 @@ export async function combineAndPromote(
     }
     await Promise.all(saveOps);
   } else {
-    // 重建并按位或 (OR) 合并所有列表级布隆过滤器，并汇总 AdGuard 规则
-    const merged = BloomFilter.create(maxDomains, falsePositiveRate);
-    let hasMergedAny = false;
+    // 分别合并「含 || 子域规则的列表」与「纯精确域名列表」，
+    // 避免纯精确超大列表（如 NRD 7d.txt）挤爆共享容量并触发多余的 ||parent 探测放大假阳性
+    const mergedSubdomain = BloomFilter.create(maxDomains, falsePositiveRate);
+    const mergedExact = BloomFilter.create(maxDomains, falsePositiveRate);
+    let hasMergedSubdomain = false;
+    let hasMergedExact = false;
 
     const mergedAdguard: AdGuardPayload = {
       hasSubdomainRules: false,
@@ -111,54 +133,60 @@ export async function combineAndPromote(
 
     for (const list of uniqueActiveLists) {
       try {
-        // 1. Bloom Filter 单列表合并
+        // 先读取该列表的扩展规则以判定其是否包含 || 子域规则
+        const listRules = adguardRulesModel ? await adguardRulesModel.getListRules(list.url) : null;
+        const isExactOnly = listRules?.hasSubdomainRules === false;
+
+        // 1. Bloom Filter 按类别分别合并
         const buf = await listBloomModel.getListBloom(list.url);
         if (buf) {
           const filter = BloomFilter.fromUint8Array(new Uint8Array(buf));
-          if (filter.getSize() !== merged.getSize() || filter.getHashes() !== merged.getHashes()) {
+          const target = isExactOnly ? mergedExact : mergedSubdomain;
+          if (filter.getSize() !== target.getSize() || filter.getHashes() !== target.getHashes()) {
             console.warn(
-              `[Sync] Dimension mismatch for list ${list.url} (got m=${filter.getSize()}, k=${filter.getHashes()}; expected m=${merged.getSize()}, k=${merged.getHashes()}). Invalidating cache for re-sync.`
+              `[Sync] Dimension mismatch for list ${list.url} (got m=${filter.getSize()}, k=${filter.getHashes()}; expected m=${target.getSize()}, k=${target.getHashes()}). Invalidating cache for re-sync.`
             );
             if (typeof listModel.invalidateGlobalListCache === "function") {
               await listModel.invalidateGlobalListCache(list.url);
             }
           } else {
-            merged.merge(filter);
-            hasMergedAny = true;
+            target.merge(filter);
+            if (isExactOnly) {
+              hasMergedExact = true;
+            } else {
+              hasMergedSubdomain = true;
+            }
           }
         }
 
         // 2. AdGuard 扩展规则合并
-        if (adguardRulesModel) {
-          const listRules = await adguardRulesModel.getListRules(list.url);
-          if (listRules) {
-            if (listRules.hasSubdomainRules !== false) {
-              mergedAdguard.hasSubdomainRules = true;
-            }
-            if (Array.isArray(listRules.exceptions)) {
-              for (const exc of listRules.exceptions) {
-                if (mergedAdguard.exceptions.length >= maxExceptions) break;
-                const key = `${exc.domain}:${exc.includeSubdomains ? 1 : 0}`;
-                if (!seenExceptions.has(key)) {
-                  seenExceptions.add(key);
-                  mergedAdguard.exceptions.push(exc);
-                }
+        if (listRules) {
+          if (listRules.hasSubdomainRules !== false) {
+            mergedAdguard.hasSubdomainRules = true;
+          }
+          if (Array.isArray(listRules.exceptions)) {
+            for (const exc of listRules.exceptions) {
+              if (mergedAdguard.exceptions.length >= maxExceptions) break;
+              const key = `${exc.domain}:${exc.includeSubdomains ? 1 : 0}`;
+              if (!seenExceptions.has(key)) {
+                seenExceptions.add(key);
+                mergedAdguard.exceptions.push(exc);
               }
             }
-            if (listRules.rewrites && typeof listRules.rewrites === "object") {
-              for (const [domain, action] of Object.entries(listRules.rewrites)) {
-                if (mergedRewriteCount >= maxRewrites) break;
-                if (!Object.prototype.hasOwnProperty.call(mergedAdguard.rewrites, domain)) {
-                  mergedRewriteCount++;
-                }
-                mergedAdguard.rewrites[domain] = action;
+          }
+          if (listRules.rewrites && typeof listRules.rewrites === "object") {
+            for (const [domain, action] of Object.entries(listRules.rewrites)) {
+              if (mergedRewriteCount >= maxRewrites) break;
+              if (!Object.prototype.hasOwnProperty.call(mergedAdguard.rewrites, domain)) {
+                mergedRewriteCount++;
               }
+              mergedAdguard.rewrites[domain] = action;
             }
-            if (Array.isArray(listRules.patterns)) {
-              for (const pat of listRules.patterns) {
-                if (mergedAdguard.patterns.length < maxRegexRules) {
-                  mergedAdguard.patterns.push(pat);
-                }
+          }
+          if (Array.isArray(listRules.patterns)) {
+            for (const pat of listRules.patterns) {
+              if (mergedAdguard.patterns.length < maxRegexRules) {
+                mergedAdguard.patterns.push(pat);
               }
             }
           }
@@ -168,16 +196,29 @@ export async function combineAndPromote(
       }
     }
 
-    if (hasMergedAny) {
-      const binary = merged.toUint8Array();
-      await profileBloomModel.upsertProfileBloom(profileId, binary.buffer as ArrayBuffer, now);
+    const persistOps: Promise<any>[] = [];
+    if (hasMergedSubdomain) {
+      persistOps.push(
+        profileBloomModel.upsertProfileBloom(profileId, mergedSubdomain.toUint8Array().buffer as ArrayBuffer, now)
+      );
     } else {
-      await profileBloomModel.clearProfileBlooms(profileId);
+      persistOps.push(profileBloomModel.clearProfileBlooms(profileId));
+    }
+
+    if (typeof profileBloomModel.upsertProfileExactBloom === "function") {
+      if (hasMergedExact) {
+        persistOps.push(
+          profileBloomModel.upsertProfileExactBloom(profileId, mergedExact.toUint8Array().buffer as ArrayBuffer, now)
+        );
+      } else {
+        persistOps.push(profileBloomModel.clearProfileExactBlooms(profileId));
+      }
     }
 
     if (adguardRulesModel) {
-      await adguardRulesModel.upsertProfileRules(profileId, mergedAdguard, now);
+      persistOps.push(adguardRulesModel.upsertProfileRules(profileId, mergedAdguard, now));
     }
+    await Promise.all(persistOps);
   }
 
   // 二次确认更新 Profile 主表的时间戳（即使前置步骤已防范性地写入过）

@@ -36,8 +36,6 @@ export interface HeaderTitleProviderProps {
   children: React.ReactNode;
 }
 
-const HEADER_BAR_HEIGHT_PX = 56; // Matches HeaderNavbar h-14 (3.5rem)
-
 /**
  * Provides scroll-container context and active sticky header title state
  * shared between page views and HeaderNavbar.
@@ -117,14 +115,11 @@ export function useStickyHeaderTitle<T extends HTMLElement = HTMLElement>(
       (entries) => {
         const entry = entries[0];
         if (!entry) return;
-        const fallbackRootTop =
-          scrollContainerEl.getBoundingClientRect().top + HEADER_BAR_HEIGHT_PX;
-        const rootTop = entry.rootBounds?.top ?? fallbackRootTop;
+        const rootTop = entry.rootBounds?.top ?? scrollContainerEl.getBoundingClientRect().top;
         syncFromRect(entry.isIntersecting, entry.boundingClientRect, rootTop);
       },
       {
         root: scrollContainerEl,
-        rootMargin: `-${HEADER_BAR_HEIGHT_PX}px 0px 0px 0px`,
         threshold: 0
       }
     );

@@ -17,6 +17,7 @@ import type {
   Env,
   ServerfullSnapshotBridge,
 } from '../types';
+import { resolveEffectiveEnv } from '../lib/runtimeSettings';
 import {
   ResolvedSnapshotConfig,
   SnapshotLockState,
@@ -55,6 +56,14 @@ export class ServerfullSnapshotManager implements ServerfullSnapshotBridge {
     return resolveSnapshotConfig(this.env);
   }
 
+  private async getEffectiveConfig(): Promise<ResolvedSnapshotConfig> {
+    if (this.env.DB) {
+      const effectiveEnv = await resolveEffectiveEnv(this.env as Env);
+      return resolveSnapshotConfig(effectiveEnv);
+    }
+    return resolveSnapshotConfig(this.env);
+  }
+
   public pruneAndListSnapshots(): DatabaseSnapshotItem[] {
     return pruneAndListSnapshotFiles(this.getConfig());
   }
@@ -64,7 +73,7 @@ export class ServerfullSnapshotManager implements ServerfullSnapshotBridge {
   }
 
   public async getOverview(): Promise<DatabaseSnapshotOverview> {
-    const cfg = this.getConfig();
+    const cfg = await this.getEffectiveConfig();
     const snapshots = pruneAndListSnapshotFiles(cfg);
     const lock = readActiveSnapshotLock(cfg.snapshotDir);
     const storage = computeSnapshotStorageStats(cfg, snapshots);
@@ -105,7 +114,7 @@ export class ServerfullSnapshotManager implements ServerfullSnapshotBridge {
       throw new Error('ZSTD_UNSUPPORTED: Current JavaScript runtime does not support native Zstd compression.');
     }
 
-    const cfg = this.getConfig();
+    const cfg = await this.getEffectiveConfig();
     ensureSnapshotDir(cfg.snapshotDir);
 
     if (readActiveSnapshotLock(cfg.snapshotDir)) {

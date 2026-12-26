@@ -33,9 +33,9 @@ export const ReleaseChannelsSection: React.FC<ReleaseChannelsSectionProps> = ({
   t,
 }) => {
   const getChannelLabel = (channel: ReleaseChannel): string => {
-    if (channel === "latest") return t("system.runtime.channelStable", "正式版 (latest)");
-    if (channel === "alpha") return t("system.runtime.channelAlpha", "测试版 (alpha)");
-    return t("system.runtime.channelCanary", "金丝雀版 (canary)");
+    if (channel === "latest") return t("system.runtime.channelRelease");
+    if (channel === "alpha") return t("system.runtime.channelAlpha");
+    return t("system.runtime.channelCanary");
   };
 
   const activeChannel: ReleaseChannel = selectedChannel ?? status.currentChannel ?? "latest";
@@ -63,11 +63,11 @@ export const ReleaseChannelsSection: React.FC<ReleaseChannelsSectionProps> = ({
     <div className="space-y-3">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <span className="text-xs uppercase font-semibold text-gray-500 tracking-wider">
-          {t("system.runtime.channelsTitle", "发布通道与宿主机更新命令")}
+          {t("system.runtime.channelsTitle")}
         </span>
         {status.checkedAt && (
           <span className="text-xs text-gray-500">
-            {t("system.runtime.lastChecked", "上次检查")}:{" "}
+            {t("system.runtime.lastChecked")}:{" "}
             {formatDateTime(new Date(status.checkedAt * 1000))}
           </span>
         )}
@@ -78,7 +78,7 @@ export const ReleaseChannelsSection: React.FC<ReleaseChannelsSectionProps> = ({
         <div
           className="inline-flex flex-wrap items-center gap-1 bg-gray-100/80 dark:bg-gray-800/70 p-1 rounded-lg self-start"
           role="tablist"
-          aria-label={t("system.runtime.channelsTitle", "发布通道")}
+          aria-label={t("system.runtime.channelsTitle")}
         >
           {RELEASE_CHANNELS.map((ch) => {
             const selected = activeChannel === ch;
@@ -97,7 +97,7 @@ export const ReleaseChannelsSection: React.FC<ReleaseChannelsSectionProps> = ({
                   <span>{getChannelLabel(ch)}</span>
                   {isRunningChannel && (
                     <Tag minimal round intent={Intent.PRIMARY} className="text-[10px] leading-none">
-                      {t("system.runtime.currentChannelBadge", "当前")}
+                      {t("system.runtime.currentChannelBadge")}
                     </Tag>
                   )}
                 </span>
@@ -109,7 +109,7 @@ export const ReleaseChannelsSection: React.FC<ReleaseChannelsSectionProps> = ({
         {supportsSudoToggle && (
           <Switch
             checked={useSudo}
-            label={t("system.runtime.sudoToggle", "使用 sudo")}
+            label={t("system.runtime.sudoToggle")}
             onChange={(e) => onToggleSudo(e.currentTarget.checked)}
             className="mb-0 text-xs"
           />
@@ -121,7 +121,7 @@ export const ReleaseChannelsSection: React.FC<ReleaseChannelsSectionProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 flex-wrap">
             <span className="text-xs text-gray-500 dark:text-gray-400">
-              {t("system.runtime.channelLatestVersion", "通道最新版本")}:
+              {t("system.runtime.channelLatestVersion")}:{" "}
             </span>
             <code className="text-sm font-mono font-semibold text-gray-900 dark:text-gray-100">
               {hasRemoteVersion ? `v${activeInfo.version}` : "-"}
@@ -133,13 +133,13 @@ export const ReleaseChannelsSection: React.FC<ReleaseChannelsSectionProps> = ({
               hasRemoteVersion && (
                 <Tag minimal intent={hasUpdate ? Intent.WARNING : Intent.SUCCESS}>
                   {hasUpdate
-                    ? t("system.runtime.updateAvailable", "有新版本")
-                    : t("system.runtime.upToDate", "已是最新")}
+                    ? t("system.runtime.updateAvailable")
+                    : t("system.runtime.upToDate")}
                 </Tag>
               )
             ) : (
               <Tag minimal intent={Intent.NONE}>
-                {t("system.runtime.otherChannelBadge", "非当前运行通道")}
+                {t("system.runtime.otherChannelBadge")}
               </Tag>
             )}
           </div>
@@ -150,7 +150,7 @@ export const ReleaseChannelsSection: React.FC<ReleaseChannelsSectionProps> = ({
             {t("system.runtime.channelSwitchHint", {
               current: status.currentChannel,
               target: activeChannel,
-              defaultValue: `当前运行在 ${status.currentChannel} 通道；如需切换至 ${activeChannel} 通道，可在宿主机执行下方命令。`,
+              defaultValue: `Currently running on the ${status.currentChannel} channel. Run the command below on the host if you want to switch to ${activeChannel}.`,
             })}
           </div>
         )}
@@ -173,7 +173,7 @@ export const ReleaseChannelsSection: React.FC<ReleaseChannelsSectionProps> = ({
                   <Copy size={14} />
                 )
               }
-              title={t("common.copy", "复制")}
+              title={t("common.copy")}
               onClick={() => onCopyCommand(activeChannel, displayCommand)}
             />
           </div>
@@ -184,8 +184,7 @@ export const ReleaseChannelsSection: React.FC<ReleaseChannelsSectionProps> = ({
         <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
         <span>
           {t(
-            "system.runtime.securityHint",
-            "出于宿主机安全边界考量，软件包安装需在宿主机终端或容器编排侧执行；更新完成后可通过右上角安全重启服务。"
+            "system.runtime.securityHint"
           )}
         </span>
       </div>

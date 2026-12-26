@@ -1,8 +1,6 @@
 import React from "react";
 import {
-  Card,
   Elevation,
-  H4,
   FormGroup,
   InputGroup,
   Button,
@@ -14,6 +12,7 @@ import {
 import { Send, Filter } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { StickyCard } from "../../../../components/StickyCard";
 import { useDistributeFilter } from "./useDistributeFilter";
 import { DistributeResultCallout } from "./DistributeResultCallout";
 import { DistributedFiltersList } from "./DistributedFiltersList";
@@ -48,20 +47,16 @@ export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({
   } = useDistributeFilter({ toasterRef, onSavingChange });
 
   return (
-    <Card elevation={Elevation.ZERO} className="p-6 border border-gray-200 dark:border-gray-800 rounded-xl space-y-6">
-      <div className="flex items-start justify-between">
-        <div>
-          <H4 className="flex items-center space-x-2 text-base font-semibold">
-            <Send className="w-5 h-5 text-indigo-500" />
-            <span>{t("admin.distributeFilter.title")}</span>
-          </H4>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            {t(
-              "admin.distributeFilter.description"
-            )}
-          </p>
-        </div>
-      </div>
+    <StickyCard
+      elevation={Elevation.ZERO}
+      className="border border-gray-200 dark:border-gray-800 rounded-xl"
+      icon={<Send className="w-5 h-5 text-indigo-500" />}
+      title={t("admin.distributeFilter.title")}
+      bodyClassName="space-y-6"
+    >
+      <p className="text-sm text-gray-500 dark:text-gray-400 m-0">
+        {t("admin.distributeFilter.description")}
+      </p>
 
       <div className="flex items-center justify-between p-3 rounded-lg bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800">
         <div className="pr-4">
@@ -151,6 +146,6 @@ export const DistributeFilterCard: React.FC<DistributeFilterCardProps> = ({
         onRevokeConfirmUrlChange={setRevokeConfirmUrl}
         onRevoke={handleRevoke}
       />
-    </Card>
+    </StickyCard>
   );
 };

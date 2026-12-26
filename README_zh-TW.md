@@ -81,6 +81,7 @@ docker run -d \
 - 🗄️ **多資料庫自由切換**：支援 `D1`、`Turso`、`File` 多種資料庫後端（透過 `DATABASE_SERVICE` 一鍵無縫切換），破解原生 D1 免費層用量限制。
 - 🔧 **ECS / TTL / ECH 覆寫**：支援依策略設定覆寫 EDNS Client Subnet（`ECS`）、回應 `TTL`（放行、攔截與重新導向記錄）以及 `HTTPS`（`SVCB`）記錄的 Best-Effort `ECH` 注入與覆寫。
 - 🛡️ **後量子零知識 E2EE**：CNSA 2.0 / NIST FIPS 203 **ML-KEM-1024** 格密碼學 + 硬體通行金鑰（Passkey / WebAuthn）。
+- 🔐 **符合 NIST SP 800-63B-4 (AAL2)**：Web 主控台身分認證與會話管理符合 [NIST SP 800-63B-4 (AAL2)](https://oppidi.github.io/DNS-Worker/zh-tw/advanced/compliance/) 標準，支援抗釣魚 **Passkey（WebAuthn/FIDO2）** 身分認證、防重放 TOTP、一次性恢復金鑰、RTR 權杖輪換及會話絕對上限。
 - 🚀 **本地優先 (Local-First)**：瀏覽器端 WebAssembly SQLite + OPFS，0ms 瞬間日誌查詢與統計分析。
 - 🛡️ **分層混合防護與廣告攔截**：原生相容 AdGuard Home 語法（`@@` 白名單例外雜湊表、`$dnsrewrite` 重寫、正規表示式池）、雙態前綴布隆過濾器秒級精準命中、百萬級外部規則庫、自定義規則可選子域名匹配、單清單獨立同步與平滑防併發時延。
 

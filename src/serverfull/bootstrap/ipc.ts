@@ -10,6 +10,8 @@ import {
   invalidateProfileKeyCache,
   registerProfileCacheInvalidatePublisher,
   clearLocalProfileCache,
+  registerListBloomInvalidatePublisher,
+  invalidateListBloomCache,
 } from '../../pipeline/cache';
 import {
   registerAuthCacheInvalidatePublisher,
@@ -47,6 +49,12 @@ export function registerWorkerIpcHandlers(): void {
   registerProfileCacheInvalidatePublisher((profileId, clearBloom) => {
     try {
       process.send?.({ type: 'PROFILE_CACHE_INVALIDATE', profileId, clearBloom });
+    } catch {}
+  });
+
+  registerListBloomInvalidatePublisher((canonicalUrl) => {
+    try {
+      process.send?.({ type: 'LIST_BLOOM_INVALIDATE', url: canonicalUrl });
     } catch {}
   });
 
@@ -90,6 +98,11 @@ export function registerWorkerIpcHandlers(): void {
       const payload = message as { profileId?: unknown; clearBloom?: unknown };
       if (typeof payload.profileId === 'string') {
         void clearLocalProfileCache(payload.profileId, Boolean(payload.clearBloom), true);
+      }
+    } else if (msgType === 'LIST_BLOOM_INVALIDATE') {
+      const payload = message as { url?: unknown };
+      if (typeof payload.url === 'string') {
+        void invalidateListBloomCache(payload.url, false, true);
       }
     } else if (msgType === 'SYSTEM_SETTINGS_INVALIDATE') {
       const payload = message as { keys?: unknown };

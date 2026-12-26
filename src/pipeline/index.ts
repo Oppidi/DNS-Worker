@@ -177,7 +177,7 @@ export const pipeline = {
       return finalize(bypassed);
     }
 
-    // 匹配规则 (本地 + 外部)
+    // 匹配规则 (本地 + 外部，含精确/子域双 Bloom 分离评估与 Serverfull 精确复核)
     const matchResult = await pipelineFilter.match(
       request,
       query,
@@ -186,7 +186,13 @@ export const pipeline = {
       config.rules,
       config.bloom,
       track,
-      config.adguard
+      config.adguard,
+      {
+        exactBloom: config.exactBloom,
+        exactListUrls: config.exactListUrls,
+        subdomainListUrls: config.subdomainListUrls,
+        ensemble: config.ensemble
+      }
     );
     if (matchResult) return finalize(matchResult);
 

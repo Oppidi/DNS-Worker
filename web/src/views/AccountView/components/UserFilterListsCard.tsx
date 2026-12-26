@@ -1,8 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
-  Card,
   Elevation,
-  H4,
   FormGroup,
   InputGroup,
   Button,
@@ -16,6 +14,7 @@ import {
 } from "@blueprintjs/core";
 import { ListFilter, Plus, Trash2, Shield, RefreshCw } from "lucide-react";
 import { UserFilterListsSkeleton } from "../../../components/skeletons";
+import { StickyCard } from "../../../components/StickyCard";
 import { useTranslation } from "react-i18next";
 import {
   getUserLists,
@@ -157,10 +156,11 @@ export const UserFilterListsCard: React.FC<UserFilterListsCardProps> = ({
       (id): id is number => typeof id === "number"
     );
     if (targetIds.length === 0) return;
+    const idSet = new Set(targetIds);
+    const previousLists = lists;
+    setLists((prev) => prev.map((l) => (idSet.has(l.id) ? { ...l, enabled } : l)));
     try {
       await Promise.all(targetIds.map((id) => toggleUserList(id, enabled)));
-      const idSet = new Set(targetIds);
-      setLists((prev) => prev.map((l) => (idSet.has(l.id) ? { ...l, enabled } : l)));
       toasterRef?.current?.show({
         message: enabled
           ? t("account.userFilterLists.enabledToast", "规则已在账号全局启用")
@@ -170,12 +170,12 @@ export const UserFilterListsCard: React.FC<UserFilterListsCardProps> = ({
       });
     } catch (e) {
       console.error(e);
+      setLists(previousLists);
       toasterRef?.current?.show({
         message: e instanceof Error ? e.message : String(e),
         intent: Intent.DANGER,
         icon: "error",
       });
-      await fetchLists();
     }
   };
 
@@ -200,19 +200,19 @@ export const UserFilterListsCard: React.FC<UserFilterListsCardProps> = ({
   };
 
   return (
-    <Card elevation={Elevation.ZERO} className="p-6 border border-gray-100 dark:border-gray-800 rounded-xl space-y-6">
-      <div>
-        <H4 className="flex items-center gap-2 mb-1 font-semibold text-gray-900 dark:text-gray-100">
-          <ListFilter className="w-5 h-5 text-indigo-500 shrink-0" />
-          <span>{t("account.userFilterLists.title", "账号级过滤列表")}</span>
-        </H4>
-        <p className="text-sm text-gray-500 dark:text-gray-400">
-          {t(
-            "account.userFilterLists.description",
-            "在此配置的过滤规则列表将自动应用于您的所有配置 (Profiles)。系统级规则带有“系统”标签，自建规则带有“账号”标签。"
-          )}
-        </p>
-      </div>
+    <StickyCard
+      elevation={Elevation.ZERO}
+      className="border border-gray-100 dark:border-gray-800 rounded-xl"
+      icon={<ListFilter className="w-5 h-5 text-indigo-500 shrink-0" />}
+      title={t("account.userFilterLists.title", "账号级过滤列表")}
+      bodyClassName="space-y-6"
+    >
+      <p className="text-sm text-gray-500 dark:text-gray-400">
+        {t(
+          "account.userFilterLists.description",
+          "在此配置的过滤规则列表将自动应用于您的所有配置 (Profiles)。系统级规则带有“系统”标签，自建规则带有“账号”标签。"
+        )}
+      </p>
 
       {error && (
         <Callout intent={Intent.DANGER} icon="error" className="text-sm">
@@ -403,6 +403,6 @@ export const UserFilterListsCard: React.FC<UserFilterListsCardProps> = ({
           </div>
         )}
       </div>
-    </Card>
+    </StickyCard>
   );
 };

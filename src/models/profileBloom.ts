@@ -62,6 +62,65 @@ export class ProfileBloomModel {
     return combined.buffer as ArrayBuffer;
   }
 
+  // ─── Exact-Only Active Bloom (profile_exact_blooms) ──────────────────────
+  // Stores the merged Bloom filter containing ONLY exact-domain lists (zero `||` rules)
+  // so they neither saturate the subdomain Bloom nor trigger multi-level `||parent` lookups.
+
+  async clearProfileExactBlooms(profileId: string): Promise<boolean> {
+    const result = await this.db
+      .prepare("DELETE FROM profile_exact_blooms WHERE profile_id = ?")
+      .bind(profileId)
+      .run();
+    return result.success;
+  }
+
+  async upsertProfileExactBloom(profileId: string, bloomFilter: ArrayBuffer, now: number): Promise<boolean> {
+    const uint8Array = new Uint8Array(bloomFilter);
+    const statements = [
+      this.db.prepare("DELETE FROM profile_exact_blooms WHERE profile_id = ?").bind(profileId)
+    ];
+
+    let chunkIndex = 0;
+    for (let offset = 0; offset < uint8Array.length; offset += BLOOM_CHUNK_SIZE) {
+      const chunkData = uint8Array.slice(offset, offset + BLOOM_CHUNK_SIZE).buffer as ArrayBuffer;
+      statements.push(
+        this.db
+          .prepare(
+            "INSERT INTO profile_exact_blooms (profile_id, chunk_index, bloom_filter_chunk, updated_at) VALUES (?, ?, ?, ?)"
+          )
+          .bind(profileId, chunkIndex, chunkData, now)
+      );
+      chunkIndex++;
+    }
+
+    const results = await this.db.batch(statements);
+    return results.every((r) => r.success);
+  }
+
+  async getProfileExactBloom(profileId: string): Promise<ArrayBuffer | null> {
+    const { results } = await this.db
+      .prepare("SELECT bloom_filter_chunk FROM profile_exact_blooms WHERE profile_id = ? ORDER BY chunk_index ASC")
+      .bind(profileId)
+      .all<{ bloom_filter_chunk: ArrayBuffer }>();
+
+    if (!results || results.length === 0) return null;
+
+    const totalLength = results.reduce((acc, row) => {
+      const len = row.bloom_filter_chunk.byteLength ?? (row.bloom_filter_chunk as any).length;
+      return acc + len;
+    }, 0);
+    const combined = new Uint8Array(totalLength);
+
+    let offset = 0;
+    for (const row of results) {
+      const chunk = new Uint8Array(row.bloom_filter_chunk);
+      combined.set(chunk, offset);
+      offset += chunk.length;
+    }
+
+    return combined.buffer as ArrayBuffer;
+  }
+
   // ─── Staging Bloom (profile_blooms_staging) ───────────────────────────────
   // Used exclusively during an active sync cycle. Receives incremental domain
   // additions one list at a time. DNS queries never touch this table.

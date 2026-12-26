@@ -3,6 +3,7 @@ import { ScheduledEvent } from '@cloudflare/workers-types';
 import { handleScheduled } from './cron';
 import { isTursoConfigured, getTursoDatabase, getDatabaseService, ensureTursoMigrations } from './lib/turso';
 import { cacheUtils } from './utils/cache';
+import { resolveEffectiveEnv } from './lib/runtimeSettings';
 import { detectServerfullMode, finalizeResponse, routeRequest } from './router';
 
 /**
@@ -18,6 +19,11 @@ export default {
       env.DB = getTursoDatabase(env);
     }
 
+    const effectiveEnv = await resolveEffectiveEnv(env);
+    if (effectiveEnv.SUBSTITUTE_DOMAIN) {
+      cacheUtils.setOrigin(`https://${effectiveEnv.SUBSTITUTE_DOMAIN}`);
+    }
+
     const nonceBytes = new Uint8Array(16);
     crypto.getRandomValues(nonceBytes);
     const nonce = Array.from(nonceBytes).map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -26,7 +32,7 @@ export default {
     let response: Response;
 
     try {
-      const routed = await routeRequest(request, env, ctx, { isServerfull, dbService, nonce });
+      const routed = await routeRequest(request, effectiveEnv, ctx, { isServerfull, dbService, nonce });
       response = routed.response;
       currentUser = routed.currentUser;
     } catch (fatalErr: unknown) {
@@ -47,7 +53,7 @@ export default {
       return new Response('Internal Server Error', { status: 500 });
     }
 
-    return finalizeResponse(request, response, env, currentUser, nonce);
+    return finalizeResponse(request, response, effectiveEnv, currentUser, nonce);
   },
 
   async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
@@ -71,6 +77,10 @@ export default {
         }
       }
     }
-    await handleScheduled(event, env, ctx);
+    const effectiveEnv = await resolveEffectiveEnv(env);
+    if (effectiveEnv.SUBSTITUTE_DOMAIN) {
+      cacheUtils.setOrigin(`https://${effectiveEnv.SUBSTITUTE_DOMAIN}`);
+    }
+    await handleScheduled(event, effectiveEnv, ctx);
   }
 };

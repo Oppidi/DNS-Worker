@@ -42,15 +42,15 @@ export const AccessPointsManageView: React.FC<AccessPointsManageViewProps> = ({
   const [accessPoints, setAccessPoints] = useState<AccessPoint[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchAccessPoints = useCallback(async () => {
-    setLoading(true);
+  const fetchAccessPoints = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const data = await getAccessPoints();
       setAccessPoints(data);
     } catch (e) {
       console.error("Failed to fetch access points:", e);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
@@ -58,11 +58,11 @@ export const AccessPointsManageView: React.FC<AccessPointsManageViewProps> = ({
     void fetchAccessPoints();
   }, [fetchAccessPoints]);
 
-  // Auto-refresh Access Point list when an authorized WebMCP agent updates bindings or creates endpoints
+  // Auto-refresh Access Point list silently when an authorized WebMCP agent updates bindings or creates endpoints
   useEffect(() => {
     return subscribeWebMcpDataChanged((detail) => {
       if (detail.scope === "access_points" || detail.scope === "all") {
-        void fetchAccessPoints();
+        void fetchAccessPoints(true);
       }
     });
   }, [fetchAccessPoints]);
@@ -110,8 +110,9 @@ export const AccessPointsManageView: React.FC<AccessPointsManageViewProps> = ({
     handleDelete,
   } = useAccessPoints({
     accessPoints,
+    setAccessPoints,
     onRefresh: () => {
-      void fetchAccessPoints();
+      void fetchAccessPoints(true);
     },
     toasterRef: effectiveToasterRef,
     defaultProfileId: selectedProfile?.id || profiles[0]?.id || "",

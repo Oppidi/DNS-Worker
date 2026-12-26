@@ -1,8 +1,5 @@
 import React from "react";
 import {
-  Card,
-  Elevation,
-  H4,
   Tag,
   Intent,
   Button,
@@ -16,6 +13,7 @@ import { useTranslation } from "react-i18next";
 
 import type { ServerfullRuntimeStatus } from "../../../services";
 import { formatDateTime } from "../../../utils/date";
+import { StickyCard } from "../../../components/StickyCard";
 import { useServerfullRuntimeActions } from "./runtime/useServerfullRuntimeActions";
 import { HostConfigSection } from "./runtime/HostConfigSection";
 import { ReleaseChannelsSection } from "./runtime/ReleaseChannelsSection";
@@ -93,22 +91,18 @@ export const ServerfullRuntimeCard: React.FC<ServerfullRuntimeCardProps> = ({
 
   return (
     <>
-      <Card elevation={Elevation.ONE} className="p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            <H4
-              className="flex items-center space-x-2 text-base font-semibold m-0"
-              style={{ margin: 0 }}
-            >
-              <Server className="w-5 h-5 text-emerald-500 shrink-0" />
-              <span>{t("system.runtime.title", "版本与服务运行状态 (管理员)")}</span>
-            </H4>
+      <StickyCard
+        icon={<Server className="w-5 h-5 text-emerald-500 shrink-0" />}
+        title={
+          <span className="inline-flex items-center gap-2 flex-wrap">
+            <span>{t("system.runtime.title", "版本与服务运行状态 (管理员)")}</span>
             <Tag minimal round intent={Intent.PRIMARY} className="font-mono">
               v{status.currentVersion}
             </Tag>
             <Tag minimal round>{status.currentChannel}</Tag>
-          </div>
-
+          </span>
+        }
+        actions={
           <div className="flex items-center gap-2 flex-wrap">
             <Button
               minimal
@@ -129,7 +123,9 @@ export const ServerfullRuntimeCard: React.FC<ServerfullRuntimeCardProps> = ({
               restartButton
             )}
           </div>
-        </div>
+        }
+        bodyClassName="space-y-5"
+      >
 
         {actions.restarting && (
           <Callout intent={Intent.WARNING} icon={<Spinner size={18} />}>
@@ -207,7 +203,7 @@ export const ServerfullRuntimeCard: React.FC<ServerfullRuntimeCardProps> = ({
           onToggleSudo={actions.setSudoOverride}
           t={t}
         />
-      </Card>
+      </StickyCard>
 
       <RestartConfirmDialog
         isOpen={actions.confirmOpen}

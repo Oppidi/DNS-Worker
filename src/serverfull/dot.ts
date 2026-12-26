@@ -8,6 +8,7 @@ import tls from 'node:tls';
 import { Buffer } from 'node:buffer';
 import { Env, Context, ExecutionContext } from '../types';
 import { parseDNSQueryFromRaw } from '../utils/dns';
+import { resolveEffectiveEnv } from '../lib/runtimeSettings';
 import { pipeline } from '../pipeline';
 import { resolveProfileByKey, resolveDefaultProfile } from '../api/doh';
 import { hasAlreadyTriedFailOpen, resolveFailOpenFallback } from '../pipeline/resolver/transport';
@@ -252,13 +253,14 @@ export class DotDnsServer {
         return;
       }
 
+      const effectiveEnv = await resolveEffectiveEnv(env);
       const context: Context = {
         profileId: profile.id,
         accessPointId: profile.access_point_id,
         accessPointName: profile.access_point_name,
         protocol: 'DoT',
         startTime: Date.now(),
-        env,
+        env: effectiveEnv,
         ctx,
         isEmergencyFallback: Boolean(profile.isEmergencyFallback)
       };
