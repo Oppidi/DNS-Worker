@@ -76,6 +76,7 @@ docker run -d \
 ```
 
 ### Key Highlights
+- 🛡️ **Tiered Hybrid Protection & Ad Blocking**: Native compatibility with AdGuard Home syntax (`@@` whitelist hash set exceptions, `$dnsrewrite`, regex pool), dual-state prefix-encoded Bloom filter for millions of blocklist entries, configurable subdomain matching per rule, on-demand single-list sync, and staggered anti-burst pacing.
 - ⚡ **Full-Stack Protocols**: UDP 53, DoT 853 (DoQ RFC 9250 compatible), DoH (HTTP/2 & HTTP/3 compatible), ECH & DDR (RFC 9460).
 - 🔀 **Decoupled Profiles & Access Points**: Create independent DNS policy **Profiles** (rules, blocklists, upstreams) and user-owned **Access Points** (device tokens), bind or switch any Access Point across Profiles on the fly without touching device settings (unbound Access Points safely fall back to `FAIL_OPEN`).
 - 🗄️ **Multi-Database Engines**: Easily switch between `D1`, `Turso`, and `File` backends via the `DATABASE_SERVICE` environment variable, eliminating D1 free-tier quota limits.
@@ -83,7 +84,6 @@ docker run -d \
 - 🛡️ **Post-Quantum Zero-Knowledge E2EE**: CNSA 2.0 / NIST FIPS 203 **ML-KEM-1024** lattice cryptography + Hardware Passkeys (WebAuthn).
 - 🔐 **NIST SP 800-63B-4 (AAL2) Authentication**: Web Dashboard authentication & session management conforming to [NIST SP 800-63B-4 (AAL2)](https://oppidi.github.io/DNS-Worker/advanced/compliance/), featuring phishing-resistant **Passkey (WebAuthn/FIDO2)** authentication, replay-guarded TOTP, single-use recovery keys, RTR token rotation, and absolute session ceilings.
 - 🚀 **Local-First Architecture**: Embedded in-browser WebAssembly SQLite + OPFS for instant 0ms log analytics and charting.
-- 🛡️ **Tiered Hybrid Protection & Ad Blocking**: Native compatibility with AdGuard Home syntax (`@@` whitelist hash set exceptions, `$dnsrewrite`, regex pool), dual-state prefix-encoded Bloom filter for millions of blocklist entries, configurable subdomain matching per rule, on-demand single-list sync, and staggered anti-burst pacing.
 
 ---
 

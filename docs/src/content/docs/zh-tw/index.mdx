@@ -28,23 +28,29 @@ hero:
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
 <CardGrid stagger>
-  <Card title="保護性域名攔截" icon="magnifier">
-    基於雙態字首布隆過濾器（Bloom Filter）與規則池，在 DNS 解析階段以低記憶體開銷攔截廣告、追蹤、釣魚與惡意域名。
+  <Card title="分層混合防護與廣告攔截" icon="magnifier">
+    原生相容 AdGuard Home 語法（`@@` 白名單例外雜湊表、`$dnsrewrite` 重寫、正規表示式池）、雙態前綴布隆過濾器[^1]毫秒級精準命中、百萬級外部規則庫、自定義規則可選子域名匹配、單清單獨立同步與平滑防併發時延。
   </Card>
-  <Card title="自訂規則與多接入點隔離" icon="list-format">
-    相容主流公開規則源（OISD、AdGuard、StevenBlack 等），支援本地放行/攔截、DNS 重寫與依設定覆寫 ECS / TTL / ECH，並透過接入點金鑰實現裝置級策略切換。
+  <Card title="全棧協定" icon="rocket">
+    UDP 53、DoT 853 (相容 DoQ RFC 9250)、DoH (相容 HTTP/2 與 HTTP/3)、ECH 與 DDR (RFC 9460)。
   </Card>
-  <Card title="多協議解析覆蓋" icon="setting">
-    支援傳統 UDP/TCP 53、DoT 853（TLS SNI 路由）、DoH（RFC 8484 over HTTP/1.1、HTTP/2 與 Alt-Svc HTTP/3 引導）、DDR（RFC 9460）及 Best-Effort ECH 覆寫。
+  <Card title="策略設定與接入點解耦設計" icon="random">
+    支援按場景建立獨立 DNS 策略設定與使用者級裝置端點憑證（**Access Points**），無需修改客戶端設定即可隨時動態切換或解綁接入點所綁定的策略設定（未綁定策略設定的接入點自動回退至 `FAIL_OPEN` 上游直連，保障不斷網），兼顧策略複用、裝置級識別與獨立統計。
   </Card>
-  <Card title="雙執行形態部署" icon="rocket">
-    支援部署於 Cloudflare Workers & D1 邊緣環境，或在自有 Linux / Windows 主機以 Serverfull 模式獨立執行。
+  <Card title="多資料庫自由切換" icon="database">
+    支援 `D1`、`Turso`、`File` 多種資料庫後端（透過 `DATABASE_SERVICE` 一鍵無縫切換），破解原生 D1 免費層用量限制。
   </Card>
-  <Card title="後量子零知識 E2EE" icon="shield">
-    基於 CNSA 2.0 / NIST FIPS 203 **ML-KEM-1024** 格密碼學與硬體通行金鑰（Passkey / WebAuthn），日誌僅限授權裝置解密。
+  <Card title="ECS / TTL / ECH 覆寫" icon="setting">
+    支援依策略設定覆寫 EDNS Client Subnet（`ECS`）、回應 `TTL`（放行、攔截與重新導向記錄）以及 `HTTPS`（`SVCB`）記錄的 Best-Effort `ECH` 注入與覆寫。
   </Card>
-  <Card title="本地優先分析 (OPFS)" icon="laptop">
-    在瀏覽器 Web Worker 內執行 SQLite（WASM + OPFS）儲存已解密日誌，本地完成篩選與統計聚合，降低伺服器端資料庫讀取開銷。
+  <Card title="後量子零知識 E2EE" icon="padlock">
+    CNSA 2.0 / NIST FIPS 203 **ML-KEM-1024** 格密碼學 + 硬體通行金鑰（Passkey / WebAuthn）。
+  </Card>
+  <Card title="符合 NIST SP 800-63B-4 (AAL2)" icon="approve-check">
+    Web 主控台身分認證與會話管理符合 [NIST SP 800-63B-4 (AAL2)](/DNS-Worker/zh-tw/advanced/compliance/) 標準，支援抗釣魚 **Passkey（WebAuthn/FIDO2）** 身分認證、防重放 TOTP、一次性恢復金鑰、RTR 權杖輪換及會話絕對上限。
+  </Card>
+  <Card title="本地優先 (Local-First)" icon="laptop">
+    瀏覽器端 WebAssembly SQLite + OPFS，0ms 瞬間日誌查詢與統計分析。
   </Card>
 </CardGrid>
 
@@ -61,3 +67,5 @@ import { Card, CardGrid } from '@astrojs/starlight/components';
 - **即時查詢日誌與規則排查**：展示放行、阻斷與重寫狀態，支援單域名規則命中測試與日誌詳情抽屜審計。
 
 [檢視完整配置指南：域名過濾與威脅攔截](/DNS-Worker/zh-tw/filtering/rules/)
+
+[^1]: 所謂「雙態」，指在同一套過濾模型中區分兩種匹配語意：精確態（無前綴 `domain`，僅攔截網域本身，避免 Hosts / 純網域清單誤殺子網域）與泛子域態（`||domain`，攔截該網域及全部子網域）；「前綴布隆過濾器」是在標準布隆過濾器的基礎上，透過預計算 `||` 前綴對應的雜湊種子來編碼上述狀態差異，無需在堆積記憶體中拼接臨時字串。查詢時對目前完整網域同時探測雙態，向上回溯父網域時僅探測 `||` 泛子域態；對於不含 `||` 規則的純精確清單，則單獨隔離並僅執行一次無前綴探測以降低偽陽性率。

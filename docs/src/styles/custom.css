@@ -59,3 +59,41 @@ mobile-starlight-toc a.sl-toc-link-with-badge {
   padding: 0.1rem 0.35rem;
   margin-inline-start: 0.25rem;
 }
+
+/* Footnotes section: subtle divider and compact secondary typography */
+.sl-markdown-content section[data-footnotes].footnotes {
+  margin-top: 2.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--sl-color-gray-5);
+  font-size: 0.75rem;
+  line-height: 1.55;
+  color: var(--sl-color-gray-2);
+}
+
+.sl-markdown-content section[data-footnotes].footnotes .sl-heading-wrapper {
+  margin: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.sl-markdown-content section[data-footnotes].footnotes .sl-anchor-link {
+  display: none;
+}
+
+.sl-markdown-content section[data-footnotes].footnotes ol {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
+.sl-markdown-content section[data-footnotes].footnotes li {
+  margin-top: 0.35rem;
+}
+
+.sl-markdown-content section[data-footnotes].footnotes p {
+  margin: 0;
+}
+
+.sl-markdown-content section[data-footnotes].footnotes a[data-footnote-backref] {
+  margin-inline-start: 0.25rem;
+  text-decoration: none;
+}
