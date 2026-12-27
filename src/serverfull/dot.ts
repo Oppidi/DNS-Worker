@@ -298,7 +298,10 @@ export class DotDnsServer {
           this.sendDotAnswer(socket, transportRes.answer);
         }
       } catch (fallbackErr) {
-        console.error('[DoT] Fail-open upstream fallback failed:', fallbackErr);
+        console.error(
+          '[DoT] Fail-open upstream fallback failed:',
+          fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)
+        );
       }
     } finally {
       zeroizeBuffer(rawMsg);

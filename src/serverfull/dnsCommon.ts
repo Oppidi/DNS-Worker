@@ -254,7 +254,10 @@ export async function executeClassicDnsQuery(params: ClassicDnsQueryParams): Pro
         onAnswer(fallbackAnswer);
       }
     } catch (fallbackErr) {
-      console.error(`${tag} Fail-open upstream fallback failed:`, fallbackErr);
+      console.error(
+        `${tag} Fail-open upstream fallback failed:`,
+        fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)
+      );
     }
   } finally {
     zeroizeBuffer(rawBytes);

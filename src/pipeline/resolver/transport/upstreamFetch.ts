@@ -121,6 +121,9 @@ export async function fetchFromUpstream(
           };
         }
 
+        if (h2Res.status === 0) {
+          throw new Error("HTTP/2 stream ended without valid response status");
+        }
         throw new UpstreamHttpError(h2Res.status, "HTTP/2 Error", "");
       } catch (h2Err) {
         if (h2Err instanceof UpstreamHttpError) {

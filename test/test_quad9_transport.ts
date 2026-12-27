@@ -291,6 +291,77 @@ async function runTests(): Promise<void> {
     }
   }
 
+  // 11. Regression: HTTP/2 timeout and GOAWAY evict & destroy stalled sessions so subsequent queries recover
+  console.log("\n[11] Testing HTTP/2 timeout & GOAWAY session eviction and recovery...");
+  let h2Attempt = 0;
+  const flakyH2Server = http2.createServer((req, res) => {
+    h2Attempt++;
+    if (h2Attempt === 1) {
+      // Intentionally stall the first request past the client timeout
+      req.on("data", () => {});
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/dns-message" });
+    res.end(sampleQueryRaw);
+  });
+  await new Promise<void>((resolve) => flakyH2Server.listen(0, "127.0.0.1", resolve));
+  const flakyPort = (flakyH2Server.address() as any).port;
+  const flakyUrl = new URL(`http://127.0.0.1:${flakyPort}/dns-query`);
+  try {
+    const firstSession = await http2SessionPool.getSession(flakyUrl.origin, false);
+    await assert.rejects(
+      http2SessionPool.request(flakyUrl, sampleQueryRaw, 150, false),
+      /HTTP\/2 Request Timeout \(150ms\)/,
+      "Stalled HTTP/2 request must reject on timeout"
+    );
+    assert.strictEqual(firstSession.destroyed, true, "Timed-out HTTP/2 session must be destroyed and evicted");
+
+    const recovered = await http2SessionPool.request(flakyUrl, sampleQueryRaw, 1500, false);
+    assert.strictEqual(recovered.status, 200, "Subsequent request must recover on a fresh HTTP/2 session");
+    const secondSession = await http2SessionPool.getSession(flakyUrl.origin, false);
+    assert.notStrictEqual(secondSession, firstSession, "Pool must replace the timed-out session");
+
+    // Emit goaway locally on the active session and verify immediate eviction + destroy
+    secondSession.emit("goaway", 0, 0, Buffer.alloc(0));
+    assert.strictEqual(secondSession.destroyed, true, "Session receiving GOAWAY must be destroyed and evicted");
+    console.log("    ✓ HTTP/2 timeout and GOAWAY evicted/destroyed stale sessions and recovered cleanly");
+  } finally {
+    http2SessionPool.closeAll();
+    flakyH2Server.close();
+  }
+
+  // 12. Regression: HTTP/2 stream closing without valid :status rejects & evicts instead of returning status 0
+  console.log("\n[12] Testing HTTP/2 missing :status rejection and eviction...");
+  const { EventEmitter } = await import("node:events");
+  const fakeOrigin = "https://missing-status.invalid";
+  const fakePoolKey = `${fakeOrigin}|pref`;
+  const fakeSession: any = Object.assign(new EventEmitter(), {
+    closed: false,
+    destroyed: false,
+    destroy() {
+      this.destroyed = true;
+      this.closed = true;
+    },
+    request() {
+      const req: any = Object.assign(new EventEmitter(), {
+        write() {},
+        end() {
+          queueMicrotask(() => req.emit("end"));
+        },
+        destroy() {}
+      });
+      return req;
+    }
+  });
+  (http2SessionPool as any).sessions.set(fakePoolKey, fakeSession);
+  await assert.rejects(
+    http2SessionPool.request(new URL(`${fakeOrigin}/dns-query`), sampleQueryRaw, 1000, false),
+    /without valid response status/,
+    "HTTP/2 stream ending without :status must reject instead of resolving status 0"
+  );
+  assert.strictEqual(fakeSession.destroyed, true, "Poisoned HTTP/2 session returning status 0 must be destroyed");
+  console.log("    ✓ HTTP/2 missing :status rejected and destroyed the poisoned session");
+
   // Clean up pooled H2 sessions
   http2SessionPool.closeAll();
 
