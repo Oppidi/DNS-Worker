@@ -76,6 +76,20 @@ sudo dns-worker
 
 启动后可访问本地管理面板 `http://localhost:10080` 及经典 UDP/TCP DNS `127.0.0.1:53`。
 
+### 注册为常驻后台服务（推荐）
+如需开机自启并在后台持续运行，可使用内置服务管理命令：
+
+```bash
+# 安装并启动后台服务（Linux systemd 自动启用开机自启并授予 53/853 端口 CAP_NET_BIND_SERVICE 权限；
+# Windows 请在管理员终端运行 `dns-worker service install`，创建 SYSTEM /sc onstart 计划任务）
+sudo dns-worker service install
+
+# 常用管理命令
+sudo dns-worker service enable | disable | start | stop | restart | status | logs | uninstall
+```
+
+详见 [常驻后台服务管理](/DNS-Worker/zh-cn/deployment/service/) 与 [独立服务器 / VPS 部署指南](/DNS-Worker/zh-cn/deployment/serverfull/)。
+
 ---
 
 ## 下一步

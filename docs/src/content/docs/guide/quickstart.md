@@ -76,6 +76,20 @@ sudo dns-worker
 
 Access the local management dashboard at `http://localhost:10080` and UDP/TCP DNS at `127.0.0.1:53`.
 
+### Run as a Persistent Background Service (Recommended)
+To run DNS Worker continuously in the background with autostart on boot:
+
+```bash
+# Install and start the background service (Linux systemd auto-enables boot start & CAP_NET_BIND_SERVICE for ports 53/853;
+# on Windows, run `dns-worker service install` in an Administrator terminal to create a SYSTEM /sc onstart scheduled task)
+sudo dns-worker service install
+
+# Common service management commands
+sudo dns-worker service enable | disable | start | stop | restart | status | logs | uninstall
+```
+
+See [Background Service Management](/DNS-Worker/deployment/service/) and [Standalone Server / VPS Guide](/DNS-Worker/deployment/serverfull/) for details.
+
 ---
 
 ## Next Steps
