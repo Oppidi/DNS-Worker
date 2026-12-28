@@ -1,5 +1,5 @@
 import React from "react";
-import { Button, Navbar, Alignment, Spinner, PopoverNext, Menu, MenuItem } from "@blueprintjs/core";
+import { Button, Navbar, Spinner, PopoverNext, Menu, MenuItem } from "@blueprintjs/core";
 import { useTranslation } from "react-i18next";
 import { Menu as MenuIcon, ChevronDown, Check } from "lucide-react";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
@@ -105,15 +105,15 @@ export const HeaderNavbar: React.FC<HeaderNavbarProps> = ({
 
   return (
     <Navbar
-      className="absolute! top-0 left-0 right-0 border-b! border-gray-200/50 dark:border-gray-800/50 shadow-none! bg-white/70! dark:bg-gray-900/70! backdrop-blur-lg! h-14 items-center px-4 shrink-0"
+      className="absolute! top-0 left-0 right-0 border-b! border-gray-200/50 dark:border-gray-800/50 shadow-none! bg-white/70! dark:bg-gray-900/70! backdrop-blur-lg! h-14 px-3 sm:px-4 shrink-0 flex! flex-nowrap! items-center! justify-between! gap-2"
       style={{ zIndex: 10, transform: "translateZ(0)", willChange: "transform" }}
     >
-      <Navbar.Group align={Alignment.LEFT}>
+      <div className="flex items-center min-w-0 flex-1 overflow-hidden h-full">
         {mobile && (
           <Button
             variant="minimal"
             icon={<MenuIcon size={18} />}
-            className="md:hidden! mr-2 text-gray-700 dark:text-gray-200"
+            className="md:hidden! mr-1.5 shrink-0 text-gray-700 dark:text-gray-200"
             onClick={onToggleSidebar}
             aria-label={isSidebarOpen ? t("common.close", "关闭") : t("common.menu", "菜单")}
           />
@@ -155,12 +155,12 @@ export const HeaderNavbar: React.FC<HeaderNavbarProps> = ({
         {mobile && !hasProfileSelector && headerTitle.title && (
           <div
             key={location.pathname}
-            className="pointer-events-none flex items-center min-w-0 max-w-[calc(100vw-13.5rem)] sm:max-w-xs"
+            className="pointer-events-none flex items-center min-w-0 flex-1 overflow-hidden"
           >
             <StickyTitleText title={headerTitle.title} isVisible={headerTitle.isVisible} />
           </div>
         )}
-      </Navbar.Group>
+      </div>
 
       {!mobile && headerTitle.title && (
         <div
@@ -173,21 +173,19 @@ export const HeaderNavbar: React.FC<HeaderNavbarProps> = ({
         </div>
       )}
 
-      <Navbar.Group align={Alignment.RIGHT}>
-        <div className="flex items-center gap-2">
-          {isSaving && (
-            <div className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-blue-600 dark:text-blue-400 bg-blue-50/80 dark:bg-blue-950/50 border border-blue-200/50 dark:border-blue-800/50 rounded-full animate-pulse mr-1">
-              <Spinner size={12} />
-              <span>{t("settings.saving")}</span>
-            </div>
-          )}
-          <SessionLockButton currentUser={currentUser} />
-          <MigrationStatusBadge currentUser={currentUser} onNavigate={navigate} />
-          <LanguageSwitcher />
-          <ThemeSwitcher theme={theme} setTheme={setTheme} />
-          <GitHubLinkButton />
-        </div>
-      </Navbar.Group>
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-nowrap h-full">
+        {isSaving && (
+          <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-blue-600 dark:text-blue-400 bg-blue-50/80 dark:bg-blue-950/50 border border-blue-200/50 dark:border-blue-800/50 rounded-full animate-pulse mr-0.5 shrink-0">
+            <Spinner size={12} />
+            <span className="hidden sm:inline">{t("settings.saving")}</span>
+          </div>
+        )}
+        <SessionLockButton currentUser={currentUser} />
+        <MigrationStatusBadge currentUser={currentUser} onNavigate={navigate} />
+        <LanguageSwitcher />
+        <ThemeSwitcher theme={theme} setTheme={setTheme} />
+        <GitHubLinkButton />
+      </div>
     </Navbar>
   );
 };

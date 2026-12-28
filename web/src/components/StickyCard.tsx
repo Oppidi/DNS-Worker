@@ -45,7 +45,7 @@ export const StickyCardHeader: React.FC<StickyCardHeaderProps> = ({
         <span className="truncate">{title}</span>
       </H4>
       {actions && (
-        <div className="flex flex-wrap items-center gap-2 ml-auto shrink-0">{actions}</div>
+        <div className="flex flex-wrap items-center gap-2 ml-auto max-w-full min-w-0">{actions}</div>
       )}
     </div>
   );
