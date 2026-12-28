@@ -333,7 +333,10 @@ export async function handleDoHRequest(
             );
           }
         } catch (fallbackErr) {
-          console.error('[DoH Pipeline] Fail-open upstream fallback failed:', fallbackErr);
+          console.error(
+            '[DoH Pipeline] Fail-open upstream fallback failed:',
+            fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)
+          );
         }
       }
       return new Response('Upstream Resolution Failed', { status: 502 });

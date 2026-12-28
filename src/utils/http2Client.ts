@@ -51,6 +51,21 @@ export class Http2SessionPool {
     return `${origin}|${strictPqc ? 'strict' : 'pref'}`;
   }
 
+  private evictSession(poolKey: string, expected?: ClientHttp2Session, destroySocket = true): void {
+    const current = this.sessions.get(poolKey);
+    if (!expected || current === expected) {
+      this.sessions.delete(poolKey);
+    }
+    const target = expected ?? current;
+    if (destroySocket && target) {
+      try {
+        if (!target.destroyed) {
+          target.destroy();
+        }
+      } catch {}
+    }
+  }
+
   /**
    * Retrieves an active HTTP/2 session for the given origin or establishes a new one.
    *
@@ -68,6 +83,9 @@ export class Http2SessionPool {
     if (existing && !existing.closed && !existing.destroyed) {
       return existing;
     }
+    if (existing) {
+      this.evictSession(poolKey, existing, true);
+    }
 
     const http2 = await this.getHttp2Module();
     const { safeNodeDnsLookup } = await import('./validator');
@@ -82,12 +100,17 @@ export class Http2SessionPool {
     } as any);
 
     session.on('error', (_err: Error) => {
-      // Evict session from pool on error
-      this.sessions.delete(poolKey);
+      // Evict and destroy session from pool on error to prevent socket/nghttp2 leaks
+      this.evictSession(poolKey, session, true);
+    });
+
+    session.on('goaway', () => {
+      // Server asked to stop sending new streams on this session; recycle immediately
+      this.evictSession(poolKey, session, true);
     });
 
     session.on('close', () => {
-      this.sessions.delete(poolKey);
+      this.evictSession(poolKey, session, false);
     });
 
     // Unref socket so it does not prevent Node process termination
@@ -115,65 +138,82 @@ export class Http2SessionPool {
 
     return new Promise<Http2Response>((resolve, reject) => {
       let isSettled = false;
+      let req: ReturnType<ClientHttp2Session['request']> | null = null;
 
       const timer = setTimeout(() => {
         if (!isSettled) {
           isSettled = true;
           try {
-            req.destroy(new Error(`HTTP/2 Request Timeout (${timeoutMs}ms)`));
+            req?.destroy(new Error(`HTTP/2 Request Timeout (${timeoutMs}ms)`));
           } catch {}
+          // Evict and destroy the stalled session so subsequent queries never wedge on a dead socket
+          this.evictSession(poolKey, session, true);
           reject(new Error(`HTTP/2 Request Timeout (${timeoutMs}ms)`));
         }
       }, timeoutMs);
 
-      const req = session.request({
-        [http2.constants.HTTP2_HEADER_METHOD]: 'POST',
-        [http2.constants.HTTP2_HEADER_PATH]: url.pathname + url.search,
-        [http2.constants.HTTP2_HEADER_SCHEME]: url.protocol.replace(':', ''),
-        'accept': 'application/dns-message',
-        'content-type': 'application/dns-message',
-        'content-length': String(queryRaw.length),
-        'user-agent': getAppUserAgent()
-      });
+      try {
+        req = session.request({
+          [http2.constants.HTTP2_HEADER_METHOD]: 'POST',
+          [http2.constants.HTTP2_HEADER_PATH]: url.pathname + url.search,
+          [http2.constants.HTTP2_HEADER_SCHEME]: url.protocol.replace(':', ''),
+          'accept': 'application/dns-message',
+          'content-type': 'application/dns-message',
+          'content-length': String(queryRaw.length),
+          'user-agent': getAppUserAgent()
+        });
 
-      let status = 0;
-      const chunks: Buffer[] = [];
-      let responseHeaders: Record<string, string | string[] | undefined> = {};
+        let status = 0;
+        const chunks: Buffer[] = [];
+        let responseHeaders: Record<string, string | string[] | undefined> = {};
 
-      req.on('response', (headers) => {
-        status = Number(headers[http2.constants.HTTP2_HEADER_STATUS]) || 0;
-        responseHeaders = headers;
-      });
+        req.on('response', (headers) => {
+          status = Number(headers[http2.constants.HTTP2_HEADER_STATUS]) || 0;
+          responseHeaders = headers;
+        });
 
-      req.on('data', (chunk: Buffer) => {
-        chunks.push(chunk);
-      });
+        req.on('data', (chunk: Buffer) => {
+          chunks.push(chunk);
+        });
 
-      req.on('end', () => {
+        req.on('end', () => {
+          if (!isSettled) {
+            isSettled = true;
+            clearTimeout(timer);
+            // Missing or invalid :status indicates a broken/aborted HTTP/2 stream (not an HTTP error code)
+            if (status < 100 || status > 599) {
+              this.evictSession(poolKey, session, true);
+              reject(new Error(`HTTP/2 stream ended without valid response status (status=${status})`));
+              return;
+            }
+            const body = Buffer.concat(chunks);
+            resolve({
+              status,
+              answer: new Uint8Array(body.buffer, body.byteOffset, body.byteLength),
+              headers: responseHeaders
+            });
+          }
+        });
+
+        req.on('error', (err: Error) => {
+          if (!isSettled) {
+            isSettled = true;
+            clearTimeout(timer);
+            this.evictSession(poolKey, session, true);
+            reject(err);
+          }
+        });
+
+        req.write(Buffer.from(queryRaw));
+        req.end();
+      } catch (err: unknown) {
         if (!isSettled) {
           isSettled = true;
           clearTimeout(timer);
-          const body = Buffer.concat(chunks);
-          resolve({
-            status,
-            answer: new Uint8Array(body.buffer, body.byteOffset, body.byteLength),
-            headers: responseHeaders
-          });
+          this.evictSession(poolKey, session, true);
+          reject(err instanceof Error ? err : new Error(String(err)));
         }
-      });
-
-      req.on('error', (err: Error) => {
-        if (!isSettled) {
-          isSettled = true;
-          clearTimeout(timer);
-          // If session is unhealthy, remove it from pool
-          this.sessions.delete(poolKey);
-          reject(err);
-        }
-      });
-
-      req.write(Buffer.from(queryRaw));
-      req.end();
+      }
     });
   }
 
@@ -181,13 +221,8 @@ export class Http2SessionPool {
    * Closes all active HTTP/2 sessions in the pool.
    */
   public closeAll(): void {
-    for (const [origin, session] of this.sessions.entries()) {
-      try {
-        if (!session.closed && !session.destroyed) {
-          session.close();
-        }
-      } catch {}
-      this.sessions.delete(origin);
+    for (const [poolKey, session] of Array.from(this.sessions.entries())) {
+      this.evictSession(poolKey, session, true);
     }
   }
 }

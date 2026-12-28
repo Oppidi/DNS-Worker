@@ -76,6 +76,7 @@ docker run -d \
 ```
 
 ### 核心功能
+- 🛡️ **分层混合防护与广告拦截**：原生兼容 AdGuard Home 语法（`@@` 白名单例外散列表、`$dnsrewrite` 重写、正则表达式池）、双态前缀布隆过滤器毫秒级精准命中、百万级外部规则库、自定义规则可选子域名匹配、单列表独立同步与平滑防并发时延。
 - ⚡ **全栈协议**：UDP 53、DoT 853 (兼容 DoQ RFC 9250)、DoH (兼容 HTTP/2 与 HTTP/3)、ECH 与 DDR (RFC 9460)。
 - 🔀 **策略配置与接入点（Access Point）解耦设计**：支持按场景建立独立 DNS 策略配置与用户级设备端点凭证（**Access Points**），无需修改客户端配置即可随时动态切换或解绑接入点所绑定的策略配置（未绑定策略配置的接入点自动回退至 `FAIL_OPEN` 上游直连，保障不断网），兼顾策略复用、设备级识别与独立统计。
 - 🗄️ **多数据库自由切换**：支持 `D1`、`Turso`、`File` 多种数据库后端（通过 `DATABASE_SERVICE` 一键无缝切换），破解原生 D1 免费层用量限制。
@@ -83,7 +84,6 @@ docker run -d \
 - 🛡️ **后量子零知识 E2EE**：CNSA 2.0 / NIST FIPS 203 **ML-KEM-1024** 格密码学 + 硬件通行密钥（Passkey / WebAuthn）。
 - 🔐 **符合 NIST SP 800-63B-4 (AAL2)**：Web 控制台身份认证与会话管理符合 [NIST SP 800-63B-4 (AAL2)](https://oppidi.github.io/DNS-Worker/zh-cn/advanced/compliance/) 标准，支持抗钓鱼 **Passkey（WebAuthn/FIDO2）** 身份认证、防重放 TOTP、一次性恢复密钥、RTR 令牌轮换及会话绝对上限。
 - 🚀 **本地优先 (Local-First)**：浏览器端 WebAssembly SQLite + OPFS，0ms 瞬间日志查询与统计分析。
-- 🛡️ **分层混合防护与广告拦截**：原生兼容 AdGuard Home 语法（`@@` 白名单例外散列表、`$dnsrewrite` 重写、正则表达式池）、双态前缀布隆过滤器秒级精准命中、百万级外部规则库、自定义规则可选子域名匹配、单列表独立同步与平滑防并发时延。
 
 ---
 

@@ -28,23 +28,29 @@ hero:
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
 <CardGrid stagger>
-  <Card title="Protective Domain Blocking" icon="magnifier">
-    Evaluates hundreds of thousands of ad, telemetry, phishing, and malware rules at the DNS resolution layer via a Dual-State Prefix-Encoded Bloom Filter and pattern pool under tight memory budgets.
+  <Card title="Tiered Hybrid Protection & Ad Blocking" icon="magnifier">
+    Native compatibility with AdGuard Home syntax (`@@` whitelist hash set exceptions, `$dnsrewrite`, regex pool), dual-state prefix-encoded Bloom filter[^1] for millions of blocklist entries, configurable subdomain matching per rule, on-demand single-list sync, and staggered anti-burst pacing.
   </Card>
-  <Card title="Custom Rules & Access Point Isolation" icon="list-format">
-    Subscribes to public filter feeds (OISD, AdGuard, StevenBlack), applies local allow/block/rewrite and per-profile ECS/TTL/ECH overrides, and switches device Profiles via Access Point tokens.
+  <Card title="Full-Stack Protocols" icon="rocket">
+    UDP 53, DoT 853 (DoQ RFC 9250 compatible), DoH (HTTP/2 & HTTP/3 compatible), ECH & DDR (RFC 9460).
   </Card>
-  <Card title="DNS Protocol Coverage" icon="setting">
-    Supports Classic UDP/TCP 53, DoT 853 (with TLS SNI routing), DoH (RFC 8484 over HTTP/1.1, HTTP/2 & Alt-Svc HTTP/3 guidance), DDR (RFC 9460), and Best-Effort ECH rewriting.
+  <Card title="Decoupled Profiles & Access Points" icon="random">
+    Create independent DNS policy **Profiles** (rules, blocklists, upstreams) and user-owned **Access Points** (device tokens), bind or switch any Access Point across Profiles on the fly without touching device settings (unbound Access Points safely fall back to `FAIL_OPEN`).
   </Card>
-  <Card title="Dual Runtime Deployment" icon="rocket">
-    Runs serverless on Cloudflare Workers & D1 across 300+ global edge PoPs, or standalone (Serverfull) on a Linux/Windows host with Node.js/Bun and SQLite.
+  <Card title="Multi-Database Engines" icon="database">
+    Easily switch between `D1`, `Turso`, and `File` backends via the `DATABASE_SERVICE` environment variable, eliminating D1 free-tier quota limits.
   </Card>
-  <Card title="Post-Quantum Zero-Knowledge E2EE" icon="shield">
-    Uses CNSA 2.0 / NIST FIPS 203 **ML-KEM-1024** lattice cryptography and WebAuthn Passkeys, restricting query log decryption to authorized client devices.
+  <Card title="Response & Query Overrides (ECS / TTL / ECH)" icon="setting">
+    Per-profile overrides for EDNS Client Subnet (`ECS`), response `TTL` (pass, block, and redirect records), and Best-Effort `ECH` rewriting on `HTTPS` (`SVCB`) records.
   </Card>
-  <Card title="Local-First Analytics (OPFS)" icon="laptop">
-    Runs in-browser SQLite (WASM + OPFS) inside a Web Worker for client-side log filtering and aggregation, minimizing server database reads.
+  <Card title="Post-Quantum Zero-Knowledge E2EE" icon="padlock">
+    CNSA 2.0 / NIST FIPS 203 **ML-KEM-1024** lattice cryptography + Hardware Passkeys (WebAuthn).
+  </Card>
+  <Card title="NIST SP 800-63B-4 (AAL2) Authentication" icon="approve-check">
+    Web Dashboard authentication & session management conforming to [NIST SP 800-63B-4 (AAL2)](/DNS-Worker/advanced/compliance/), featuring phishing-resistant **Passkey (WebAuthn/FIDO2)** authentication, replay-guarded TOTP, single-use recovery keys, RTR token rotation, and absolute session ceilings.
+  </Card>
+  <Card title="Local-First Architecture" icon="laptop">
+    Embedded in-browser WebAssembly SQLite + OPFS for instant 0ms log analytics and charting.
   </Card>
 </CardGrid>
 
@@ -61,3 +67,5 @@ import { Card, CardGrid } from '@astrojs/starlight/components';
 - **Real-Time Query Inspection**: Reports permitted, blocked, and rewritten queries with per-domain list testing and an audit detail drawer.
 
 [Explore Domain Filtering & Threat Blocklists](/DNS-Worker/filtering/rules/)
+
+[^1]: "Dual-state" refers to encoding two matching semantics within the same filtering model: exact match (blocking only the domain itself to avoid unintended subdomain blocks from Hosts or plain lists) and wildcard subdomain match (blocking the domain and all its subdomains). A "prefix-encoded Bloom filter" builds on a standard Bloom filter by using precomputed hash seeds to distinguish bare `domain` entries from `||`-prefixed entries without allocating concatenated strings; on lookup, the queried domain probes both states while parent-domain backtracking probes only the `||` state, and exact-only lists are further isolated to probe only once without parent-domain checks to reduce false positives.
