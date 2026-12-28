@@ -153,9 +153,9 @@ export const FloatingPageToc: React.FC<FloatingPageTocProps> = ({
                   style={{ opacity: itemOpacity }}
                   aria-current={isActive ? "location" : undefined}
                   className={clsx(
-                    "relative w-full text-left bg-transparent border-0 py-1 px-1.5 rounded text-xs leading-snug cursor-pointer transition-opacity duration-200 truncate block",
+                    "relative w-full text-left bg-transparent border-0 py-1 px-1.5 rounded text-xs leading-snug cursor-pointer transition-opacity duration-200 whitespace-normal wrap-break-word block",
                     isActive
-                      ? "font-semibold text-blue-600 dark:text-blue-400"
+                      ? "font-semibold text-slate-900 dark:text-slate-100"
                       : "font-normal text-slate-700 dark:text-slate-300"
                   )}
                   title={item.label}
@@ -163,7 +163,7 @@ export const FloatingPageToc: React.FC<FloatingPageTocProps> = ({
                   {isActive && (
                     <span
                       aria-hidden="true"
-                      className="absolute -left-[13px] top-1.5 bottom-1.5 w-0.5 rounded-full bg-blue-600 dark:bg-blue-400"
+                      className="absolute -left-3.25 top-1.5 bottom-1.5 w-0.5 rounded-full bg-slate-900 dark:bg-slate-100"
                     />
                   )}
                   {item.label}

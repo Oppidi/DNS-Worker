@@ -129,10 +129,10 @@ export const SystemView: React.FC<SystemViewProps> = ({ currentUser, onSavingCha
       { id: "system-users", label: t("account.userManagement") },
       { id: "system-filters", label: t("admin.distributeFilter.title") },
       { id: "system-settings", label: t("account.systemSettings", "System Settings") },
-      { id: "system-database", label: t("account.databaseSettings", "数据库 (管理员)") },
+      { id: "system-database", label: t("account.databaseSettings", "数据库") },
     ];
     if (runtimeStatus?.supported) {
-      items.push({ id: "system-runtime", label: t("system.runtime.title", "版本与服务运行状态 (管理员)") });
+      items.push({ id: "system-runtime", label: t("system.runtime.title", "版本与服务运行状态") });
     }
     return items;
   }, [t, runtimeStatus?.supported]);
