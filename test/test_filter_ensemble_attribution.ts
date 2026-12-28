@@ -10,7 +10,10 @@ import { BloomFilter } from '../src/utils/bloom';
 import { extractListFilename } from '../src/utils/listLabel';
 import { ListModel } from '../src/models/list';
 import { ListBloomModel } from '../src/models/listBloom';
+import { ProfileModel } from '../src/models/profile';
+import { ProfileBloomModel } from '../src/models/profileBloom';
 import { AdguardRulesModel } from '../src/models/adguardRules';
+import { combineAndPromote } from '../src/utils/sync/combine';
 import { isGlobalListCacheHealthy, syncGlobalList } from '../src/utils/sync/singleListSync';
 import { pipelineConfig } from '../src/pipeline/config';
 import { pipelineFilter } from '../src/pipeline/filter';
@@ -276,6 +279,56 @@ async function main(): Promise<void> {
     } finally {
       globalThis.fetch = originalFetch;
     }
+
+    // 6. Regression: combineAndPromote must NOT invalidate healthy dynamically sized multi-list Blooms
+    const profileModel = new ProfileModel(d1);
+    const profileBloomModel = new ProfileBloomModel(d1);
+    await combineAndPromote(
+      profileA,
+      listModel,
+      listBloomModel,
+      profileBloomModel,
+      profileModel,
+      ctx,
+      nowSec,
+      5_000_000,
+      0.0001,
+      env
+    );
+    for (const url of [antiAdUrl, nrdUrl, adguardUrl]) {
+      const preserved = await listModel.getGlobalListMetadata(url);
+      assert.ok(preserved?.etag, `combineAndPromote must preserve etag for dynamic list ${url}`);
+      assert.ok(preserved?.stats, `combineAndPromote must preserve stats for dynamic list ${url}`);
+      assert.ok(preserved?.last_synced_at, `combineAndPromote must preserve last_synced_at for dynamic list ${url}`);
+    }
+    configCache.clear();
+    listBloomMemoryMap.clear();
+    const loadCtx: Context = {
+      profileId: profileA,
+      protocol: 'DoH',
+      startTime: Date.now(),
+      env,
+      ctx,
+    };
+    const afterCombineLoaded = await pipelineConfig.load(loadCtx, () => {});
+    assert.ok(afterCombineLoaded?.ensemble && afterCombineLoaded.ensemble.length === 3, 'Filter Ensemble must remain active after combineAndPromote');
+    const postCombineHit = await pipelineFilter.match(
+      req,
+      { name: 'tracker-anti.test', type: 'A', raw: new Uint8Array() } as DNSQuery,
+      loadCtx,
+      afterCombineLoaded!.settings,
+      afterCombineLoaded!.rules,
+      afterCombineLoaded!.bloom,
+      () => {},
+      afterCombineLoaded!.adguard,
+      {
+        ensemble: afterCombineLoaded!.ensemble,
+        exactListUrls: afterCombineLoaded!.exactListUrls,
+        subdomainListUrls: afterCombineLoaded!.subdomainListUrls,
+      }
+    );
+    assert.equal(postCombineHit?.reason, 'External List: anti-ad-domains.txt');
+    console.log('  [OK] combineAndPromote preserves dynamic per-list Blooms and keeps Filter Ensemble attribution intact');
 
     console.log('[PASS] test_filter_ensemble_attribution.ts');
   } finally {
