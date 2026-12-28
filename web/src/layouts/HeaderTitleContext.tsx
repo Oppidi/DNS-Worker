@@ -73,6 +73,13 @@ export function useHeaderTitleState(): HeaderTitleState {
 }
 
 /**
+ * Returns the active MainLayout scroll container element for scroll-spy utilities.
+ */
+export function useMainScrollContainer(): HTMLDivElement | null {
+  return useContext(HeaderTitleContext).scrollContainerEl;
+}
+
+/**
  * Observes a page's primary heading element inside MainLayout's scroll container.
  * When the heading scrolls upward completely behind the top bar, reveals `title`
  * centered inside HeaderNavbar; hides it again as soon as the heading re-emerges.
