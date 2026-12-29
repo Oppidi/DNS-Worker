@@ -19,7 +19,7 @@ import { useTranslation } from "react-i18next";
 import { updateSystemSettings } from "../../../services";
 import { executeWithTimeout } from "../../../utils/async";
 import { useDeploymentMode } from "../../../hooks/useDeploymentMode";
-import { StickyCardHeader } from "../../../components/StickyCard";
+import { StickyCardHeader, useMobileCardCollapse } from "../../../components/StickyCard";
 import { ALL_MANAGED_SETTING_KEYS, SYSTEM_SETTING_SECTIONS } from "./systemSettings/fields";
 import { SettingFieldItem } from "./systemSettings/SettingFieldItem";
 
@@ -172,6 +172,7 @@ export const SystemSettingsCard: React.FC<SystemSettingsCardProps> = ({
     }
   };
 
+  const mobileCollapse = useMobileCardCollapse();
   const visibleSections = SYSTEM_SETTING_SECTIONS.filter(
     (section) => !section.serverfullOnly || isServerfull
   );
@@ -189,7 +190,12 @@ export const SystemSettingsCard: React.FC<SystemSettingsCardProps> = ({
         <StickyCardHeader
           title={t("account.systemSettings", "System Settings")}
           icon={<Settings className="w-5 h-5 text-gray-500" />}
+          onClick={mobileCollapse.onToggle}
+          showChevron={mobileCollapse.isCollapsible}
+          collapsed={mobileCollapse.isCollapsed}
+          className={mobileCollapse.isCollapsed ? "border-b-0 rounded-md" : undefined}
           actions={
+            mobileCollapse.isCollapsed ? undefined : (
             <>
               {hasChanges && (
                 <Tag minimal intent={Intent.WARNING} round className="text-xs">
@@ -216,9 +222,11 @@ export const SystemSettingsCard: React.FC<SystemSettingsCardProps> = ({
                 text={t("common.save", "保存设置")}
               />
             </>
+            )
           }
         />
 
+        {!mobileCollapse.isCollapsed && (
         <div className="p-6 space-y-6">
           <p className="text-xs text-gray-500 m-0">
             {t(
@@ -361,6 +369,7 @@ export const SystemSettingsCard: React.FC<SystemSettingsCardProps> = ({
           </React.Fragment>
         ))}
         </div>
+        )}
       </form>
     </Card>
   );

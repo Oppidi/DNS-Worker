@@ -27,6 +27,7 @@ import { useIsMobile } from "../../hooks/useIsMobile";
 import { PAGE_CONTAINER_STANDARD } from "../../constants/layout";
 import { SystemSkeleton } from "../../components/skeletons";
 import { FloatingPageToc, type TocItem } from "../../components/FloatingPageToc";
+import { StickyCardMobileCollapseProvider } from "../../components/StickyCard";
 import { useStickyHeaderTitle } from "../../layouts/HeaderTitleContext";
 
 export interface SystemViewProps {
@@ -181,6 +182,7 @@ export const SystemView: React.FC<SystemViewProps> = ({ currentUser, onSavingCha
       )}
 
       {/* Admin: User Management */}
+      <StickyCardMobileCollapseProvider>
       <section id="system-users" className="space-y-4">
         <UserManagementCard
           users={users}
@@ -235,6 +237,7 @@ export const SystemView: React.FC<SystemViewProps> = ({ currentUser, onSavingCha
           />
         </section>
       )}
+      </StickyCardMobileCollapseProvider>
       </div>
       <FloatingPageToc items={tocItems} ariaLabel={t("system.title", "系统管理")} />
     </div>

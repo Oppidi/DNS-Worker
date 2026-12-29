@@ -25,6 +25,7 @@ import { useStickyHeaderTitle } from "../../layouts/HeaderTitleContext";
 import { UserRoleBadge } from "../../components/UserRoleBadge";
 import { AccountSkeleton } from "../../components/skeletons";
 import { FloatingPageToc, type TocItem } from "../../components/FloatingPageToc";
+import { StickyCardMobileCollapseProvider } from "../../components/StickyCard";
 
 export interface AccountViewProps {
   onSavingChange?: (saving: boolean) => void;
@@ -190,6 +191,7 @@ export const AccountView: React.FC<AccountViewProps> = ({ onSavingChange, toaste
       </div>
 
       {/* Personal Info + Password */}
+      <StickyCardMobileCollapseProvider>
       <section id="account-profile" className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <PersonalInfoCard
           me={me}
@@ -270,6 +272,7 @@ export const AccountView: React.FC<AccountViewProps> = ({ onSavingChange, toaste
           />
         </section>
       )}
+      </StickyCardMobileCollapseProvider>
 
       {/* Danger Zone */}
       <Divider />
