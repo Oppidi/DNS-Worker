@@ -65,8 +65,6 @@ export class BloomFilter {
     124
   );
   
-  // 预分配 TextEncoder 以避免重复创建开销 (Isolate 全局)
-  private static readonly encoder = new TextEncoder();
 
   /**
    * 构造函数
@@ -479,30 +477,7 @@ export class BloomFilter {
     }
   }
 
-  /**
-   * 基础 FNV-1a 哈希实现，操作 Uint8Array 以获得最佳性能
-   */
-  private fnv1a(data: Uint8Array, seed: number): number {
-    let hash = seed >>> 0;
-    for (let i = 0; i < data.length; i++) {
-      hash ^= data[i];
-      hash = Math.imul(hash, BloomFilter.FNV_PRIME);
-    }
-    return hash >>> 0;
-  }
 
-  /**
-   * 基础 FNV-1a 哈希实现，直接操作 string 字符以避免内存分配和 TextEncoder 性能开销
-   */
-  private fnv1aString(str: string, seed: number): number {
-    let hash = seed >>> 0;
-    const len = str.length;
-    for (let i = 0; i < len; i++) {
-      hash ^= str.charCodeAt(i) & 0xff;
-      hash = Math.imul(hash, BloomFilter.FNV_PRIME);
-    }
-    return hash >>> 0;
-  }
 
   /**
    * 传统 Base64 兼容导出逻辑

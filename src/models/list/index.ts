@@ -51,7 +51,7 @@ export class ListModel {
     return normalizeListUrl(url);
   }
 
-  constructor(private readonly db: D1Database) {
+  constructor(db: D1Database) {
     this.user = new ListUserModel(db);
     this.profile = new ListProfileModel(db);
     this.system = new ListSystemModel(db, this.user);
