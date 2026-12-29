@@ -1420,7 +1420,6 @@
     "title": "Administration système",
     "settings": {
       "envFallbackHint": "Les variables d'environnement restent actives par défaut ([as default]). Les modifications enregistrées ici prennent immédiatement le dessus sans redémarrage.",
-      "failOpenNotice": "FAIL_OPEN_UPSTREAM reste volontairement dans les variables d'environnement uniquement afin de garantir la résolution DNS d'urgence lorsque la base de données est inaccessible.",
       "overriddenBadge": "Personnalisé",
       "defaultBadge": "Par défaut",
       "resetToDefault": "Réinitialiser à la valeur d'environnement",

@@ -1420,7 +1420,6 @@
     "title": "系统管理",
     "settings": {
       "envFallbackHint": "环境变量仍保留作为默认值（[as default]）；此处保存的设置立即优先生效，无需重启。",
-      "failOpenNotice": "FAIL_OPEN_UPSTREAM 必须在数据库失效时可用，因此仅保留在环境变量中，不迁入系统设置。",
       "overriddenBadge": "自定义",
       "defaultBadge": "默认",
       "resetToDefault": "重置为环境变量默认值",

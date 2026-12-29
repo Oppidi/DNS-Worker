@@ -1420,7 +1420,6 @@
     "title": "Quản trị hệ thống",
     "settings": {
       "envFallbackHint": "Biến môi trường vẫn được giữ làm giá trị mặc định ([as default]). Thiết lập lưu tại đây sẽ có hiệu lực ưu tiên ngay lập tức mà không cần khởi động lại.",
-      "failOpenNotice": "FAIL_OPEN_UPSTREAM chỉ được giữ trong biến môi trường để đảm bảo phân giải DNS khẩn cấp vẫn hoạt động khi cơ sở dữ liệu mất kết nối.",
       "overriddenBadge": "Tùy chỉnh",
       "defaultBadge": "Mặc định",
       "resetToDefault": "Đặt lại về mặc định môi trường",

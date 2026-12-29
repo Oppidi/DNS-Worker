@@ -1420,7 +1420,6 @@
     "title": "システム管理",
     "settings": {
       "envFallbackHint": "環境変数は引き続きデフォルト値（[as default]）として機能します。ここで保存した設定は再起動なしで即座に優先適用されます。",
-      "failOpenNotice": "FAIL_OPEN_UPSTREAM はデータベース障害時にも緊急 DNS 解決を継続するため、意図的に環境変数のみに保持しています。",
       "overriddenBadge": "カスタム",
       "defaultBadge": "デフォルト",
       "resetToDefault": "環境変数デフォルトにリセット",

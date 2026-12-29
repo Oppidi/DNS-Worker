@@ -1420,7 +1420,6 @@
     "title": "시스템 관리",
     "settings": {
       "envFallbackHint": "환경 변수는 계속 기본값([as default])으로 유지됩니다. 여기서 저장한 설정은 재시작 없이 즉시 우선 적용됩니다.",
-      "failOpenNotice": "FAIL_OPEN_UPSTREAM은 데이터베이스 장애 시에도 긴급 DNS 확인이 가능하도록 의도적으로 환경 변수에만 유지됩니다.",
       "overriddenBadge": "사용자 지정",
       "defaultBadge": "기본값",
       "resetToDefault": "환경 변수 기본값으로 초기화",

@@ -1420,7 +1420,6 @@
     "title": "Systemverwaltung",
     "settings": {
       "envFallbackHint": "Umgebungsvariablen bleiben als Standardwerte aktiv ([as default]). Hier gespeicherte Änderungen haben sofort Vorrang, ohne Neustart.",
-      "failOpenNotice": "FAIL_OPEN_UPSTREAM bleibt absichtlich nur in den Umgebungsvariablen, damit die Notfall-DNS-Auflösung auch bei Ausfall der Datenbank funktioniert.",
       "overriddenBadge": "Benutzerdefiniert",
       "defaultBadge": "Standard",
       "resetToDefault": "Auf Umgebungsstandard zurücksetzen",

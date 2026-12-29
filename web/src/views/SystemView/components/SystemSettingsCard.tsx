@@ -9,11 +9,10 @@ import {
   Divider,
   Button,
   Intent,
-  Callout,
   Tag,
   type OverlayToaster,
 } from "@blueprintjs/core";
-import { Info, Settings } from "lucide-react";
+import { Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { updateSystemSettings } from "../../../services";
@@ -332,19 +331,6 @@ export const SystemSettingsCard: React.FC<SystemSettingsCardProps> = ({
                   {t(section.descriptionKey, section.descriptionFallback)}
                 </p>
               </div>
-              {section.id === "dns" && (
-                <Callout intent={Intent.PRIMARY} icon={null} className="text-xs py-2!">
-                  <div className="flex items-center gap-2">
-                    <Info size={14} className="shrink-0 opacity-85" />
-                    <span>
-                      {t(
-                        "system.settings.failOpenNotice",
-                        "FAIL_OPEN_UPSTREAM intentionally stays in environment variables only so emergency DNS resolution still works when the database is offline."
-                      )}
-                    </span>
-                  </div>
-                </Callout>
-              )}
               <div className={`grid gap-x-5 gap-y-4 ${section.gridColsClass}`}>
                 {section.fields.map((field) => {
                   const isOverridden = Object.prototype.hasOwnProperty.call(
