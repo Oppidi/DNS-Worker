@@ -1,4 +1,5 @@
 import { build, type PlistValue } from 'plist';
+import { APP_NAME } from '../constants/app';
 
 /**
  * Configuration options for generating an Apple MobileConfig profile.
@@ -54,8 +55,8 @@ export function formatProfileLabel(profileName?: string, accessPointName?: strin
     }
   }
 
-  const cleanP = p && p !== 'DNS Worker' ? p : '';
-  const cleanAp = ap && ap !== 'DNS Worker' ? ap : '';
+  const cleanP = p && p !== APP_NAME ? p : '';
+  const cleanAp = ap && ap !== APP_NAME ? ap : '';
 
   if (cleanP && cleanAp) {
     if (cleanP.toLowerCase() === cleanAp.toLowerCase()) {
@@ -110,18 +111,18 @@ export function generateMobileConfig(
 
   // Outer profile display name (visible in iOS Profiles / VPN & Management)
   const displayName = label
-    ? `DNS Worker - ${domain} (${label})`
-    : `DNS Worker (${domain})`;
+    ? `${APP_NAME} - ${domain} (${label})`
+    : `${APP_NAME} (${domain})`;
 
   // Inner DoH DNS Settings payload name (visible in iOS DNS provider selection)
   const dohPayloadName = label
-    ? `DNS Worker DoH - ${domain} (${label})`
-    : `DNS Worker DoH - ${domain}`;
+    ? `${APP_NAME} DoH - ${domain} (${label})`
+    : `${APP_NAME} DoH - ${domain}`;
 
   // Human-readable descriptions with no nested parentheses
   const description = label
-    ? `DNS Worker DoH configuration profile for ${label} via ${domain}`
-    : `DNS Worker DoH configuration profile via ${domain}`;
+    ? `${APP_NAME} DoH configuration profile for ${label} via ${domain}`
+    : `${APP_NAME} DoH configuration profile via ${domain}`;
 
   const payloadDescription = label
     ? `Configures encrypted DNS over HTTPS (DoH) for ${label} via ${domain}`

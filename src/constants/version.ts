@@ -6,6 +6,11 @@
 import pkg from '../../package.json';
 
 /**
+ * Canonical global display name of the application.
+ */
+export const APP_NAME = 'DNS Worker';
+
+/**
  * Current system version of DNS Worker (x.y.z), sourced directly from package.json.
  */
 export const APP_VERSION: string = pkg.version;

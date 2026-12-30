@@ -13,6 +13,7 @@ import { LockScreenForm } from "./LockScreenForm";
 import { loadTurnstileScript } from "../utils/auth";
 import { getAuthConfig } from "../services";
 import type { UserInfo } from "../services";
+import { APP_NAME } from "../constants/app";
 
 /**
  * Authentication configuration settings fetched from server.
@@ -181,17 +182,15 @@ export const AuthView: React.FC<AuthViewProps> = ({
             isBlurring ? "blur-lg opacity-20 scale-95" : "blur-0 opacity-100 scale-100"
           )}
         >
-          {currentHost && (
-            <div
-              className="mb-3 text-center px-2"
-              onClick={(e: React.MouseEvent) => e.stopPropagation()}
-            >
-              {/* Never truncate host with ellipsis so attackers cannot hide a trailing phishing domain */}
-              <span className="font-mono text-xs opacity-50 break-all select-all">
-                {currentHost}
-              </span>
-            </div>
-          )}
+          <div
+            className="mb-3 text-center px-2"
+            onClick={(e: React.MouseEvent) => e.stopPropagation()}
+          >
+            {/* Never truncate host with ellipsis so attackers cannot hide a trailing phishing domain */}
+            <span className="font-mono text-xs opacity-50 break-all select-all">
+              {currentHost ? `${APP_NAME} | ${currentHost}` : APP_NAME}
+            </span>
+          </div>
 
           <Card
             elevation={Elevation.FOUR}
