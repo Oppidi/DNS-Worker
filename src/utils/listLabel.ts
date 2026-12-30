@@ -12,6 +12,7 @@ const FALLBACK_LIST_LABEL = "unknown-list";
  */
 function sanitizeLabel(raw: string): string {
   // Remove C0/C1 control characters and normalize excessive length
+  // eslint-disable-next-line no-control-regex -- stripping control characters is the purpose of this pattern
   const cleaned = raw.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim();
   if (!cleaned) return "";
   return cleaned.length > MAX_LIST_LABEL_LENGTH

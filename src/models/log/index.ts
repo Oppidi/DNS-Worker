@@ -36,7 +36,7 @@ export class LogModel {
   public readonly analytics: LogAnalyticsModel;
   public readonly kemKeys: KemKeyModel;
 
-  constructor(private readonly db: D1Database) {
+  constructor(db: D1Database) {
     this.core = new LogCoreModel(db);
     this.aggregation = new LogAggregationModel(db);
     this.retention = new LogRetentionModel(db);

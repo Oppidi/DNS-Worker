@@ -34,8 +34,8 @@ export class LogAnalyticsModel {
   public readonly destinations: LogDestinationAnalytics;
 
   constructor(
-    private readonly db: D1Database,
-    private readonly aggregation?: LogAggregationModel
+    db: D1Database,
+    aggregation?: LogAggregationModel
   ) {
     this.traffic = new LogTrafficAnalytics(db, aggregation);
     this.domains = new LogDomainAnalytics(db, aggregation);
