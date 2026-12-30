@@ -14,7 +14,12 @@ UPDATE global_list_metadata
 SET etag = NULL,
     last_modified = NULL,
     last_synced_at = NULL
-WHERE EXISTS (
+WHERE (
+    last_synced_at IS NOT NULL
+    OR etag IS NOT NULL
+    OR last_modified IS NOT NULL
+  )
+  AND EXISTS (
     SELECT 1
     FROM global_list_blooms b
     WHERE b.url = global_list_metadata.url
