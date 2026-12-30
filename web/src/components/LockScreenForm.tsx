@@ -7,6 +7,7 @@ import { DigitInput, type DigitInputRef } from "./DigitInput";
 import { hashPin, hashPinV2, hashChallenge, hmacSha256 } from "../utils/auth";
 import { unlockSession, getUnlockNonce, ApiError } from "../services";
 import type { UserInfo } from "../services";
+import { APP_NAME } from "../constants/app";
 
 /**
  * Properties for the LockScreenForm component.
@@ -189,7 +190,7 @@ export const LockScreenForm: React.FC<LockScreenFormProps> = ({
       <div className="flex flex-col items-center mb-8">
         <img
           src={LogoIcon}
-          alt="DNS Worker Logo"
+          alt={`${APP_NAME} Logo`}
           className="w-20 h-20 object-contain"
         />
         {displayUsername && (

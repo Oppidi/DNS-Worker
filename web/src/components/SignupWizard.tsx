@@ -8,6 +8,7 @@ import { SignupPasswordStep } from "./signup/SignupPasswordStep";
 import { SignupMfaStep } from "./signup/SignupMfaStep";
 import { SignupRecoveryStep } from "./signup/SignupRecoveryStep";
 import { useSignupWizard } from "./signup/useSignupWizard";
+import { APP_NAME } from "../constants/app";
 
 /**
  * Authentication configuration settings fetched from server.
@@ -107,7 +108,7 @@ export const SignupWizard: React.FC<SignupWizardProps> = ({
         <div className="flex flex-col items-center">
           <img
             src={LogoIcon}
-            alt="DNS Worker Logo"
+            alt={`${APP_NAME} Logo`}
             className="w-20 h-20 object-contain"
           />
           <H3 className="font-bold tracking-tight text-2xl mt-4">
@@ -153,7 +154,7 @@ export const SignupWizard: React.FC<SignupWizardProps> = ({
         )}
         <img
           src={LogoIcon}
-          alt="DNS Worker Logo"
+          alt={`${APP_NAME} Logo`}
           className="w-20 h-20 object-contain"
         />
         <H3 className="font-bold tracking-tight text-2xl mt-4">

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Divider, Intent, type OverlayToaster } from "@blueprintjs/core";
 import { useTranslation } from "react-i18next";
 import { clsx } from "clsx";
@@ -21,10 +21,11 @@ import { WebMcpSettingsCard } from "./components/WebMcpSettingsCard";
 import { E2eeCard } from "./components/E2eeCard";
 import { USERNAME_REGEX, formatApiErrorMessage } from "../../utils/auth";
 import { useIsMobile } from "../../hooks/useIsMobile";
-import { PAGE_CONTAINER_STANDARD } from "../../constants/layout";
 import { useStickyHeaderTitle } from "../../layouts/HeaderTitleContext";
 import { UserRoleBadge } from "../../components/UserRoleBadge";
 import { AccountSkeleton } from "../../components/skeletons";
+import { FloatingPageToc, type TocItem } from "../../components/FloatingPageToc";
+import { StickyCardMobileCollapseProvider } from "../../components/StickyCard";
 
 export interface AccountViewProps {
   onSavingChange?: (saving: boolean) => void;
@@ -151,12 +152,32 @@ export const AccountView: React.FC<AccountViewProps> = ({ onSavingChange, toaste
     fetchMe();
   }, [fetchMe]);
 
+  const tocItems = useMemo<TocItem[]>(() => {
+    const items: TocItem[] = [
+      { id: "account-profile", label: t("account.personalInfo") },
+    ];
+    if (me) {
+      items.push(
+        { id: "account-mfa", label: t("account.mfa.title", "Multi-Factor Authentication (MFA)") },
+        { id: "account-e2ee", label: t("account.e2ee.title", "E2EE") },
+        { id: "account-session-lock", label: t("auth.sessionLockTitle", "Idle Session Lock") },
+        { id: "account-user-filters", label: t("account.userFilterLists.title", "账号级过滤列表") },
+        { id: "account-webmcp", label: t("account.webmcp.title", "WebMCP 浏览器 AI 接口") },
+        { id: "account-sessions", label: t("account.sessions.title", "Active Sessions") },
+        { id: "account-activity", label: t("account.activity.title", "Account Activity") },
+        { id: "account-danger-zone", label: t("account.dangerZone") }
+      );
+    }
+    return items;
+  }, [t, me]);
+
   if (loading) {
     return <AccountSkeleton isMobile={isMobile} />;
   }
 
   return (
-    <div className={clsx(PAGE_CONTAINER_STANDARD, "mx-auto space-y-8", isMobile ? "p-0" : "px-8")}>
+    <div className={clsx("max-w-5xl xl:max-w-[78rem] 2xl:max-w-[100rem] min-[2200px]:max-w-[124rem] mx-auto flex items-start gap-6", isMobile ? "p-0" : "px-8")}>
+      <div className="flex-1 min-w-0 space-y-8">
       <div className="flex justify-between items-start sm:items-end gap-3 flex-wrap sm:flex-nowrap">
         <div>
           <h2 ref={headerTitleRef} className="bp6-heading">{t("account.title")}</h2>
@@ -170,7 +191,8 @@ export const AccountView: React.FC<AccountViewProps> = ({ onSavingChange, toaste
       </div>
 
       {/* Personal Info + Password */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <StickyCardMobileCollapseProvider>
+      <section id="account-profile" className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <PersonalInfoCard
           me={me}
           isEditingUsername={isEditingUsername}
@@ -186,59 +208,82 @@ export const AccountView: React.FC<AccountViewProps> = ({ onSavingChange, toaste
         />
 
         <ChangePasswordCard me={me} onRefresh={fetchMe} />
-      </div>
+      </section>
 
       {/* MFA: TOTP & Passkeys */}
-      {me && <MfaCard user={me} onRefresh={fetchMe} toasterRef={toasterRef} />}
+      {me && (
+        <section id="account-mfa">
+          <MfaCard user={me} onRefresh={fetchMe} toasterRef={toasterRef} />
+        </section>
+      )}
 
       {/* End-to-End Encryption (E2EE) */}
-      {me && <E2eeCard user={me} onRefresh={fetchMe} />}
+      {me && (
+        <section id="account-e2ee">
+          <E2eeCard user={me} onRefresh={fetchMe} />
+        </section>
+      )}
 
       {/* Session Lock */}
       {me && (
-        <SessionLockCard
-          user={me}
-          onRefresh={fetchMe}
-          onSavingChange={onSavingChange}
-          toasterRef={toasterRef}
-        />
+        <section id="account-session-lock">
+          <SessionLockCard
+            user={me}
+            onRefresh={fetchMe}
+            onSavingChange={onSavingChange}
+            toasterRef={toasterRef}
+          />
+        </section>
       )}
 
       {/* User-level Filter Lists */}
       {me && (
-        <UserFilterListsCard
-          onSavingChange={onSavingChange}
-          toasterRef={toasterRef}
-        />
+        <section id="account-user-filters">
+          <UserFilterListsCard
+            onSavingChange={onSavingChange}
+            toasterRef={toasterRef}
+          />
+        </section>
       )}
 
       {/* Browser WebMCP Agent Integration Preferences */}
-      {me && <WebMcpSettingsCard />}
+      {me && (
+        <section id="account-webmcp">
+          <WebMcpSettingsCard />
+        </section>
+      )}
 
       {/* Active Sessions */}
       {me && (
-        <ActiveSessionsCard
-          hoveredSessionId={hoveredSessionId}
-          setHoveredSessionId={setHoveredSessionId}
-        />
+        <section id="account-sessions">
+          <ActiveSessionsCard
+            hoveredSessionId={hoveredSessionId}
+            setHoveredSessionId={setHoveredSessionId}
+          />
+        </section>
       )}
 
       {/* Activity Log */}
       {me && (
-        <ActivityLogCard
-          hoveredSessionId={hoveredSessionId}
-          setHoveredSessionId={setHoveredSessionId}
-        />
+        <section id="account-activity">
+          <ActivityLogCard
+            hoveredSessionId={hoveredSessionId}
+            setHoveredSessionId={setHoveredSessionId}
+          />
+        </section>
       )}
+      </StickyCardMobileCollapseProvider>
 
       {/* Danger Zone */}
       <Divider />
-      <div className="space-y-4">
+      <section id="account-danger-zone" className="space-y-4">
         <DangerZoneCard
           isAdmin={me?.role === "admin"}
           user={me}
         />
+      </section>
       </div>
+      <FloatingPageToc items={tocItems} ariaLabel={t("account.title")} />
     </div>
   );
 };

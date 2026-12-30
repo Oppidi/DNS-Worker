@@ -9,6 +9,7 @@ import { LoginMfaStep } from "./login/LoginMfaStep";
 import { FindUsernameModal } from "./login/FindUsernameModal";
 import { useLoginForm } from "./login/useLoginForm";
 import { RecoveryKeyDisplay } from "./RecoveryKeyDisplay";
+import { APP_NAME } from "../constants/app";
 
 /**
  * Authentication configuration settings fetched from server.
@@ -119,7 +120,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({
         )}
         <img
           src={LogoIcon}
-          alt="DNS Worker Logo"
+          alt={`${APP_NAME} Logo`}
           className="w-20 h-20 object-contain"
         />
         <H3 className="font-bold tracking-tight text-2xl mt-4">

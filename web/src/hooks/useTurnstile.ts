@@ -83,8 +83,12 @@ export function useTurnstile({
     try {
       setTurnstileStatus("verifying");
       turnstileRef.current.innerHTML = "";
+      const containerWidth = turnstileRef.current.getBoundingClientRect().width;
+      const widgetSize: "compact" | "flexible" =
+        containerWidth > 0 && containerWidth < 300 ? "compact" : "flexible";
       const widgetId = window.turnstile.render(turnstileRef.current, {
         sitekey: siteKey,
+        size: widgetSize,
         callback: (token: string) => {
           setTurnstileToken(token);
           setTurnstileStatus("success");

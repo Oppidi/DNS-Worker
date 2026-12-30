@@ -62,8 +62,8 @@ export const LoginUsernameStep: React.FC<LoginUsernameStepProps> = ({
       </FormGroup>
 
       {isTurnstileEnabled && (
-        <div className="py-2 flex justify-center min-h-16.25">
-          <div ref={turnstileRef} />
+        <div className="py-2 w-full flex justify-center items-center min-h-[65px] relative z-10">
+          <div ref={turnstileRef} className="w-full flex justify-center" />
         </div>
       )}
 

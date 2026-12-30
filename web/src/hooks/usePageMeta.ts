@@ -1,5 +1,6 @@
 import { useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { APP_NAME } from "../constants/app";
 
 export interface UsePageMetaOptions {
   /** True when rendering the unauthenticated landing / login screen (`AuthView`). */
@@ -38,7 +39,7 @@ export function usePageMeta(options: UsePageMetaOptions = {}): PageMeta {
     if (options.isAuthPage || path === "/") {
       const currentHost = resolveCurrentHost();
       return {
-        title: currentHost ? `DNS Worker | ${currentHost}` : "DNS Worker",
+        title: currentHost ? `${APP_NAME} | ${currentHost}` : APP_NAME,
         description,
       };
     }
@@ -53,7 +54,7 @@ export function usePageMeta(options: UsePageMetaOptions = {}): PageMeta {
       moduleName = t("setup.manageAccessPoints", "Manage Access Points");
     } else if (path.endsWith("/setup")) {
       moduleName = t("nav.setup");
-      description = t("meta.setupDesc", "Configure your devices to use DNS Worker.");
+      description = t("meta.setupDesc", `Configure your devices to use ${APP_NAME}.`);
     } else if (path.endsWith("/filter")) {
       moduleName = t("nav.filter");
     } else if (path.endsWith("/rules")) {
@@ -66,7 +67,7 @@ export function usePageMeta(options: UsePageMetaOptions = {}): PageMeta {
       moduleName = t("nav.logs");
     }
 
-    const title = moduleName ? `${moduleName} | DNS Worker` : "DNS Worker";
+    const title = moduleName ? `${moduleName} | ${APP_NAME}` : APP_NAME;
     return { title, description };
   };
 

@@ -191,8 +191,8 @@ async function runTests(): Promise<void> {
     assert.equal(adRules?.hasSubdomainRules, true, "AdGuard || list must set hasSubdomainRules = true");
     console.log("   ✓ ||domain rules occupy exactly 1 Bloom entry and propagate hasSubdomainRules = true.");
 
-    // 4. Test single-list combineAndPromote invalidates mismatched legacy Bloom dimensions
-    console.log("4. Testing single-list combineAndPromote invalidates mismatched Bloom dimensions...");
+    // 4. Test single-list combineAndPromote preserves dynamic capacity (matching k) and invalidates mismatched hash count (k)
+    console.log("4. Testing single-list combineAndPromote preserves dynamic m_i and invalidates mismatched k...");
     await listModel.addList("prof_bloom", adguardUrl);
     await combineAndPromote(
       "prof_bloom",
@@ -202,17 +202,35 @@ async function runTests(): Promise<void> {
       profileModel,
       ctx,
       now,
-      200000, // Different dimension than 100000 used to build adguardUrl
+      200000, // Different dynamic capacity m_i, same false-positive rate (same k)
       0.0001,
+      adEnv
+    );
+    const preservedMeta = await listModel.getGlobalListMetadata(adguardUrl);
+    assert.ok(
+      preservedMeta?.stats,
+      "Dynamic per-list capacity (matching k) must preserve cached metadata instead of triggering a rebuild loop"
+    );
+
+    await combineAndPromote(
+      "prof_bloom",
+      listModel,
+      listBloomModel,
+      profileBloomModel,
+      profileModel,
+      ctx,
+      now,
+      200000,
+      0.01, // Different false-positive rate -> different hash count k
       adEnv
     );
     const clearedMeta = await listModel.getGlobalListMetadata(adguardUrl);
     assert.equal(
       clearedMeta?.etag,
       null,
-      "Single-list dimension mismatch must invalidate cached ETag so next sync rebuilds with updated capacity"
+      "Single-list hash count (k) mismatch must invalidate cached ETag so next sync rebuilds for the new FPR"
     );
-    console.log("   ✓ Single-list dimension mismatch triggers clean cache invalidation.");
+    console.log("   ✓ Dynamic capacity preserved; hash count (k) mismatch triggers clean cache invalidation.");
 
     // 5. Test manual syncAllListsForProfile recovers from stale truncated/mismatched cache without 304 freeze
     console.log("5. Testing syncAllListsForProfile auto-recovery on stale truncated/mismatched cache...");

@@ -11,6 +11,7 @@ import { JwtGenerator } from "./components/JwtGenerator";
 import { ServerfullGuide } from "./components/ServerfullGuide";
 import { useDeploymentMode } from "../../hooks/useDeploymentMode";
 import { DeploymentModeBadge } from "../../components/DeploymentMode";
+import { APP_NAME } from "../../constants/app";
 
 export const DeploymentGuideView: React.FC = () => {
   const { t } = useTranslation();
@@ -85,9 +86,9 @@ export const DeploymentGuideView: React.FC = () => {
             {/* Brand Header (Fixed Top) */}
             <div className="flex items-center justify-between gap-4 mb-6 shrink-0">
               <div className="flex items-center gap-4">
-                <img src={LogoIcon} alt="DNS Worker Logo" className="w-10 h-10 object-contain rounded-xl shadow-lg shadow-blue-500/10" />
+                <img src={LogoIcon} alt={`${APP_NAME} Logo`} className="w-10 h-10 object-contain rounded-xl shadow-lg shadow-blue-500/10" />
                 <div>
-                  <h1 className="text-xl font-extrabold text-gray-900 dark:text-zinc-50 tracking-tight m-0">DNS Worker</h1>
+                  <h1 className="text-xl font-extrabold text-gray-900 dark:text-zinc-50 tracking-tight m-0">{APP_NAME}</h1>
                   <p className="text-xs text-gray-500 dark:text-zinc-400 font-medium m-0 mt-0.5">Advanced Agentic DNS Server</p>
                 </div>
               </div>

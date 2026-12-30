@@ -13,6 +13,7 @@ import { useUpstreamUpdate } from "../hooks/useUpstreamUpdate";
 import { useDeploymentMode, getDisplayHost } from "../hooks/useDeploymentMode";
 import { useSidebarSwipeGestures } from "./sidebar/useSidebarSwipeGestures";
 import { SidebarNavMenu } from "./sidebar/SidebarNavMenu";
+import { APP_NAME } from "../constants/app";
 
 /**
  * Properties for the DesktopSidebar component.
@@ -148,13 +149,13 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
           <div className="flex items-center min-w-0">
             <img
               src={LogoIcon}
-              alt="DNS Worker"
+              alt={APP_NAME}
               className="w-8 h-8 object-contain shrink-0"
             />
             {showText && (
               <div className="ml-2.5 flex flex-col justify-center min-w-0 flex-1">
                 <span className="font-bold text-base leading-tight dark:text-white truncate">
-                  DNS Worker
+                  {APP_NAME}
                 </span>
                 <span
                   className="text-xs text-gray-500 dark:text-gray-400 font-mono leading-tight mt-0.5 truncate select-all"

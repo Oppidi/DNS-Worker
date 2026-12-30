@@ -28,7 +28,7 @@ export const GitHubLinkButton: React.FC<GitHubLinkButtonProps> = ({
     aria-label="View source on GitHub"
     title="GitHub"
     className={clsx(
-      "hidden sm:inline-flex items-center justify-center w-7 h-7 rounded-md text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors",
+      "inline-flex items-center justify-center w-7 h-7 rounded-md text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors shrink-0",
       className,
     )}
   >

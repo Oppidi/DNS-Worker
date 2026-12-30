@@ -76,6 +76,20 @@ sudo dns-worker
 
 啟動後可訪問本地管理面板 `http://localhost:10080` 及經典 UDP/TCP DNS `127.0.0.1:53`。
 
+### 註冊為常駐背景服務（推薦）
+如需開機自啟並在背景持續執行，可使用內建服務管理命令：
+
+```bash
+# 安裝並啟動背景服務（Linux systemd 自動啟用開機自啟並授予 53/853 埠 CAP_NET_BIND_SERVICE 權限；
+# Windows 請在系統管理員終端執行 `dns-worker service install`，建立 SYSTEM /sc onstart 排程工作）
+sudo dns-worker service install
+
+# 常用管理命令
+sudo dns-worker service enable | disable | start | stop | restart | status | logs | uninstall
+```
+
+詳見 [常駐背景服務管理](/DNS-Worker/zh-tw/deployment/service/) 與 [獨立伺服器 / VPS 部署指南](/DNS-Worker/zh-tw/deployment/serverfull/)。
+
 ---
 
 ## 下一步

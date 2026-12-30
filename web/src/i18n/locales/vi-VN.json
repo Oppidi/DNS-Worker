@@ -953,7 +953,7 @@
     "currentPassword": "Mật khẩu hiện tại",
     "newPassword": "Mật khẩu mới",
     "updatePassword": "Cập nhật mật khẩu",
-    "userManagement": "Quản lý người dùng (Quản trị viên)",
+    "userManagement": "Quản lý người dùng",
     "createUser": "Tạo người dùng",
     "role": "Vai trò",
     "createdAt": "Thời gian tạo",
@@ -983,7 +983,7 @@
     "confirmDeleteAccount": "Cảnh báo: Bạn có chắc chắn muốn xóa tài khoản này không?\n\nTất cả cấu hình DNS, quy tắc tùy chỉnh và nhật ký truy vấn của bạn sẽ bị xóa vĩnh viễn. Hành động này không thể đảo ngược!",
     "inactivityPolicy": "Chính sách hoạt động",
     "inactivityDesc": "Để bảo vệ quyền riêng tư của người dùng và tiết kiệm tài nguyên, nhật ký truy vấn của các tài khoản không có hoạt động phân giải trong 30 ngày liên tiếp sẽ được tự động xóa (cấu hình và quy tắc được giữ nguyên). Bản thân tài khoản sẽ bị xóa sau 180 ngày không có hoạt động phân giải.",
-    "systemSettings": "Cài đặt hệ thống (Quản trị viên)",
+    "systemSettings": "Cài đặt hệ thống",
     "adminOnlyView": "Chỉ dành cho quản trị viên",
     "featureToggle": "Bật/Tắt tính năng",
     "enableTurnstileSignup": "Bật xác minh người máy trên trang đăng ký",
@@ -1173,7 +1173,7 @@
     "timezone": "Múi giờ",
     "timezoneAuto": "Tự động (mặc định của trình duyệt)",
     "totpCode": "Mã xác thực",
-    "databaseSettings": "Cơ sở dữ liệu (Quản trị viên)",
+    "databaseSettings": "Cơ sở dữ liệu",
     "databaseEngine": "Dịch vụ cơ sở dữ liệu",
     "migrationCompleted": "Đã hoàn thành di chuyển",
     "migrationPending": "Di chuyển đang chờ xử lý",
@@ -1388,7 +1388,7 @@
   },
   "admin": {
     "distributeFilter": {
-      "title": "Danh sách bộ lọc hệ thống (Quản trị)",
+      "title": "Danh sách bộ lọc hệ thống",
       "description": "Phân phối danh sách bộ lọc cấp hệ thống cho tất cả tài khoản người dùng. Quy tắc tự động áp dụng cho tất cả hồ sơ với thẻ \"Hệ thống\".",
       "quickPresets": "Cài đặt sẵn nhanh",
       "urlLabel": "URL danh sách bộ lọc",
@@ -1420,7 +1420,6 @@
     "title": "Quản trị hệ thống",
     "settings": {
       "envFallbackHint": "Biến môi trường vẫn được giữ làm giá trị mặc định ([as default]). Thiết lập lưu tại đây sẽ có hiệu lực ưu tiên ngay lập tức mà không cần khởi động lại.",
-      "failOpenNotice": "FAIL_OPEN_UPSTREAM chỉ được giữ trong biến môi trường để đảm bảo phân giải DNS khẩn cấp vẫn hoạt động khi cơ sở dữ liệu mất kết nối.",
       "overriddenBadge": "Tùy chỉnh",
       "defaultBadge": "Mặc định",
       "resetToDefault": "Đặt lại về mặc định môi trường",
@@ -1494,7 +1493,7 @@
     "accessDenied": "Truy cập bị từ chối",
     "accessDeniedDesc": "Trang này chỉ dành cho quản trị viên.",
     "runtime": {
-      "title": "Phiên bản & Trạng thái chạy (Quản trị)",
+      "title": "Phiên bản & Trạng thái chạy",
       "checkUpdates": "Kiểm tra cập nhật",
       "checkFailed": "Không thể kiểm tra cập nhật",
       "restartButton": "Khởi động lại dịch vụ",

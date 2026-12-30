@@ -953,7 +953,7 @@
     "currentPassword": "Contraseña actual",
     "newPassword": "Nueva contraseña",
     "updatePassword": "Actualizar contraseña",
-    "userManagement": "Gestión de usuarios (solo administradores)",
+    "userManagement": "Gestión de usuarios",
     "createUser": "Crear usuario",
     "role": "Rol",
     "createdAt": "Creado el",
@@ -983,7 +983,7 @@
     "confirmDeleteAccount": "ADVERTENCIA: ¿Estás seguro de que quieres eliminar tu cuenta?\n\nTodas tus configuraciones DNS, reglas personalizadas y registros de consultas se eliminarán de forma permanente. ¡Esta acción no se puede deshacer!",
     "inactivityPolicy": "Política de inactividad",
     "inactivityDesc": "Para proteger la privacidad del usuario y ahorrar recursos, los registros de consultas de cuentas sin actividad de resolución durante 30 días consecutivos se eliminarán automáticamente (las configuraciones se conservan). La cuenta en sí se eliminará tras 180 días sin actividad de resolución.",
-    "systemSettings": "Ajustes del sistema (solo administradores)",
+    "systemSettings": "Ajustes del sistema",
     "adminOnlyView": "Solo visible para administradores",
     "featureToggle": "Interruptores de funciones",
     "enableTurnstileSignup": "Activar captcha en la página de registro",
@@ -1173,7 +1173,7 @@
     "timezone": "Zona horaria",
     "timezoneAuto": "Automático (predeterminado del navegador)",
     "totpCode": "Código de autenticador",
-    "databaseSettings": "Base de datos (solo administradores)",
+    "databaseSettings": "Base de datos",
     "databaseEngine": "Servicio de base de datos",
     "migrationCompleted": "Migraciones al día",
     "migrationPending": "Migraciones pendientes",
@@ -1388,7 +1388,7 @@
   },
   "admin": {
     "distributeFilter": {
-      "title": "Listas de filtros del sistema (Admin)",
+      "title": "Listas de filtros del sistema",
       "description": "Registra y distribuye listas de filtros a nivel de sistema con la etiqueta \"Sistema\" a todas las cuentas de usuario. Las listas creadas por el usuario no se omiten ni se sobrescriben.",
       "quickPresets": "Ajustes rápidos",
       "urlLabel": "URL de lista de filtros",
@@ -1420,7 +1420,6 @@
     "title": "Administración del sistema",
     "settings": {
       "envFallbackHint": "Las variables de entorno siguen activas como valores predeterminados ([as default]). Los cambios guardados aquí tienen prioridad inmediata sin reiniciar.",
-      "failOpenNotice": "FAIL_OPEN_UPSTREAM se mantiene intencionadamente solo en variables de entorno para que la resolución DNS de emergencia funcione aunque la base de datos no esté disponible.",
       "overriddenBadge": "Personalizado",
       "defaultBadge": "Predeterminado",
       "resetToDefault": "Restablecer al valor de entorno",
@@ -1494,7 +1493,7 @@
     "accessDenied": "Acceso denegado",
     "accessDeniedDesc": "Esta página está restringida únicamente a administradores.",
     "runtime": {
-      "title": "Versión y ejecución (Admin)",
+      "title": "Versión y ejecución",
       "checkUpdates": "Buscar actualizaciones",
       "checkFailed": "Error al buscar actualizaciones",
       "restartButton": "Reiniciar servicio",

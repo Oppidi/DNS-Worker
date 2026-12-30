@@ -68,9 +68,9 @@ export async function combineAndPromote(
     if (promotionBuf) {
       try {
         const parsed = BloomFilter.fromUint8Array(new Uint8Array(promotionBuf));
-        if (parsed.getSize() !== expected.getSize() || parsed.getHashes() !== expected.getHashes()) {
+        if (parsed.getHashes() !== expected.getHashes()) {
           console.warn(
-            `[Sync] Dimension mismatch for single list ${single.url} (got m=${parsed.getSize()}, k=${parsed.getHashes()}; expected m=${expected.getSize()}, k=${expected.getHashes()}). Invalidating cache for re-sync.`
+            `[Sync] Hash count mismatch for single list ${single.url} (got k=${parsed.getHashes()}; expected k=${expected.getHashes()}). Invalidating cache for re-sync.`
           );
           if (typeof listModel.invalidateGlobalListCache === "function") {
             await listModel.invalidateGlobalListCache(single.url);
@@ -142,13 +142,16 @@ export async function combineAndPromote(
         if (buf) {
           const filter = BloomFilter.fromUint8Array(new Uint8Array(buf));
           const target = isExactOnly ? mergedExact : mergedSubdomain;
-          if (filter.getSize() !== target.getSize() || filter.getHashes() !== target.getHashes()) {
+          if (filter.getHashes() !== target.getHashes()) {
             console.warn(
-              `[Sync] Dimension mismatch for list ${list.url} (got m=${filter.getSize()}, k=${filter.getHashes()}; expected m=${target.getSize()}, k=${target.getHashes()}). Invalidating cache for re-sync.`
+              `[Sync] Hash count mismatch for list ${list.url} (got k=${filter.getHashes()}; expected k=${target.getHashes()}). Invalidating cache for re-sync.`
             );
             if (typeof listModel.invalidateGlobalListCache === "function") {
               await listModel.invalidateGlobalListCache(list.url);
             }
+          } else if (filter.getSize() !== target.getSize()) {
+            // Healthy dynamically sized per-list Bloom (matching hash count k, smaller m_i).
+            // Never invalidate its metadata cache; Filter Ensemble probes heterogeneous (m_i, k) directly.
           } else {
             target.merge(filter);
             if (isExactOnly) {

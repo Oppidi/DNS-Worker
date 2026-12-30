@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Intent, Callout, H5, type OverlayToaster } from "@blueprintjs/core";
 import { AlertTriangle } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -26,6 +26,8 @@ import { UserRoleBadge } from "../../components/UserRoleBadge";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { PAGE_CONTAINER_STANDARD } from "../../constants/layout";
 import { SystemSkeleton } from "../../components/skeletons";
+import { FloatingPageToc, type TocItem } from "../../components/FloatingPageToc";
+import { StickyCardMobileCollapseProvider } from "../../components/StickyCard";
 import { useStickyHeaderTitle } from "../../layouts/HeaderTitleContext";
 
 export interface SystemViewProps {
@@ -123,6 +125,19 @@ export const SystemView: React.FC<SystemViewProps> = ({ currentUser, onSavingCha
     fetchMe();
   }, [fetchMe]);
 
+  const tocItems = useMemo<TocItem[]>(() => {
+    const items: TocItem[] = [
+      { id: "system-users", label: t("account.userManagement") },
+      { id: "system-filters", label: t("admin.distributeFilter.title") },
+      { id: "system-settings", label: t("account.systemSettings", "System Settings") },
+      { id: "system-database", label: t("account.databaseSettings", "数据库") },
+    ];
+    if (runtimeStatus?.supported) {
+      items.push({ id: "system-runtime", label: t("system.runtime.title", "版本与服务运行状态") });
+    }
+    return items;
+  }, [t, runtimeStatus?.supported]);
+
   if (loading) {
     return <SystemSkeleton isMobile={isMobile} />;
   }
@@ -138,7 +153,8 @@ export const SystemView: React.FC<SystemViewProps> = ({ currentUser, onSavingCha
   }
 
   return (
-    <div className={clsx(PAGE_CONTAINER_STANDARD, "mx-auto space-y-8", isMobile ? "p-0" : "px-8")}>
+    <div className={clsx("max-w-5xl xl:max-w-[78rem] 2xl:max-w-[100rem] min-[2200px]:max-w-[124rem] mx-auto flex items-start gap-6", isMobile ? "p-0" : "px-8")}>
+      <div className="flex-1 min-w-0 space-y-8">
       <div className="flex justify-between items-start sm:items-end gap-3 flex-wrap sm:flex-nowrap">
         <div>
           <h2 ref={headerTitleRef} className="bp6-heading">{t("system.title", "系统管理")}</h2>
@@ -166,7 +182,8 @@ export const SystemView: React.FC<SystemViewProps> = ({ currentUser, onSavingCha
       )}
 
       {/* Admin: User Management */}
-      <div className="space-y-4">
+      <StickyCardMobileCollapseProvider>
+      <section id="system-users" className="space-y-4">
         <UserManagementCard
           users={users}
           currentUserId={me.id}
@@ -180,18 +197,18 @@ export const SystemView: React.FC<SystemViewProps> = ({ currentUser, onSavingCha
           onSavingChange={onSavingChange}
           toasterRef={toasterRef}
         />
-      </div>
+      </section>
 
       {/* Admin: System Filter Lists (Admin) */}
-      <div className="space-y-4">
+      <section id="system-filters" className="space-y-4">
         <DistributeFilterCard
           onSavingChange={onSavingChange}
           toasterRef={toasterRef}
         />
-      </div>
+      </section>
 
       {/* Admin: System Settings */}
-      <div className="space-y-4">
+      <section id="system-settings" className="space-y-4">
         <SystemSettingsCard
           initialSettings={sysSettings}
           defaultSettings={sysDefaultSettings}
@@ -199,27 +216,30 @@ export const SystemView: React.FC<SystemViewProps> = ({ currentUser, onSavingCha
           onSavingChange={onSavingChange}
           toasterRef={toasterRef}
         />
-      </div>
+      </section>
 
       {/* Admin: Database Management (Shown for all database types) */}
-      <div className="space-y-4">
+      <section id="system-database" className="space-y-4">
         <DatabaseMigrationCard
           status={dbStatus}
           onRefresh={fetchDbStatus}
           toasterRef={toasterRef}
         />
-      </div>
+      </section>
 
       {/* Admin: Serverfull Runtime & 3-Channel Release Check (Only shown in Serverfull mode) */}
       {runtimeStatus?.supported && (
-        <div className="space-y-4">
+        <section id="system-runtime" className="space-y-4">
           <ServerfullRuntimeCard
             status={runtimeStatus}
             onRefresh={fetchRuntimeStatus}
             toasterRef={toasterRef}
           />
-        </div>
+        </section>
       )}
+      </StickyCardMobileCollapseProvider>
+      </div>
+      <FloatingPageToc items={tocItems} ariaLabel={t("system.title", "系统管理")} />
     </div>
   );
 };

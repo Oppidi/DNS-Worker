@@ -953,7 +953,7 @@
     "currentPassword": "Mot de passe actuel",
     "newPassword": "Nouveau mot de passe",
     "updatePassword": "Mettre à jour le mot de passe",
-    "userManagement": "Gestion des utilisateurs (Admins uniquement)",
+    "userManagement": "Gestion des utilisateurs",
     "createUser": "Créer un utilisateur",
     "role": "Rôle",
     "createdAt": "Créé le",
@@ -983,7 +983,7 @@
     "confirmDeleteAccount": "AVERTISSEMENT : Voulez-vous vraiment supprimer votre compte ?\n\nToutes vos configurations DNS, règles personnalisées et journaux de requêtes seront définitivement supprimés. Cette action ne peut pas être annulée !",
     "inactivityPolicy": "Politique d'inactivité",
     "inactivityDesc": "Pour protéger la vie privée des utilisateurs et économiser des ressources, les journaux de requêtes des comptes sans activité de résolution pendant 30 jours consécutifs seront automatiquement supprimés (les configurations sont conservées). Le compte lui-même sera supprimé après 180 jours sans activité de résolution.",
-    "systemSettings": "Paramètres système (Admins uniquement)",
+    "systemSettings": "Paramètres système",
     "adminOnlyView": "Uniquement visible par les administrateurs",
     "featureToggle": "Options des fonctionnalités",
     "enableTurnstileSignup": "Activer le captcha sur la page d'inscription",
@@ -1173,7 +1173,7 @@
     "timezone": "Fuseau horaire",
     "timezoneAuto": "Automatique (par défaut du navigateur)",
     "totpCode": "Code de l'authentificateur",
-    "databaseSettings": "Base de données (Admins uniquement)",
+    "databaseSettings": "Base de données",
     "databaseEngine": "Service de base de données",
     "migrationCompleted": "Migrations à jour",
     "migrationPending": "Migrations en attente",
@@ -1388,7 +1388,7 @@
   },
   "admin": {
     "distributeFilter": {
-      "title": "Listes de filtres système (Admin)",
+      "title": "Listes de filtres système",
       "description": "Enregistre et distribue des listes de filtres au niveau système avec le badge « Système » à tous les comptes. Les listes personnalisées existantes ne sont ni ignorées ni écrasées.",
       "quickPresets": "Préréglages rapides",
       "urlLabel": "URL de la liste de filtres",
@@ -1420,7 +1420,6 @@
     "title": "Administration système",
     "settings": {
       "envFallbackHint": "Les variables d'environnement restent actives par défaut ([as default]). Les modifications enregistrées ici prennent immédiatement le dessus sans redémarrage.",
-      "failOpenNotice": "FAIL_OPEN_UPSTREAM reste volontairement dans les variables d'environnement uniquement afin de garantir la résolution DNS d'urgence lorsque la base de données est inaccessible.",
       "overriddenBadge": "Personnalisé",
       "defaultBadge": "Par défaut",
       "resetToDefault": "Réinitialiser à la valeur d'environnement",
@@ -1494,7 +1493,7 @@
     "accessDenied": "Accès refusé",
     "accessDeniedDesc": "Cette page est réservée aux administrateurs.",
     "runtime": {
-      "title": "Version et exécution (Admin)",
+      "title": "Version et exécution",
       "checkUpdates": "Vérifier les mises à jour",
       "checkFailed": "Échec de la vérification des mises à jour",
       "restartButton": "Redémarrer le service",

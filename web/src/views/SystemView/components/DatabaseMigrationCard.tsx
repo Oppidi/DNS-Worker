@@ -81,7 +81,7 @@ export const DatabaseMigrationCard: React.FC<DatabaseMigrationCardProps> = ({
   return (
     <StickyCard
       icon={<Database className="w-5 h-5 text-gray-500" />}
-      title={t("account.databaseSettings", "数据库 (管理员)")}
+      title={t("account.databaseSettings", "数据库")}
       actions={
         migrations ? (
           <Tag

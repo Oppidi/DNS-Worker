@@ -95,7 +95,7 @@ export const ServerfullRuntimeCard: React.FC<ServerfullRuntimeCardProps> = ({
         icon={<Server className="w-5 h-5 text-emerald-500 shrink-0" />}
         title={
           <span className="inline-flex items-center gap-2 flex-wrap">
-            <span>{t("system.runtime.title", "版本与服务运行状态 (管理员)")}</span>
+            <span>{t("system.runtime.title", "版本与服务运行状态")}</span>
             <Tag minimal round intent={Intent.PRIMARY} className="font-mono">
               v{status.currentVersion}
             </Tag>
