@@ -185,8 +185,8 @@ export const FindUsernameModal: React.FC<FindUsernameModalProps> = ({
             )}
 
             {isTurnstileEnabled && (
-              <div className="py-1 flex justify-center min-h-16.25">
-                <div ref={turnstileRef} />
+              <div className="py-1 w-full flex justify-center min-h-[65px]">
+                <div ref={turnstileRef} className="w-full flex justify-center" />
               </div>
             )}
 

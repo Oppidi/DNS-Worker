@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Card, Elevation, Button } from "@blueprintjs/core";
 import { useTranslation } from "react-i18next";
 import { LanguageSwitcher } from "./LanguageSwitcher";
@@ -82,6 +82,19 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
   // Dynamic system configuration state
   const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null);
+  const hostRef = useRef<HTMLSpanElement | null>(null);
+
+  const handleSelectHost = (e: React.MouseEvent<HTMLElement>): void => {
+    e.stopPropagation();
+    const node = hostRef.current;
+    if (!node || typeof window === "undefined") return;
+    const selection = window.getSelection();
+    if (!selection) return;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  };
 
   // Turnstile loading state
   const [turnstileReady, setTurnstileReady] = useState<boolean>(false);
@@ -131,9 +144,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
       {/* Floating Scroll Intro Sidebar for Mobile view */}
       <div
-        className={`lg:hidden absolute inset-0 z-0 transition-opacity duration-500 cursor-pointer ${
-          isPanelVisible ? "opacity-25" : "opacity-70"
-        }`}
+        className="lg:hidden absolute inset-0 z-0 opacity-100 cursor-pointer"
         onClick={() => setIsPanelVisible(true)}
       >
         <ScrollingIntro />
@@ -154,7 +165,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
       {/* Form Container Card (Right Panel) */}
       <div
-        className={`flex-1 flex items-center justify-center p-4 max-sm:pt-14 relative z-10 bg-gray-50/50 dark:bg-gray-900/30 lg:bg-gray-50 lg:dark:bg-gray-900/50 transition-all duration-500 ease-in-out ${
+        className={`flex-1 flex items-center justify-center p-3 sm:p-4 max-sm:pt-14 relative z-10 bg-transparent lg:bg-gray-50 lg:dark:bg-gray-900/50 transition-all duration-500 ease-in-out ${
           !isPanelVisible
             ? "max-lg:translate-x-full max-lg:opacity-0 max-lg:pointer-events-none"
             : "translate-x-0 opacity-100"
@@ -178,23 +189,33 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
         <div
           className={clsx(
-            "w-full max-w-md transition-all duration-200 ease-in-out transform-gpu",
-            isBlurring ? "blur-lg opacity-20 scale-95" : "blur-0 opacity-100 scale-100"
+            "w-full max-w-md transition-[opacity,filter,transform] duration-200 ease-in-out",
+            isBlurring ? "blur-lg opacity-20 scale-95" : "opacity-100"
           )}
         >
-          <div
-            className="mb-3 text-center px-2"
-            onClick={(e: React.MouseEvent) => e.stopPropagation()}
-          >
-            {/* Never truncate host with ellipsis so attackers cannot hide a trailing phishing domain */}
-            <span className="font-mono text-xs opacity-50 break-all select-all">
-              {currentHost ? `${APP_NAME} | ${currentHost}` : APP_NAME}
-            </span>
+          <div className="mb-3 flex justify-center px-2">
+            <div
+              className="inline-flex flex-col items-center gap-0.5 max-w-full px-3.5 py-1.5 rounded-xl bg-white/30 dark:bg-gray-950/30 backdrop-blur-md cursor-pointer"
+              onClick={handleSelectHost}
+            >
+              <span className="text-xs font-semibold tracking-wide text-gray-700 dark:text-gray-300 select-none">
+                {APP_NAME}
+              </span>
+              {currentHost && (
+                /* Never truncate host with ellipsis so attackers cannot hide a trailing phishing domain */
+                <span
+                  ref={hostRef}
+                  className="font-mono text-xs text-gray-800 dark:text-gray-200 break-all select-all"
+                >
+                  {currentHost}
+                </span>
+              )}
+            </div>
           </div>
 
           <Card
             elevation={Elevation.FOUR}
-            className="w-full p-8 rounded-2xl shadow-none! z-10 dark:bg-gray-900 border border-gray-100 dark:border-gray-800"
+            className="w-full p-5 sm:p-8 rounded-2xl shadow-none! z-10 dark:bg-gray-900 border border-gray-100 dark:border-gray-800"
             onClick={(e: React.MouseEvent) => e.stopPropagation()}
           >
             {isLocked ? (

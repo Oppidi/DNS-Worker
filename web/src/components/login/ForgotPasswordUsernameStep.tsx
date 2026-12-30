@@ -72,8 +72,8 @@ export const ForgotPasswordUsernameStep: React.FC<ForgotPasswordUsernameStepProp
       </FormGroup>
 
       {isTurnstileEnabled && (
-        <div className="my-2 flex justify-center">
-          <div ref={turnstileRef} className="min-h-[65px]" />
+        <div className="my-2 w-full flex justify-center min-h-[65px]">
+          <div ref={turnstileRef} className="w-full flex justify-center" />
         </div>
       )}
 

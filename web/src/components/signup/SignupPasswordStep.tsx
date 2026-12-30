@@ -115,8 +115,8 @@ export const SignupPasswordStep: React.FC<SignupPasswordStepProps> = ({
       </FormGroup>
 
       {isTurnstileEnabled && (
-        <div className="py-2 flex justify-center min-h-16.25">
-          <div ref={turnstileRef} />
+        <div className="py-2 w-full flex justify-center min-h-[65px]">
+          <div ref={turnstileRef} className="w-full flex justify-center" />
         </div>
       )}
 
